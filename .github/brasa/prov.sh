@@ -9,19 +9,20 @@ cd "$OUT"
 UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 FONT=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
 
-# bokstav, Pexels-id, var provet börjar (s)
-LIST="A 6507518 3
-B 11353677 6
-C 13270910 2
-D 6611724 3
-E 1717998 6
-F 35042279 10
-G 6073492 4
-H 11543712 5
-I 855381 10"
+# bokstav, filen hos Pexels (från brasa-pexels: hämtlänkens mål), var provet börjar (s)
+V=https://videos.pexels.com/video-files
+LIST="A $V/6507518/6507518-hd_1920_1080_25fps.mp4 3
+B $V/11353677/11353677-uhd_3840_2160_30fps.mp4 6
+C $V/13270910/13270910-uhd_3840_2160_60fps.mp4 2
+D $V/6611724/6611724-hd_1920_1080_30fps.mp4 3
+E $V/1717998/1717998-uhd_3840_2160_25fps.mp4 6
+F $V/35042279/14844511_1920_1080_30fps.mp4 10
+G $V/6073492/6073492-hd_1920_1080_24fps.mp4 4
+H $V/11543712/11543712-hd_1920_1080_30fps.mp4 5
+I $V/855381/855381-hd_1920_1080_30fps.mp4 10"
 
-while read -r letter id start; do
-  curl -sSL --fail -A "$UA" -o "$letter.mp4" "https://www.pexels.com/download/video/$id/"
+while read -r letter url start; do
+  curl -sSL --fail --retry 3 -A "$UA" -o "$letter.mp4" "$url"
   ffprobe -v error -show_entries stream=codec_type,width,height,r_frame_rate:format=duration -of compact "$letter.mp4" | tee "info-$letter.txt"
   # 12 s i 640x360, beskuren till 16:9, med bokstaven i hörnet.
   ffmpeg -v error -y -ss "$start" -t 12 -i "$letter.mp4" -an \
