@@ -9,45 +9,55 @@ import java.time.LocalDate
 import java.time.temporal.TemporalAdjusters
 
 /**
- * Brasan: riktiga filmer av brasor, med fri licens från Wikimedia Commons.
- * De ligger i appens repo, i en egen gren (brasa) som inte följer med
- * bygget, och hämtas första gången brasan används — en gång, sedan spelas
- * den från disken. Bilden ([FireFilm.stillUrl]) visas medan filmen hämtas.
+ * Brasan: riktiga filmer av brasor, närbilder från Pexels (fri licens), med
+ * riktigt sprak. Varje film är en minut som går runt utan skarv. De ligger i
+ * appens repo, i en egen gren (brasa) som inte följer med bygget, och hämtas
+ * första gången brasan används — en gång, sedan spelas den från disken.
+ * Bilden ([FireFilm.stillUrl]) visas medan filmen hämtas.
  */
 enum class FireFilm(
     val title: String,
     val description: String,
     /** Filnamnet i grenen, utan ändelse: .mp4 för filmen, .jpg för bilden. */
     val file: String,
-    /** Vem som filmat, och licensen. Visas i Inställningar. */
-    val credit: String,
 ) {
-    HEARTH(
-        "Stenspisen",
-        "En lugn brasa i en gammal stenspis, med riktigt sprak.",
-        "stenspis-1",
-        "Film: Mount Rainier National Park, CC BY 3.0, via Wikimedia Commons",
-    ),
-    FLAMES(
-        "Öppen brasa",
-        "Stora, livliga lågor i en spis av tegel.",
-        "oppen-brasa-1",
-        "Film: Free Video Library, CC BY 3.0, via Wikimedia Commons",
-    ),
+    STONE("Stenspisen", "Vedträn i en kon i en gammal stenspis, med klara lågor.", "stenspis-2"),
+    LOGS("Stora vedträn", "Grova vedträn i kors och höga, ljusa lågor.", "kubbar-1"),
+    BRICK("Tegelspisen", "Höga lågor mot glödande tegel. Extra mjuka rörelser.", "tegel-1"),
+    EMBERS("Glöden", "Glödande kol och lugna lågor i mörkret.", "glod-1"),
+    YULE("Julkubben", "En stor kubbe med lågor som dansar bakom.", "kubbe-1"),
     ;
 
     val videoUrl: String get() = "$BASE/$file.mp4"
     val stillUrl: String get() = "$BASE/$file.jpg"
 
+    /** Vem som filmat och spelat in, och licensen. Visas i Inställningar. */
+    val credit: String get() = CREDIT
+
     companion object {
         private const val BASE = "https://raw.githubusercontent.com/robinekstroem/Test/brasa"
-        val DEFAULT = HEARTH
+        private const val CREDIT = "Film: Pexels. Sprak: Mount Rainier National Park, CC BY 3.0, via Wikimedia Commons"
+        val DEFAULT = STONE
     }
 }
 
 object FireMedia {
+    private val folder: File get() = File(AppDirs.cache, "brasa")
+
     /** Där filmen sparas: bland bibliotekets filer, som inte rensas av sig själva. */
-    fun fileOf(film: FireFilm): File = File(File(AppDirs.cache, "brasa"), "${film.file}.mp4")
+    fun fileOf(film: FireFilm): File = File(folder, "${film.file}.mp4")
+
+    /**
+     * Tar bort filmer som ingen brasa använder längre (från äldre versioner av
+     * appen) och halvfärdiga hämtningar som blivit kvar.
+     */
+    fun cleanUp(downloading: File?) {
+        val keep = FireFilm.entries.map { fileOf(it).name }.toSet()
+        folder.listFiles()?.forEach { file ->
+            val partOfCurrent = downloading != null && file.path == downloading.path + ".part"
+            if (file.name !in keep && !partOfCurrent) file.delete()
+        }
+    }
 
     /**
      * Hämtar filmen till [target], via en .part-fil som byter namn först när

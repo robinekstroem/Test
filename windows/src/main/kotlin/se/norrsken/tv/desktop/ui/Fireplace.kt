@@ -105,8 +105,8 @@ internal fun FireScene(state: AppState, look: FireLook, modifier: Modifier = Mod
         Spacer(
             Modifier.fillMaxSize().drawWithCache {
                 val vignette = Brush.radialGradient(
-                    0.45f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = 0.55f),
+                    0.5f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.42f),
                     center = Offset(size.width / 2f, size.height * 0.56f),
                     radius = max(size.width, size.height) * 0.72f,
                 )
@@ -135,7 +135,7 @@ internal fun FireScene(state: AppState, look: FireLook, modifier: Modifier = Mod
             )
         } else {
             if (settings.clock) FireClock(Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 52.dp))
-            FireStatus(state, Modifier.align(Alignment.BottomStart).padding(start = 48.dp, bottom = 36.dp))
+            FireStatus(state, Modifier.align(Alignment.BottomEnd).padding(end = 52.dp, bottom = 36.dp))
         }
     }
 }
@@ -369,14 +369,15 @@ private fun DrawScope.drawSnow(timeMs: Long) {
 // --- Adventsljusen ------------------------------------------------------------------
 
 /**
- * Adventsljusstaken framför brasan: en låg stake av mörkt trä med fyra vita
- * ljus. [lit] tänds från vänster; ljusen som brunnit flest söndagar är
+ * Adventsljusstaken på härden, till vänster om brasan: en låg stake av mörkt
+ * trä med fyra vita ljus. [lit] tänds från vänster; ljusen som brunnit flest söndagar är
  * kortast, som på riktigt. Allt utom lågorna räknas ut en gång för
  * storleken ([size]); lågorna fladdrar och ritas varje bild ([draw]).
  */
 private class AdventCandles(size: Size, private val lit: Int) {
     private val u = min(size.width * CANDLES_WIDTH, size.height * CANDLES_HEIGHT) / 100f
-    private val left = (size.width - 100f * u) / 2f
+    // Till vänster på härden, så att elden mitt i bilden syns hel.
+    private val left = size.width * CANDLES_LEFT
     private val bottom = size.height * 0.965f
     private fun px(x: Float) = left + x * u
     private fun py(y: Float) = bottom - (60f - y) * u
@@ -490,14 +491,15 @@ private val FLAME_BODY: Brush = Brush.radialGradient(
 
 private val FLAME_FOOT = Color(0xFF5B8CFF).copy(alpha = 0.28f)
 
-/** Staken tar högst så här mycket av bredden, och av höjden. */
-private const val CANDLES_WIDTH = 0.33f
-private const val CANDLES_HEIGHT = 0.6f
+/** Staken tar högst så här mycket av bredden, och av höjden, och står så här långt in från vänster. */
+private const val CANDLES_WIDTH = 0.27f
+private const val CANDLES_HEIGHT = 0.49f
+private const val CANDLES_LEFT = 0.045f
 
 private val FIRE_BLACK = Color(0xFF0B0604)
-private val BACKDROP_DIM_TOP = Color.Black.copy(alpha = 0.62f)
-private val BACKDROP_DIM = Color.Black.copy(alpha = 0.5f)
-private val BACKDROP_DIM_BOTTOM = Color.Black.copy(alpha = 0.42f)
+private val BACKDROP_DIM_TOP = Color.Black.copy(alpha = 0.68f)
+private val BACKDROP_DIM = Color.Black.copy(alpha = 0.56f)
+private val BACKDROP_DIM_BOTTOM = Color.Black.copy(alpha = 0.48f)
 private val WOOD_TOP = Color(0xFF5A3420)
 private val WOOD = Color(0xFF3A2014)
 private val WOOD_DARK = Color(0xFF1C0E08)

@@ -10,6 +10,7 @@ import org.jetbrains.skia.EncodedImageFormat
 import se.norrsken.tv.desktop.AppState
 import se.norrsken.tv.desktop.NowPlaying
 import se.norrsken.tv.desktop.Screen
+import se.norrsken.tv.desktop.data.FireFilm
 import se.norrsken.tv.desktop.data.GuideChannel
 import se.norrsken.tv.desktop.data.League
 import se.norrsken.tv.desktop.data.LiveChannel
@@ -556,15 +557,47 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
                 }
             },
         ),
-        // Brasan: i helskärm med allt julpynt (tredje advent: tre ljus tända), som bakgrund
-        // bakom startsidan, som skärmsläckare, och dess inställningar.
+        // Brasan: de fem brasorna i helskärm, bara klockan; sedan med allt julpynt
+        // (tredje advent: tre ljus tända), som bakgrund bakom startsidan, och inställningarna.
+        Scene(
+            "brasa-stenspisen",
+            before = {
+                screen(Screen.HOME)()
+                state.updateFire { it.copy(film = FireFilm.STONE.name, advent = false, lights = false, snow = false, clock = true) }
+                state.lightFire()
+            },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "brasa-vedtran",
+            before = { state.updateFire { it.copy(film = FireFilm.LOGS.name) } },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "brasa-tegel",
+            before = { state.updateFire { it.copy(film = FireFilm.BRICK.name) } },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "brasa-gloden",
+            before = { state.updateFire { it.copy(film = FireFilm.EMBERS.name) } },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "brasa-julkubben",
+            before = { state.updateFire { it.copy(film = FireFilm.YULE.name) } },
+            settleMs = 4_000L,
+            content = app,
+        ),
         Scene(
             "brasa-helskarm",
             before = {
-                screen(Screen.HOME)()
                 state.fireDateOverride = java.time.LocalDate.of(2026, 12, 13)
-                state.updateFire { it.copy(advent = true, lights = true, snow = true, clock = true) }
-                state.lightFire()
+                state.updateFire { it.copy(film = FireFilm.STONE.name, advent = true, lights = true, snow = true, clock = true) }
             },
             settleMs = 4_000L,
             content = app,
@@ -582,21 +615,10 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             content = app,
         ),
         Scene(
-            "brasa-oppen",
-            before = {
-                state.selectWallStyle(WallStyle.WALL)
-                screen(Screen.HOME)()
-                state.fireDateOverride = java.time.LocalDate.of(2026, 12, 20)
-                state.updateFire { it.copy(film = se.norrsken.tv.desktop.data.FireFilm.FLAMES.name, advent = true, lights = false, snow = true) }
-                state.lightFire()
-            },
-            settleMs = 4_000L,
-            content = app,
-        ),
-        Scene(
             "brasa-installningar",
             before = {
                 state.putOutFire()
+                state.selectWallStyle(WallStyle.WALL)
                 state.updateFire { it.copy(film = null, advent = true, lights = true, snow = false, clock = true) }
             },
             settleMs = 1_500L,

@@ -25,6 +25,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -181,7 +183,26 @@ internal fun FireVideo(file: File, volume: Float, modifier: Modifier) {
             }
     }
     LaunchedEffect(player, volume) { player.volume = volume.coerceIn(0f, 1f) }
-    DisposableEffect(player) { onDispose { player.release() } }
+    // Filmen tonas fram över bilden när första rutan visats, i stället för att klippa
+    // (och en tom yta syns aldrig medan den startar).
+    var started by remember(player) { androidx.compose.runtime.mutableStateOf(false) }
+    DisposableEffect(player) {
+        val listener = object : androidx.media3.common.Player.Listener {
+            override fun onRenderedFirstFrame() {
+                started = true
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            player.release()
+        }
+    }
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        if (started) 1f else 0f,
+        androidx.compose.animation.core.tween(FIRE_VIDEO_FADE_MS),
+        label = "brasfilm",
+    )
     androidx.compose.foundation.layout.BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
         // Filmen är 16:9: täcker ytan, och det som sticker ut beskärs.
         val aspect = 16f / 9f
@@ -190,7 +211,7 @@ internal fun FireVideo(file: File, volume: Float, modifier: Modifier) {
         val height = if (wide) maxWidth / aspect else maxHeight
         AndroidView(
             factory = { context -> android.view.TextureView(context).also { player.setVideoTextureView(it) } },
-            modifier = Modifier.requiredSize(width, height),
+            modifier = Modifier.requiredSize(width, height).graphicsLayer { alpha = shown },
         )
     }
 }
@@ -380,3 +401,6 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.concatPerspective(
     perspectiveMatrix.setValues(m)
     drawContext.canvas.nativeCanvas.concat(perspectiveMatrix)
 }
+
+/** Brasans film tonas fram över bilden ur den. */
+private const val FIRE_VIDEO_FADE_MS = 700

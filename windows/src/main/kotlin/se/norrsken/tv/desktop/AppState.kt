@@ -2726,6 +2726,8 @@ class AppState {
                 }
             }
             val result = withContext(Dispatchers.IO) {
+                // Filmer från äldre versioner av appen tar bara plats: bort med dem först.
+                runCatching { FireMedia.cleanUp(downloading = target) }
                 runCatching { FireMedia.download(film, target) { got, all -> done.set(got); total.set(all) } }
             }
             watcher.cancel()

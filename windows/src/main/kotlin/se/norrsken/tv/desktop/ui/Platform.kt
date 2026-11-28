@@ -66,6 +66,8 @@ import se.norrsken.tv.desktop.player.Frame
 import se.norrsken.tv.desktop.player.VideoPlayer
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -278,7 +280,20 @@ internal fun FireVideo(file: File, volume: Float, modifier: Modifier) {
     val current = player
     if (current != null) {
         LaunchedEffect(current, volume) { current.setVolume((volume * 100f).roundToInt()) }
-        VideoSurface(current, sampleAspect = 1f, sharp = false, modifier = modifier.clipToBounds(), crop = true)
+        // Filmen tonas fram över bilden när första rutan kommit, i stället för att klippa.
+        val started by remember(current) { derivedStateOf { current.frames.signal.longValue > 0L } }
+        val shown by androidx.compose.animation.core.animateFloatAsState(
+            if (started) 1f else 0f,
+            androidx.compose.animation.core.tween(FIRE_VIDEO_FADE_MS),
+            label = "brasfilm",
+        )
+        VideoSurface(
+            current,
+            sampleAspect = 1f,
+            sharp = false,
+            modifier = modifier.clipToBounds().graphicsLayer { alpha = shown },
+            crop = true,
+        )
     }
 }
 
@@ -419,3 +434,6 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.concatPerspective(
 
 /** Återanvänds: ritningen sker bara på UI-tråden, och duken kopierar matrisen. */
 private val perspectiveMatrix = androidx.compose.ui.graphics.Matrix()
+
+/** Brasans film tonas fram över bilden ur den. */
+private const val FIRE_VIDEO_FADE_MS = 700
