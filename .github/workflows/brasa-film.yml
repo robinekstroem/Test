@@ -1,6 +1,6 @@
 name: Brasa-film
 
-# Gör filmerna till brasan (.github/brasa/film.sh) och lägger dem i grenen
+# Gör filmerna till brasan (.github/brasa/film.py) och lägger dem i grenen
 # "brasa", som appen hämtar dem från. Bilder till granskningen hamnar i det
 # dolda utkastet "brasa-kandidater". Körs när skriptet ändras, eller för hand.
 on:
@@ -9,21 +9,33 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/brasa-film.yml'
-      - '.github/brasa/film.sh'
+      - '.github/brasa/film.py'
 
 permissions:
   contents: write
 
+concurrency:
+  group: brasa-film
+  cancel-in-progress: true
+
 jobs:
   film:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v5
       - name: Gör filmerna
         run: |
           command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
-          bash .github/brasa/film.sh "$RUNNER_TEMP/brasa"
+          ffmpeg -hide_banner -encoders 2>/dev/null | grep -E "libx265|aac" | head -3
+          python3 .github/brasa/film.py "$RUNNER_TEMP/brasa"
+      - name: Äldre filer följer med
+        run: |
+          # Appens tidigare versioner hämtar dem fortfarande.
+          for f in stenspis-1.mp4 stenspis-1.jpg oppen-brasa-1.mp4 oppen-brasa-1.jpg; do
+            curl -sSfL -o "$RUNNER_TEMP/brasa/$f" "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/brasa/$f" || rm -f "$RUNNER_TEMP/brasa/$f"
+          done
+          ls -la "$RUNNER_TEMP/brasa"
       - name: Till grenen brasa
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -39,6 +51,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view brasa-kandidater >/dev/null 2>&1 || \
-            gh release create brasa-kandidater --draft --title "Brasa-kandidater" --notes "Filmer av brasor med fri licens."
-          gh release upload brasa-kandidater "$RUNNER_TEMP"/granska/*.jpg "$RUNNER_TEMP"/brasa/*.jpg --clobber || true
+          gh release view brasa-kandidater -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create brasa-kandidater -R "$GITHUB_REPOSITORY" --draft --title "Brasa-kandidater" --notes "Filmer av brasor med fri licens."
+          gh release upload brasa-kandidater -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/granska/*.jpg "$RUNNER_TEMP"/brasa/*.jpg --clobber || true
