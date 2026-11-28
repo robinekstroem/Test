@@ -83,10 +83,17 @@ def commons_url(title):
 
 
 def make_crackle(dest):
-    """Sprakat: ett långt stycke ur Mount Rainier, en gång."""
-    rainier = commons_url("File:Mount Rainier Holiday Hearth.webm")
-    run("-ss", 600, "-t", 150, "-i", rainier, "-vn", "-ac", 2, "-ar", 48000,
-        "-af", "highpass=f=60,loudnorm=I=-25:LRA=9:TP=-2", "-c:a", "pcm_s16le", dest)
+    """
+    Sprakat: ett långt stycke ur Mount Rainier, en gång. Hela filen hämtas
+    först (att hoppa in i den över nätet gav tyst ljud), och längden kollas.
+    """
+    webm = os.path.join(WORK, "rainier.webm")
+    download(commons_url("File:Mount Rainier Holiday Hearth.webm"), webm)
+    run("-ss", 600, "-t", 150, "-i", webm, "-vn", "-ac", 2, "-ar", 48000,
+        "-af", "highpass=f=50,loudnorm=I=-26:LRA=11:TP=-2,aresample=48000", "-c:a", "pcm_s16le", dest)
+    os.remove(webm)
+    if probe_duration(dest) < 140:
+        raise SystemExit("Sprakat blev för kort")
 
 
 def make(film, crackle, encoder_preset="medium"):
@@ -138,6 +145,12 @@ def make(film, crackle, encoder_preset="medium"):
         "-c:v", "libx265", "-preset", encoder_preset, "-crf", 20, "-pix_fmt", "yuv420p", "-tag:v", "hvc1",
         "-x265-params", f"keyint={keyint}:min-keyint={keyint}:scenecut=0:vbv-maxrate=9000:vbv-bufsize=18000:log-level=error",
         "-c:a", "aac", "-b:a", "128k", "-ac", 2, "-movflags", "+faststart", out)
+    streams = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0", out],
+        capture_output=True, text=True, check=True,
+    ).stdout.split()
+    if "audio" not in streams:
+        raise SystemExit(f"{name}: inget ljud i filmen")
     # Bilden, som visas medan filmen hämtas: en tredjedel in, i full storlek.
     run("-ss", round(total / 3, 2), "-i", out, "-frames:v", 1, "-q:v", 3, os.path.join(OUT, f"{name}.jpg"))
     # Granskning: fyra bilder, och skarven (sista bilden bredvid den första).
