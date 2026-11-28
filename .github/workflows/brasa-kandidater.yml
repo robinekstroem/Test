@@ -36,4 +36,4 @@ jobs:
         run: |
           gh release view brasa-kandidater >/dev/null 2>&1 || \
             gh release create brasa-kandidater --draft --title "Brasa-kandidater" --notes "Filmer av brasor med fri licens."
-          gh release upload brasa-kandidater out/kandidater.jpg out/kandidater.json out/bilder.json out/k*.jpg --clobber
+          gh release upload brasa-kandidater out/kandidater.jpg out/kandidater.json out/*-bilder.jpg out/*-ljud.png out/*-ljud.txt --clobber
