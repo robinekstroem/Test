@@ -27,13 +27,13 @@ make() {
     [0:v]$look,format=yuv420p,split[v1][v2];
     [v1]trim=start=$fade,setpts=PTS-STARTPTS[main];
     [v2]trim=end=$fade,setpts=PTS-STARTPTS[head];
-    [main][head]xfade=transition=fade:duration=$fade:offset=$offset[v];
+    [main][head]xfade=transition=fade:duration=$fade:offset=$offset,format=yuv420p[v];
     [0:a]aresample=48000,asplit[a1][a2];
     [a1]atrim=start=$fade,asetpts=PTS-STARTPTS[amain];
     [a2]atrim=end=$fade,asetpts=PTS-STARTPTS[ahead];
     [amain][ahead]acrossfade=d=$fade[a]" \
     -map "[v]" -map "[a]" \
-    -c:v libx264 -preset slow -profile:v high -level 4.1 -crf "$crf" -maxrate "$maxrate" -bufsize "$maxrate" -g 60 \
+    -c:v libx264 -pix_fmt yuv420p -preset slow -profile:v high -level 4.1 -crf "$crf" -maxrate "$maxrate" -bufsize "$maxrate" -g 60 \
     -c:a aac -b:a 96k -ac 2 -movflags +faststart "$OUT/$name.mp4"
   # Bilden: en tredjedel in, i 1280 bredd.
   local at
