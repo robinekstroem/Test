@@ -21,11 +21,9 @@ enum class FireFilm(
     /** Filnamnet i grenen, utan ändelse: .mp4 för filmen, .jpg för bilden. */
     val file: String,
 ) {
+    CLOSE("Lågorna", "Lågorna på nära håll, över glödande vedträn.", "lagor-1"),
     STONE("Stenspisen", "Vedträn i en kon i en gammal stenspis, med klara lågor.", "stenspis-2"),
-    LOGS("Stora vedträn", "Grova vedträn i kors och höga, ljusa lågor.", "kubbar-1"),
     BRICK("Tegelspisen", "Höga lågor mot glödande tegel. Extra mjuka rörelser.", "tegel-1"),
-    EMBERS("Glöden", "Glödande kol och lugna lågor i mörkret.", "glod-1"),
-    YULE("Julkubben", "En stor kubbe med lågor som dansar bakom.", "kubbe-1"),
     ;
 
     val videoUrl: String get() = "$BASE/$file.mp4"
@@ -37,7 +35,7 @@ enum class FireFilm(
     companion object {
         private const val BASE = "https://raw.githubusercontent.com/robinekstroem/Test/brasa"
         private const val CREDIT = "Film: Pexels. Sprak: Mount Rainier National Park, CC BY 3.0, via Wikimedia Commons"
-        val DEFAULT = STONE
+        val DEFAULT = CLOSE
     }
 }
 
