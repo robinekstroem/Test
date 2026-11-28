@@ -1,0 +1,33 @@
+name: Brasa-kandidater
+
+# Letar efter filmer av brasor med fri licens och lägger en kontaktkarta och
+# en lista i det dolda utkastet "brasa-kandidater". Körs när den här filen
+# eller sökningen ändras, eller för hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/brasa-kandidater.yml'
+      - '.github/brasa/sok.py'
+
+permissions:
+  contents: write
+
+jobs:
+  sok:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Sök
+        run: |
+          pip install --quiet pillow
+          mkdir -p out
+          python3 .github/brasa/sok.py out
+      - name: Lägg i utkastet
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view brasa-kandidater >/dev/null 2>&1 || \
+            gh release create brasa-kandidater --draft --title "Brasa-kandidater" --notes "Filmer av brasor med fri licens."
+          gh release upload brasa-kandidater out/kandidater.jpg out/kandidater.json --clobber
