@@ -219,14 +219,14 @@ private fun rememberFireTime(stepMs: Long): State<Long> {
 // --- Julgransljusen ----------------------------------------------------------------
 
 /** Ett suddigt ljus: plats (andel av bredd och höjd), storlek (andel av höjden), färg och blinkande. */
-private class Bokeh(val x: Float, val y: Float, val radius: Float, val color: Color, val period: Float, val phase: Float, val base: Float)
+private class FireBokeh(val x: Float, val y: Float, val radius: Float, val color: Color, val period: Float, val phase: Float, val base: Float)
 
 /**
  * Ljusen hänger i en båge längs överkanten och ner längs sidorna, ur fokus
  * som om de satt närmast kameran. Mest varmvita och gula, några röda,
  * gröna och blå.
  */
-private val BOKEH: List<Bokeh> = Random(11).let { random ->
+private val BOKEH: List<FireBokeh> = Random(11).let { random ->
     val colors = listOf(
         Color(0xFFFFE2B0), Color(0xFFFFE2B0), Color(0xFFFFE2B0), Color(0xFFFFC46B), Color(0xFFFFC46B),
         Color(0xFFFF6A55), Color(0xFF7FE0A0), Color(0xFF8FB8FF),
@@ -237,7 +237,7 @@ private val BOKEH: List<Bokeh> = Random(11).let { random ->
         val x = (along * 1.08f - 0.04f) + (random.nextFloat() - 0.5f) * 0.03f
         val sag = sin(along * 3f * PI.toFloat()).let { it * it }
         val y = 0.035f + sag * 0.11f + (random.nextFloat() - 0.5f) * 0.035f
-        Bokeh(
+        FireBokeh(
             x = x,
             y = y,
             radius = 0.022f + random.nextFloat() * 0.03f,
@@ -274,17 +274,17 @@ private fun DrawScope.drawTreeLights(timeMs: Long) {
 // --- Snön -----------------------------------------------------------------------------
 
 /** En snöflinga: startplats, fart (höjder per sekund), storlek (andel av höjden) och svaj. */
-private class Flake(val x: Float, val y: Float, val speed: Float, val size: Float, val sway: Float, val phase: Float, val near: Boolean)
+private class FireFlake(val x: Float, val y: Float, val speed: Float, val size: Float, val sway: Float, val phase: Float, val near: Boolean)
 
 /** Tre lager: små och långsamma långt bort, större och snabbare nära, och några stora och suddiga närmast. */
-private val FLAKES: List<Flake> = Random(5).let { random ->
+private val FLAKES: List<FireFlake> = Random(5).let { random ->
     List(150) { i ->
         val layer = when {
             i < 70 -> 0
             i < 130 -> 1
             else -> 2
         }
-        Flake(
+        FireFlake(
             x = random.nextFloat(),
             y = random.nextFloat(),
             speed = floatArrayOf(0.028f, 0.05f, 0.085f)[layer] * (0.8f + random.nextFloat() * 0.4f),
