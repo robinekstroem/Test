@@ -1847,6 +1847,8 @@ internal fun PosterWallDriver(state: AppState, wall: PosterWall) {
                 // Skärmsläckaren: väggen i full fart.
                 wall.saver -> 1f
                 state.nowPlaying != null -> 0f
+                // Brasan är bakgrund: väggen syns inte, och står still tills den behövs igen.
+                state.fireBackdrop -> 0f
                 else -> AMBIENT_SPEED
             }
             if (target <= 0f) {

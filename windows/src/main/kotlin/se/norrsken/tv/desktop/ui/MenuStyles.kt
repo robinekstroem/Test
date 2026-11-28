@@ -135,6 +135,7 @@ internal val MENU_ROWS = listOf(
     MenuRow(Screen.HISTORY, "Historik", Glyphs.History),
     MenuRow(Screen.TOP10, "Topp 10", Glyphs.Star),
     MenuRow(Screen.MUSIC, "Musik", Glyphs.Music),
+    MenuRow(Screen.FIRE, "Brasa", Glyphs.Flame),
     MenuRow(Screen.SETTINGS, "Inställningar", Glyphs.Settings),
 )
 
@@ -144,7 +145,9 @@ private const val FOOTBALL_ROW = 3
 private const val TOP10_ROW = 8
 /** Musik: Spotify (MusicScreen.kt), under den gula knappen. */
 private const val MUSIC_ROW = 9
-private const val SETTINGS_ROW = 10
+/** Brasan: tänds i helskärm direkt, ingen egen sida (Fireplace.kt). */
+private const val FIRE_ROW = 10
+private const val SETTINGS_ROW = 11
 
 private val MARVEL_RED = Color(0xFFE62429)
 private val MINIMAL_RED = Color(0xFFFF2A2F)
@@ -248,6 +251,11 @@ internal fun StyledSidebar(state: AppState, style: MenuStyle, tv: Boolean) {
     }
     val focusManager = LocalFocusManager.current
     fun go(screen: Screen) {
+        // Brasan är ingen sida: den tänds i helskärm, och menyn står kvar under.
+        if (screen == Screen.FIRE) {
+            state.lightFire()
+            return
+        }
         TvNav.holdMenu = false
         state.screen = screen
         if (!tv) return
@@ -509,6 +517,7 @@ internal fun rememberMenuPeeks(state: AppState): List<PeekInfo?> {
             )
         } ?: PeekInfo("VECKANS TOPP 10", "Populärast just nu", "Enligt TMDB", null, poster = false),
         PeekInfo("MUSIK", "Spotify", "Musik medan du tittar runt", null, poster = false),
+        PeekInfo("BRASA", "Tänd brasan", "I helskärm, med julpynt om du vill", null, poster = false),
         PeekInfo("INSTÄLLNINGAR", "Källor & uppspelning", "Utseende, menyn och omslagsväggen", null, poster = false),
     )
 }
@@ -569,6 +578,7 @@ private fun MinimalMenu(ctx: MenuContext) {
         StyledTopTen(ctx, Modifier.padding(end = if (ctx.tv) 26.dp else 10.dp))
         Spacer(Modifier.height(if (ctx.tv) 10.dp else 6.dp))
         MinimalRow(ctx, MUSIC_ROW, null)
+        MinimalRow(ctx, FIRE_ROW, null)
         Spacer(Modifier.weight(1f))
         if (ctx.state.importingId != null) {
             ImportIndicator(ctx.state.importState)
@@ -1109,6 +1119,7 @@ private fun StarkMenu(ctx: MenuContext) {
             StyledTopTen(ctx, Modifier.padding(start = 4.dp, end = if (ctx.tv) 34.dp else 12.dp))
             Spacer(Modifier.height(if (ctx.tv) 8.dp else 6.dp))
             StarkRow(ctx, MUSIC_ROW, null, angle)
+            StarkRow(ctx, FIRE_ROW, null, angle)
             Spacer(Modifier.weight(1f))
             if (ctx.state.importingId != null) {
                 ImportIndicator(ctx.state.importState)

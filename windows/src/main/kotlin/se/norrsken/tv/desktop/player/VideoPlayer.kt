@@ -135,8 +135,11 @@ class VideoPlayer(factory: MediaPlayerFactory) {
         )
     }
 
-    /** Startar strömmen och svarar med ett id som statusen för just den bär. */
-    fun play(url: String, userAgent: String, live: Boolean, startMs: Long = 0L): Long {
+    /**
+     * Startar strömmen och svarar med ett id som statusen för just den bär.
+     * [loop]: börjar om när den tagit slut, om och om igen (brasan).
+     */
+    fun play(url: String, userAgent: String, live: Boolean, startMs: Long = 0L, loop: Boolean = false): Long {
         val session = sessions.incrementAndGet()
         val hint = rangeHint
         scope.launch {
@@ -167,6 +170,7 @@ class VideoPlayer(factory: MediaPlayerFactory) {
                 // HLS med flera kvaliteter: alltid den högsta, inte den VLC gissar
                 // att bandbredden räcker till.
                 ":adaptive-logic=highest",
+                if (loop) ":input-repeat=65535" else null,
             )
             if (!player.media().play(url, *options.toTypedArray())) {
                 // Adressen gick inte ens att tolka som media.

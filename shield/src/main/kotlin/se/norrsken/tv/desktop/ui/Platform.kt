@@ -44,6 +44,9 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import se.norrsken.tv.desktop.data.AppDirs
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.runtime.LaunchedEffect
 import se.norrsken.tv.desktop.player.VideoPlayer
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -147,6 +150,48 @@ internal fun VideoSurface(player: VideoPlayer, sampleAspect: Float, sharp: Boole
                 ),
             )
         }
+    }
+}
+
+/**
+ * Brasan: filmen [file] om och om igen, utan skarv, med sprak i volymen
+ * [volume] (0–1). En egen liten spelare, skild från den vanliga: den tar
+ * inte ljudet från Spotify (ingen ljudfokus), och byter aldrig tv:ns
+ * bildfrekvens. Bilden täcker hela ytan och beskärs hellre än får kanter.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+internal fun FireVideo(file: File, volume: Float, modifier: Modifier) {
+    val player = remember(file) {
+        androidx.media3.exoplayer.ExoPlayer.Builder(AppDirs.context)
+            .setAudioAttributes(
+                androidx.media3.common.AudioAttributes.Builder()
+                    .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+                    .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                false,
+            )
+            .build()
+            .apply {
+                setVideoChangeFrameRateStrategy(androidx.media3.common.C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF)
+                repeatMode = androidx.media3.common.Player.REPEAT_MODE_ONE
+                setMediaItem(androidx.media3.common.MediaItem.fromUri(Uri.fromFile(file)))
+                prepare()
+                playWhenReady = true
+            }
+    }
+    LaunchedEffect(player, volume) { player.volume = volume.coerceIn(0f, 1f) }
+    DisposableEffect(player) { onDispose { player.release() } }
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.clipToBounds(), contentAlignment = Alignment.Center) {
+        // Filmen är 16:9: täcker ytan, och det som sticker ut beskärs.
+        val aspect = 16f / 9f
+        val wide = maxWidth / maxHeight > aspect
+        val width = if (wide) maxWidth else maxHeight * aspect
+        val height = if (wide) maxWidth / aspect else maxHeight
+        AndroidView(
+            factory = { context -> android.view.TextureView(context).also { player.setVideoTextureView(it) } },
+            modifier = Modifier.requiredSize(width, height),
+        )
     }
 }
 

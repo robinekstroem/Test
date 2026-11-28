@@ -64,6 +64,13 @@ import org.jetbrains.skia.Shader
 import se.norrsken.tv.desktop.AppState
 import se.norrsken.tv.desktop.player.Frame
 import se.norrsken.tv.desktop.player.VideoPlayer
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.draw.clipToBounds
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import se.norrsken.tv.desktop.player.VlcRuntime
 import se.norrsken.tv.desktop.player.YuvRenderer
 
 // Det som skiljer Windows från Shield i gränssnittet. Shield-bygget har en
@@ -189,7 +196,7 @@ internal val hiddenCursor: PointerIcon by lazy {
  * läses i ritsteget, så Compose ritar om just den här ytan och inget annat.
  */
 @Composable
-internal fun VideoSurface(player: VideoPlayer, sampleAspect: Float, sharp: Boolean, modifier: Modifier) {
+internal fun VideoSurface(player: VideoPlayer, sampleAspect: Float, sharp: Boolean, modifier: Modifier, crop: Boolean = false) {
     // Rutan hör till spelaren, inte till ytan. Byts fönster — in i eller ut ur
     // helskärm — visas samma bild direkt, även när videon står pausad och
     // inga nya rutor kommer. Den stängs när spelaren stängs (AppState).
@@ -205,7 +212,8 @@ internal fun VideoSurface(player: VideoPlayer, sampleAspect: Float, sharp: Boole
         val boxAspect = size.width / size.height
         val drawWidth: Float
         val drawHeight: Float
-        if (frameAspect > boxAspect) {
+        // [crop]: hela ytan täcks och bilden beskärs, i stället för svarta kanter (brasan).
+        if ((frameAspect > boxAspect) != crop) {
             drawWidth = size.width
             drawHeight = size.width / frameAspect
         } else {
@@ -239,6 +247,33 @@ internal fun VideoSurface(player: VideoPlayer, sampleAspect: Float, sharp: Boole
                 )
             }
         }
+    }
+}
+
+/**
+ * Brasan: filmen [file] om och om igen, beskuren så att den täcker hela
+ * ytan, med sprak i volymen [volume] (0–1). En egen VLC-spelare, som startas
+ * i bakgrunden och släpps när brasan inte syns. Finns ingen VLC syns bilden
+ * under (se FireScene).
+ */
+@Composable
+internal fun FireVideo(file: File, volume: Float, modifier: Modifier) {
+    var player by remember(file) { mutableStateOf<VideoPlayer?>(null) }
+    LaunchedEffect(file) {
+        val created = withContext(Dispatchers.IO) {
+            VlcRuntime.factory()?.let { factory -> runCatching { VideoPlayer(factory) }.getOrNull() }
+        } ?: return@LaunchedEffect
+        created.play(file.absolutePath, userAgent = "Tv", live = false, loop = true)
+        player = created
+    }
+    val current = player
+    if (current != null) {
+        LaunchedEffect(current, volume) { current.setVolume((volume * 100f).roundToInt()) }
+        DisposableEffect(current) {
+            // Att släppa VLC kan dröja; det får inte hålla upp fönstret.
+            onDispose { Thread({ current.release() }, "brasa-slapp").apply { isDaemon = true }.start() }
+        }
+        VideoSurface(current, sampleAspect = 1f, sharp = false, modifier = modifier.clipToBounds(), crop = true)
     }
 }
 

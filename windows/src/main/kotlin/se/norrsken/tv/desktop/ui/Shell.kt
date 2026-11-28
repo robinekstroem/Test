@@ -245,6 +245,9 @@ internal val LocalTvDocked = compositionLocalOf { false }
 /** Tv: skuggan som tonar innehållet bakom menyn och kategorierna. */
 internal val DRAWER_SCRIM = 260.dp
 internal const val DRAWER_MS = 220
+/** Brasan i helskärm: tonas fram långsamt, och bort fort när en tangent släcker den. */
+private const val FIRE_IN_MS = 900
+private const val FIRE_OUT_MS = 450
 
 /** Luft över och under menyn, inne i det som rullar. */
 private val NAV_AIR = 14.dp
@@ -292,7 +295,7 @@ fun AppRoot(state: AppState) {
             var calmSince = nowMs()
             while (true) {
                 delay(1_000)
-                if (!state.appVisible || saver.shown || !state.introDone || state.nowPlaying != null || !wall.lit) {
+                if (!state.appVisible || saver.shown || state.fireShown || !state.introDone || state.nowPlaying != null || !wall.lit) {
                     calmSince = nowMs()
                     continue
                 }
@@ -311,6 +314,15 @@ fun AppRoot(state: AppState) {
                 // Senaste trycket: skärmsläckaren räknar sina två minuter därifrån.
                 wall.lastInput = nowMs()
                 TvNav.touched = false
+                // Brasan i helskärm: en tangent släcker den, och gör inget annat.
+                // Volymen sköter tv:n som vanligt.
+                if (state.fireShown) {
+                    if (event.key == Key.VolumeUp || event.key == Key.VolumeDown || event.key == Key.VolumeMute) {
+                        return@onPreviewKeyEvent false
+                    }
+                    if (event.type == KeyEventType.KeyDown) state.putOutFire()
+                    return@onPreviewKeyEvent true
+                }
                 // Skärmsläckaren: en knapptryckning flyter tillbaka, och gör inget annat.
                 if (saver.shown) {
                     if (event.type == KeyEventType.KeyDown) saver.wake = true
@@ -345,9 +357,22 @@ fun AppRoot(state: AppState) {
             ThemeBackdrop(palette.decoration, running = decorated, modifier = Modifier.fillMaxSize().graphicsLayer())
         }
         // Filmväggen bakom sidorna, mörk och dämpad. Egna bakgrundsbilder går före.
-        if (state.backgrounds.isEmpty()) {
-            // Veckans topp 10 har en egen bild över hela sidan: väggen syns inte där.
-            val topTenCovers = state.screen == Screen.TOP10 && state.selectedMovie == null && state.weeklyTop.isNotEmpty()
+        // Brasan går före väggen när den är vald (eller december med julbrasan).
+        // Veckans topp 10 har en egen bild över hela sidan: väggen (och brasan) syns inte där.
+        val topTenCovers = state.screen == Screen.TOP10 && state.selectedMovie == null && state.weeklyTop.isNotEmpty()
+        val fireBehind = state.backgrounds.isEmpty() && state.fireBackdrop && (state.introDone || state.introRevealing)
+        if (fireBehind) {
+            // Filmen bara när inget annat visar brasan och inget spelas: annars bilden ur den.
+            val fireElsewhere = state.fireShown || (saver.shown && state.fireSaver)
+            if (!saver.covering && !topTenCovers) {
+                FireScene(
+                    state,
+                    FireLook.BACKDROP,
+                    Modifier.fillMaxSize().graphicsLayer(),
+                    video = !fireElsewhere && state.nowPlaying == null,
+                )
+            }
+        } else if (state.backgrounds.isEmpty()) {
             PosterWallBackdrop(
                 wall,
                 // Skärmsläckaren täcker allt: väggen bakom behöver inte ritas.
@@ -412,6 +437,8 @@ fun AppRoot(state: AppState) {
                             Screen.SETTINGS -> SettingsScreen(state)
                             Screen.TOP10 -> TopTenScreen(state)
                             Screen.MUSIC -> MusicScreen(state)
+                            // Blir aldrig vald (brasan tänds i stället), men om: startsidan.
+                            Screen.FIRE -> HomeScreen(state)
                         }
                     }
                 }
@@ -458,9 +485,17 @@ fun AppRoot(state: AppState) {
             val ready = state.homeShown || (!state.loading && (state.screen != Screen.HOME || nothing)) || state.nowPlaying != null
             StartIntro(state = state, wall = wall, morph = morph, ready = ready, skip = state.introSkipped, onFinished = { state.introDone = true })
         }
-        // Skärmsläckaren, överst.
+        // Skärmsläckaren, överst: omslagsväggen, eller brasan om den är vald.
         if (saver.shown) {
-            ScreenSaver(state, wall, morph, saver)
+            if (state.fireSaver) FireSaver(state, saver) else ScreenSaver(state, wall, morph, saver)
+        }
+        // Brasan i helskärm, tänd från menyn: tonas fram, och bort när en tangent släcker den.
+        AnimatedVisibility(
+            visible = state.fireShown,
+            enter = fadeIn(tween(FIRE_IN_MS)),
+            exit = fadeOut(tween(FIRE_OUT_MS)),
+        ) {
+            FireOverlay(state)
         }
         // Malmö FF:s och landslagets matcher: mål, avspark och slutresultat i hörnet,
         // var man än är — också över en film eller kanal.
@@ -503,6 +538,11 @@ private fun Sidebar(state: AppState, docked: Boolean, tv: Boolean) {
     // Byter flik. På tv:n går markeringen sedan vidare in: till kategorierna
     // om skärmen har några, annars till innehållet.
     fun go(screen: Screen) {
+        // Brasan är ingen sida: den tänds i helskärm, och menyn står kvar under.
+        if (screen == Screen.FIRE) {
+            state.lightFire()
+            return
+        }
         TvNav.holdMenu = false
         state.screen = screen
         if (!tv) return
@@ -658,6 +698,10 @@ private fun Sidebar(state: AppState, docked: Boolean, tv: Boolean) {
             NavItem(Glyphs.Music, "Musik", "Spotify medan du tittar", null, state.screen == Screen.MUSIC, docked, tv = tv, accent = MenuAccents.music, trail = trail, aura = aura, index = 9, onFocused = onFocused, modifier = navModifier(Screen.MUSIC)) {
                 go(Screen.MUSIC)
             }
+            // Brasan: tänds i helskärm direkt.
+            NavItem(Glyphs.Flame, "Brasa", "Tänd brasan", null, false, docked, tv = tv, accent = MenuAccents.fire, trail = trail, aura = aura, index = 10, onFocused = onFocused, modifier = navModifier(Screen.FIRE)) {
+                go(Screen.FIRE)
+            }
         }
 
         if (state.importingId != null) {
@@ -670,7 +714,7 @@ private fun Sidebar(state: AppState, docked: Boolean, tv: Boolean) {
             MenuPeek(state, peek, Modifier.fillMaxWidth().padding(bottom = 10.dp))
         }
 
-        NavItem(Glyphs.Settings, "Inställningar", "Källor & uppspelning", null, state.screen == Screen.SETTINGS, docked, tv = tv, accent = MenuAccents.settings, trail = trail, aura = aura, index = 10, onFocused = onFocused, modifier = navModifier(Screen.SETTINGS)) {
+        NavItem(Glyphs.Settings, "Inställningar", "Källor & uppspelning", null, state.screen == Screen.SETTINGS, docked, tv = tv, accent = MenuAccents.settings, trail = trail, aura = aura, index = 11, onFocused = onFocused, modifier = navModifier(Screen.SETTINGS)) {
             go(Screen.SETTINGS)
         }
     }
@@ -803,6 +847,7 @@ internal object MenuAccents {
     val genres = Color(0xFFFF6FA8)
     val history = Color(0xFF4CC3F5)
     val music = Color(0xFF5BE38F)
+    val fire = Color(0xFFFF8A3D)
     val settings = Color(0xFF9AA6BC)
 
     /** Text och symboler på en yta i [color]: nästan svart på ljusa färger, vit på mörka. */
@@ -1208,6 +1253,14 @@ private fun MenuPeek(state: AppState, index: Int, modifier: Modifier) {
                     progress = entry.progress.takeIf { entry.kind != WatchKind.LIVE && it > 0f },
                 )
             }
+            10 -> PeekCard(
+                label = "BRASA",
+                accent = MenuAccents.fire,
+                title = "Tänd brasan",
+                line = "I helskärm, med julpynt om du vill",
+                image = null,
+                poster = false,
+            )
             9 -> PeekCard(
                 label = "MUSIK",
                 accent = MenuAccents.music,

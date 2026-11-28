@@ -42,6 +42,30 @@ data class Settings(
     val hiddenGroups: List<String> = emptyList(),
     /** Egna Disneyval: filmens titel och år → samlingen, eller "NONE" för inte Disney. */
     val disneyChoices: Map<String, String> = emptyMap(),
+    /** Brasan: var den visas, julpyntet, ljudet och klockan. */
+    val fire: FireSettings = FireSettings(),
+)
+
+/** Brasan (se Fireplace.kt). Bakgrunden väljs bland omslagsväggarna (WallStyle.FIRE). */
+data class FireSettings(
+    /** Skärmsläckaren visar brasan i stället för omslagsväggen. */
+    val saver: Boolean = false,
+    /** I december: brasan som bakgrund och skärmsläckare, vad som än är valt annars. */
+    val december: Boolean = false,
+    /** Adventsljusstaken, tänd efter datumet. */
+    val advent: Boolean = true,
+    /** Julgransljus, suddiga i förgrunden. */
+    val lights: Boolean = false,
+    /** Snö som faller framför brasan. */
+    val snow: Boolean = false,
+    /** Sprakets volym, 0–100. 0 är tyst. */
+    val volume: Int = 35,
+    /** Sprak också när brasan är bakgrund bakom sidorna. */
+    val backdropSound: Boolean = false,
+    /** Klockan i hörnet, i helskärm. */
+    val clock: Boolean = true,
+    /** Vilken brasa: namnet på en FireFilm. */
+    val film: String? = null,
 )
 
 class Storage {
@@ -117,6 +141,19 @@ class Storage {
             disneyChoices = o.optJSONObject("disneyChoices")?.let { choices ->
                 choices.keys().asSequence().mapNotNull { key -> choices.optString(key, "").ifEmpty { null }?.let { key to it } }.toMap()
             }.orEmpty(),
+            fire = o.optJSONObject("fire")?.let { f ->
+                FireSettings(
+                    saver = f.optBoolean("saver", false),
+                    december = f.optBoolean("december", false),
+                    advent = f.optBoolean("advent", true),
+                    lights = f.optBoolean("lights", false),
+                    snow = f.optBoolean("snow", false),
+                    volume = f.optInt("volume", 35).coerceIn(0, 100),
+                    backdropSound = f.optBoolean("backdropSound", false),
+                    clock = f.optBoolean("clock", true),
+                    film = f.optString("film", "").ifEmpty { null },
+                )
+            } ?: FireSettings(),
         )
     }.getOrDefault(Settings())
 
@@ -138,6 +175,19 @@ class Storage {
                 .put("hideForeign", settings.hideForeign)
                 .put("hiddenGroups", JSONArray(settings.hiddenGroups))
                 .put("disneyChoices", JSONObject(settings.disneyChoices))
+                .put(
+                    "fire",
+                    JSONObject()
+                        .put("saver", settings.fire.saver)
+                        .put("december", settings.fire.december)
+                        .put("advent", settings.fire.advent)
+                        .put("lights", settings.fire.lights)
+                        .put("snow", settings.fire.snow)
+                        .put("volume", settings.fire.volume)
+                        .put("backdropSound", settings.fire.backdropSound)
+                        .put("clock", settings.fire.clock)
+                        .put("film", settings.fire.film),
+                )
             writeAtomically(settingsFile, o.toString(2).toByteArray(Charsets.UTF_8))
         }
     }

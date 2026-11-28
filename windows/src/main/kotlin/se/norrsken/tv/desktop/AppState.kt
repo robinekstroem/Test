@@ -18,6 +18,9 @@ import se.norrsken.tv.desktop.data.DIRECTOR_NAMES
 import se.norrsken.tv.desktop.data.DirectorFilms
 import se.norrsken.tv.desktop.data.DynamicFranchises
 import se.norrsken.tv.desktop.data.FRANCHISES
+import se.norrsken.tv.desktop.data.FireFilm
+import se.norrsken.tv.desktop.data.FireMedia
+import se.norrsken.tv.desktop.data.FireSettings
 import se.norrsken.tv.desktop.data.JulIndex
 import se.norrsken.tv.desktop.data.JulKeys
 import se.norrsken.tv.desktop.data.TmdbListTitle
@@ -131,7 +134,7 @@ import java.text.Collator
 import java.util.UUID
 import javax.net.ssl.SSLException
 
-enum class Screen { HOME, LIVE, GUIDE, FOOTBALL, MOVIES, SERIES, GENRES, HISTORY, SETTINGS, TOP10, MUSIC }
+enum class Screen { HOME, LIVE, GUIDE, FOOTBALL, MOVIES, SERIES, GENRES, HISTORY, SETTINGS, TOP10, MUSIC, FIRE }
 
 enum class SortOrder(val label: String) {
     PROVIDER("Standard"),
@@ -684,6 +687,7 @@ class AppState {
         hideForeign = loaded.third.hideForeign
         hiddenGroups = loaded.third.hiddenGroups.toSet()
         disneyChoices = loaded.third.disneyChoices
+        fire = loaded.third.fire
         lastVisitUtc = loaded.third.lastVisitUtc
         val visitStart = System.currentTimeMillis()
         newSinceUtc = if (lastVisitUtc > 0L) lastVisitUtc.coerceAtLeast(visitStart - NEW_MAX_AGE_MS) else visitStart - NEW_FIRST_RUN_MS
@@ -2630,6 +2634,103 @@ class AppState {
     fun selectWallStyle(option: WallStyle) {
         wallStyle = option
         saveSettings()
+        if (option == WallStyle.FIRE) ensureFire()
+    }
+
+    // --- Brasan -------------------------------------------------------------------------
+
+    /** Brasans inställningar (se Fireplace.kt). */
+    var fire by mutableStateOf(FireSettings())
+        private set
+    /** Brasan i helskärm, tänd från menyn eller Inställningar. */
+    var fireShown by mutableStateOf(false)
+        private set
+    /** Filmen när den finns på disken; null medan den hämtas, eller om det inte gick. */
+    var fireFile by mutableStateOf<File?>(null)
+        private set
+    /** Hur långt hämtningen kommit, 0–1, eller null när ingen pågår. */
+    var fireProgress by mutableStateOf<Float?>(null)
+        private set
+    /** Varför filmen inte gick att hämta, om det inte gick. */
+    var fireError by mutableStateOf<String?>(null)
+        private set
+    /** Förhandsbilderna: ingen hämtning, bara bilden. */
+    internal var fireDownloadAllowed = true
+    /** Förhandsbilderna: dagen adventsljusen räknas från. */
+    internal var fireDateOverride: LocalDate? = null
+    private var fireJob: Job? = null
+
+    /** Brasan som är vald. */
+    val fireFilm: FireFilm get() = FireFilm.entries.firstOrNull { it.name == fire.film } ?: FireFilm.DEFAULT
+
+    fun fireToday(): LocalDate = fireDateOverride ?: LocalDate.now()
+
+    private fun isDecember(): Boolean = fireToday().monthValue == 12
+
+    /** Brasan bakom sidorna: vald som omslagsvägg, eller i december med julbrasan på. */
+    val fireBackdrop: Boolean get() = wallStyle == WallStyle.FIRE || (fire.december && isDecember())
+
+    /** Skärmsläckaren visar brasan: vald så, eller i december med julbrasan på. */
+    val fireSaver: Boolean get() = fire.saver || (fire.december && isDecember())
+
+    /** Ändrar brasans inställningar. Behövs filmen och finns den inte hämtas den. */
+    fun updateFire(change: (FireSettings) -> FireSettings) {
+        val before = fire
+        fire = change(before)
+        saveSettings()
+        if (fire.film != before.film) {
+            fireFile = null
+            fireError = null
+        }
+        if (fireBackdrop || fireShown || fire.saver || fire.december) ensureFire()
+    }
+
+    /** Tänder brasan i helskärm. Valfri tangent släcker den (se AppRoot). */
+    fun lightFire() {
+        fireShown = true
+        ensureFire()
+    }
+
+    fun putOutFire() {
+        fireShown = false
+    }
+
+    /**
+     * Ser till att filmen finns: hämtas första gången, och sedan aldrig igen.
+     * Bilden ur filmen visas under tiden, och sedan om något går fel.
+     */
+    fun ensureFire() {
+        val film = fireFilm
+        val target = FireMedia.fileOf(film)
+        if (target.isFile) {
+            if (fireFile != target) fireFile = target
+            return
+        }
+        if (!fireDownloadAllowed || fireJob?.isActive == true) return
+        fireError = null
+        fireProgress = 0f
+        fireJob = scope.launch {
+            val done = java.util.concurrent.atomic.AtomicLong(0L)
+            val total = java.util.concurrent.atomic.AtomicLong(0L)
+            // Hämtningen rapporterar från sin egen tråd; här läses den av fyra gånger i sekunden.
+            val watcher = launch {
+                while (true) {
+                    delay(250)
+                    val all = total.get()
+                    if (all > 0L) fireProgress = (done.get().toFloat() / all).coerceIn(0f, 1f)
+                }
+            }
+            val result = withContext(Dispatchers.IO) {
+                runCatching { FireMedia.download(film, target) { got, all -> done.set(got); total.set(all) } }
+            }
+            watcher.cancel()
+            fireProgress = null
+            if (result.isSuccess) {
+                if (fireFilm == film) fireFile = target
+            } else {
+                fireError = "Brasan gick inte att hämta. Kontrollera nätet och försök igen."
+            }
+        }
     }
 
     fun selectMenuStyle(option: MenuStyle) {
@@ -3684,6 +3785,7 @@ class AppState {
         hideForeign = hideForeign,
         hiddenGroups = hiddenGroups.toList(),
         disneyChoices = disneyChoices,
+        fire = fire,
     )
 
     private fun saveSettings() {

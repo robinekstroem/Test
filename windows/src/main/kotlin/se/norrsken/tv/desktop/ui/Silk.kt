@@ -80,6 +80,12 @@ enum class WallStyle(
         null,
         WallDepth.CURVE,
     ),
+    /** En riktig brasa i stället för omslagen (Fireplace.kt). Hämtas första gången. */
+    FIRE(
+        "Brasa",
+        "En riktig brasa som sprakar bakom sidorna. Filmen hämtas första gången.",
+        null,
+    ),
 }
 
 /**

@@ -113,6 +113,8 @@ fun main(args: Array<String>) {
     }.getOrElse { println("Swing-tråden svarar inte: $it"); false }
     println("Swing-tråden: $mainWorks. Mappar: ${se.norrsken.tv.desktop.data.AppDirs.config} och ${se.norrsken.tv.desktop.data.AppDirs.cache}")
     val state = AppState()
+    // Brasan: ingen hämtning av filmen här, bara bilden ur den.
+    state.fireDownloadAllowed = false
     waitFor("starten", 30_000) { !state.loading }
     // Biblioteket och tablån direkt i minnet: utan Windows DPAPI sparas inget bibliotek på disken.
     // En film med fakta från "TMDB", för spelarens rubrik och pausbild.
@@ -550,6 +552,58 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
                                 modifier = Modifier.size(side.dp),
                             )
                         }
+                    }
+                }
+            },
+        ),
+        // Brasan: i helskärm med allt julpynt (tredje advent: tre ljus tända), som bakgrund
+        // bakom startsidan, som skärmsläckare, och dess inställningar.
+        Scene(
+            "brasa-helskarm",
+            before = {
+                screen(Screen.HOME)()
+                state.fireDateOverride = java.time.LocalDate.of(2026, 12, 13)
+                state.updateFire { it.copy(advent = true, lights = true, snow = true, clock = true) }
+                state.lightFire()
+            },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "brasa-bakgrund",
+            before = {
+                state.putOutFire()
+                screen(Screen.HOME)()
+                state.fireDateOverride = java.time.LocalDate.of(2026, 12, 6)
+                state.updateFire { it.copy(advent = true, lights = false, snow = false) }
+                state.selectWallStyle(WallStyle.FIRE)
+            },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "brasa-oppen",
+            before = {
+                state.selectWallStyle(WallStyle.WALL)
+                screen(Screen.HOME)()
+                state.fireDateOverride = java.time.LocalDate.of(2026, 12, 20)
+                state.updateFire { it.copy(film = se.norrsken.tv.desktop.data.FireFilm.FLAMES.name, advent = true, lights = false, snow = true) }
+                state.lightFire()
+            },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "brasa-installningar",
+            before = {
+                state.putOutFire()
+                state.updateFire { it.copy(film = null, advent = true, lights = true, snow = false, clock = true) }
+            },
+            settleMs = 1_500L,
+            content = {
+                TvTheme(state.theme) {
+                    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).padding(48.dp)) {
+                        se.norrsken.tv.desktop.ui.FireSettingsCard(state)
                     }
                 }
             },

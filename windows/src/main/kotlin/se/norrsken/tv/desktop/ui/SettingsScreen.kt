@@ -43,9 +43,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import se.norrsken.tv.data.playlist.ImportState
+import androidx.compose.ui.graphics.Color
 import se.norrsken.tv.desktop.AppState
 import se.norrsken.tv.desktop.data.LibraryFilter
 import se.norrsken.tv.desktop.data.AppDirs
+import se.norrsken.tv.desktop.data.FireFilm
+import se.norrsken.tv.desktop.data.FireSettings
 import se.norrsken.tv.desktop.data.SecretBox
 import se.norrsken.tv.desktop.data.Source
 import se.norrsken.tv.desktop.data.SourceType
@@ -142,6 +145,10 @@ fun SettingsScreen(state: AppState) {
 
                 Section("Omslagsväggen") {
                     WallStyleChooser(state)
+                }
+
+                Section("Brasan") {
+                    FireSettingsCard(state)
                 }
 
                 Section("Menyn") {
@@ -605,9 +612,21 @@ private fun WallStyleCard(style: WallStyle, selected: Boolean, onClick: () -> Un
                     .fillMaxWidth()
                     .height(104.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .drawBehind { if (style.depth == WallDepth.FLAT) wallMiniature(style.silk, band) else wallMiniature3D(style.depth) },
+                    .drawBehind {
+                        when {
+                            style == WallStyle.FIRE -> drawRect(FIRE_MINI_BACK)
+                            style.depth == WallDepth.FLAT -> wallMiniature(style.silk, band)
+                            else -> wallMiniature3D(style.depth)
+                        }
+                    },
             ) {
-                if (style.depth != WallDepth.FLAT) Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { Tag("NYTT", palette.signal) }
+                // Brasan: en bild ur filmen.
+                if (style == WallStyle.FIRE) {
+                    Artwork(candidates = listOf(FireFilm.DEFAULT.stillUrl), modifier = Modifier.fillMaxSize(), maxSide = 400)
+                }
+                if (style.depth != WallDepth.FLAT || style == WallStyle.FIRE) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { Tag("NYTT", palette.signal) }
+                }
             }
             Text(style.label, style = MaterialTheme.typography.titleMedium, maxLines = 1)
             Text(style.description, style = MaterialTheme.typography.bodySmall, color = palette.textTertiary)
@@ -719,6 +738,101 @@ private fun TmdbCard(state: AppState) {
         )
     }
 }
+
+/**
+ * Brasan: vilken, var den visas, julpyntet, ljudet och klockan — allt går
+ * att välja. Som bakgrund väljs den bland omslagsväggarna (Brasa); i
+ * helskärm tänds den här eller från menyn.
+ */
+@Composable
+internal fun FireSettingsCard(state: AppState) {
+    val palette = LocalPalette.current
+    val fire = state.fire
+    fun set(change: (FireSettings) -> FireSettings) = state.updateFire(change)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FireRow("Brasa") {
+            FireFilm.entries.forEach { film ->
+                Chip(film.title, selected = state.fireFilm == film, onClick = { set { it.copy(film = film.name) } })
+            }
+        }
+        Text(state.fireFilm.description, style = MaterialTheme.typography.bodySmall, color = palette.textTertiary)
+        if (tvLayout) {
+            FireRow("Skärmsläckare") {
+                Chip("Omslagsväggen", selected = !fire.saver, onClick = { set { it.copy(saver = false) } })
+                Chip("Brasan", selected = fire.saver, onClick = { set { it.copy(saver = true) } })
+            }
+        }
+        FireRow("I december") {
+            Chip("Som vanligt", selected = !fire.december, onClick = { set { it.copy(december = false) } })
+            Chip(
+                if (tvLayout) "Brasan som bakgrund och skärmsläckare" else "Brasan som bakgrund",
+                selected = fire.december,
+                onClick = { set { it.copy(december = true) } },
+            )
+        }
+        FireRow("Julpynt") {
+            Chip("Adventsljus", selected = fire.advent, onClick = { set { it.copy(advent = !it.advent) } })
+            Chip("Julgransljus", selected = fire.lights, onClick = { set { it.copy(lights = !it.lights) } })
+            Chip("Snöfall", selected = fire.snow, onClick = { set { it.copy(snow = !it.snow) } })
+        }
+        Text(
+            "Adventsljusen tänds efter datumet: ett på första advent, alla fyra från fjärde advent till tjugondag Knut.",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textTertiary,
+        )
+        FireRow("Sprak") {
+            FIRE_VOLUMES.forEach { (label, level) ->
+                Chip(label, selected = fire.volume == level, onClick = { set { it.copy(volume = level) } })
+            }
+        }
+        FireRow("Bakom sidorna") {
+            Chip("Tyst", selected = !fire.backdropSound, onClick = { set { it.copy(backdropSound = false) } })
+            Chip("Med sprak", selected = fire.backdropSound, onClick = { set { it.copy(backdropSound = true) } })
+        }
+        FireRow("Klocka") {
+            Chip("Av", selected = !fire.clock, onClick = { set { it.copy(clock = false) } })
+            Chip("På", selected = fire.clock, onClick = { set { it.copy(clock = true) } })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PrimaryButton("Tänd brasan", onClick = { state.lightFire() }, icon = Glyphs.Flame)
+            if (state.fireError != null) SecondaryButton("Försök igen", onClick = { state.ensureFire() }, icon = Glyphs.Refresh)
+            Text(fireStatusText(state), style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+        }
+        Text(
+            (if (tvLayout) "Tryck på valfri knapp för att släcka den. " else "Tryck på en tangent eller klicka för att släcka den. ") +
+                state.fireFilm.credit + ".",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textTertiary,
+        )
+    }
+}
+
+/** En rad i brasans kort: namnet till vänster, valen bredvid. */
+@Composable
+private fun FireRow(label: String, content: @Composable () -> Unit) {
+    val palette = LocalPalette.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = palette.textTertiary, modifier = Modifier.width(140.dp))
+        content()
+    }
+}
+
+/** Hur filmen mår: hämtad, hämtas, eller inte hämtad än. */
+private fun fireStatusText(state: AppState): String {
+    val progress = state.fireProgress
+    return when {
+        state.fireFile != null -> "Hämtad, spelas från disken."
+        state.fireError != null -> state.fireError ?: ""
+        progress != null -> "Hämtas … ${(progress * 100).toInt()} %"
+        else -> "Hämtas första gången den tänds."
+    }
+}
+
+/** Sprakets nivåer: tyst, lågt, mellan och högt. */
+private val FIRE_VOLUMES = listOf("Tyst" to 0, "Lågt" to 20, "Mellan" to 35, "Högt" to 60)
+
+/** Brasans kort innan bilden kommit. */
+private val FIRE_MINI_BACK = Color(0xFF1A0C06)
 
 /** Raden om omslagen i TMDB-kortet: hur långt samlingarnas filmer kommit, eller vad knappen gör. */
 private fun coversText(progress: Pair<Int, Int>?): String = when {
