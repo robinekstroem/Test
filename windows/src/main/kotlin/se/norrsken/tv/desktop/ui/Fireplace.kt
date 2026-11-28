@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +37,8 @@ import se.norrsken.tv.desktop.platform.WindowsIntegration
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
 
 /** Hur brasan visas: bakom sidorna, dämpad, eller i helskärm. */
 internal enum class FireLook { BACKDROP, FULL }
@@ -53,21 +56,7 @@ internal fun FireScene(state: AppState, look: FireLook, modifier: Modifier = Mod
     LaunchedEffect(film) { state.ensureFire() }
     val settings = state.fire
     val file = state.fireFile
-    if (look == FireLook.FULL) {
-        // I helskärm (tänd eller som skärmsläckare) får tv:n varken somna eller visa sin
-        // egen skärmsläckare — i högst fyra timmar, sedan sköter den det som vanligt.
-        LaunchedEffect(Unit) {
-            val until = System.currentTimeMillis() + FIRE_AWAKE_MAX_MS
-            try {
-                while (System.currentTimeMillis() < until) {
-                    WindowsIntegration.keepAwake(true)
-                    delay(FIRE_AWAKE_CHECK_MS)
-                }
-            } finally {
-                if (state.nowPlaying == null) WindowsIntegration.keepAwake(false)
-            }
-        }
-    }
+    if (look == FireLook.FULL) KeepTvAwake(state)
     Box(modifier.fillMaxSize().background(FIRE_BLACK)) {
         Artwork(candidates = listOf(film.stillUrl), modifier = Modifier.fillMaxSize(), maxSide = 1920)
         // Filmen spelas bara medan appen syns: inte i bakgrunden bakom Spotify eller hemskärmen.
@@ -99,7 +88,7 @@ internal fun FireScene(state: AppState, look: FireLook, modifier: Modifier = Mod
                         onDrawBehind { drawRect(shade) }
                     },
                 )
-                FireClock(Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 52.dp))
+                SaverClock(CLOCK_WARM, Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 52.dp))
             }
             FireStatus(state, Modifier.align(Alignment.BottomEnd).padding(end = 52.dp, bottom = 36.dp))
         }
@@ -119,13 +108,38 @@ internal fun FireOverlay(state: AppState) {
     )
 }
 
-/**
- * Skärmsläckaren med brasan i stället för omslagsväggen: tonas fram över
- * sidan, och när den täcker allt slutar sidan bakom att ritas. En knapp
- * tonar bort den igen, och gör inget annat.
- */
+/** Skärmsläckaren med brasan i stället för omslagsväggen. */
 @Composable
 internal fun FireSaver(state: AppState, saver: SaverControl) {
+    SaverFade(state, saver) { FireScene(state, FireLook.FULL) }
+}
+
+/**
+ * I helskärm (brasan, en scen, skärmsläckaren) får tv:n varken somna eller visa
+ * sin egen skärmsläckare — i högst fyra timmar, sedan sköter den det som vanligt.
+ */
+@Composable
+internal fun KeepTvAwake(state: AppState) {
+    LaunchedEffect(Unit) {
+        val until = System.currentTimeMillis() + FIRE_AWAKE_MAX_MS
+        try {
+            while (System.currentTimeMillis() < until) {
+                WindowsIntegration.keepAwake(true)
+                delay(FIRE_AWAKE_CHECK_MS)
+            }
+        } finally {
+            if (state.nowPlaying == null) WindowsIntegration.keepAwake(false)
+        }
+    }
+}
+
+/**
+ * En skärmsläckare i helskärm ([content]): tonas fram över sidan, och när den
+ * täcker allt slutar sidan bakom att ritas. En knapp tonar bort den igen, och
+ * gör inget annat.
+ */
+@Composable
+internal fun SaverFade(state: AppState, saver: SaverControl, content: @Composable () -> Unit) {
     val shown = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         val quietSince = state.lastInputAt
@@ -145,13 +159,17 @@ internal fun FireSaver(state: AppState, saver: SaverControl) {
         }
     }
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value }) {
-        FireScene(state, FireLook.FULL)
+        content()
     }
 }
 
-/** Klockan i hörnet: tiden stort och tunt, dagen under. */
+/**
+ * Klockan i hörnet: tiden stort och tunt, dagen under, i färgen [color]. Den
+ * glider några bildpunkter fram och tillbaka under en kvart, så att siffrorna
+ * aldrig står på exakt samma ställe i timmar (OLED).
+ */
 @Composable
-private fun FireClock(modifier: Modifier) {
+internal fun SaverClock(color: Color, modifier: Modifier) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -159,17 +177,20 @@ private fun FireClock(modifier: Modifier) {
             delay(1_000L - System.currentTimeMillis() % 1_000L)
         }
     }
+    val second = now.toLocalTime().toSecondOfDay().toDouble()
+    val dx = (CLOCK_DRIFT_DP * sin(2.0 * PI * second / CLOCK_DRIFT_X_S)).toFloat().dp
+    val dy = (CLOCK_DRIFT_DP * 0.6 * sin(2.0 * PI * second / CLOCK_DRIFT_Y_S + 1.0)).toFloat().dp
     val shadow = Shadow(Color.Black.copy(alpha = 0.6f), Offset(0f, 2f), 12f)
-    Column(modifier, horizontalAlignment = Alignment.End) {
+    Column(modifier.offset(dx, dy), horizontalAlignment = Alignment.End) {
         Text(
             now.format(CLOCK_FORMAT),
             style = MaterialTheme.typography.displayLarge.copy(fontWeight = FontWeight.Light, fontSize = 84.sp, shadow = shadow),
-            color = CLOCK_WARM.copy(alpha = 0.88f),
+            color = color.copy(alpha = 0.88f),
         )
         Text(
             now.format(DAY_FORMAT).replaceFirstChar { it.uppercase(SWEDISH_LOCALE) },
             style = MaterialTheme.typography.titleMedium.copy(shadow = shadow),
-            color = CLOCK_WARM.copy(alpha = 0.72f),
+            color = color.copy(alpha = 0.72f),
         )
     }
 }
@@ -213,3 +234,7 @@ private const val SAVER_FIRE_OUT_MS = 500
 /** Så länge brasan i helskärm håller tv:n vaken: fyra timmar, som tv:ns egen energisparfunktion. */
 private const val FIRE_AWAKE_MAX_MS = 4L * 60L * 60L * 1_000L
 private const val FIRE_AWAKE_CHECK_MS = 30_000L
+/** Hur långt klockan glider (dp) och hur lång tid (s) ett varv tar, åt sidan och i höjd. */
+private const val CLOCK_DRIFT_DP = 14.0
+private const val CLOCK_DRIFT_X_S = 900.0
+private const val CLOCK_DRIFT_Y_S = 620.0

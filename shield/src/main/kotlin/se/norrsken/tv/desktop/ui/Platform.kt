@@ -5,6 +5,9 @@ import se.norrsken.tv.shield.RemoteInputHost
 import se.norrsken.tv.shield.TvResolution
 import se.norrsken.tv.shield.TvDisplay
 import se.norrsken.tv.shield.RemoteInputServer
+import se.norrsken.tv.shield.SceneLink
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.fillMaxSize
 import se.norrsken.tv.desktop.AppState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.DisposableEffect
@@ -216,6 +219,35 @@ internal fun FireVideo(file: File, volume: Float, modifier: Modifier) {
     }
 }
 
+/**
+ * En levande scen (Våg, Vatten, Lava): OpenGL ES ritar launcherns skuggare i
+ * en egen tråd (SceneRenderer), i en TextureView som tonas fram när första
+ * bilden är klar. Under den syns scenens mörker och sken. Står still när
+ * [running] är falskt.
+ */
+@Composable
+internal fun LiveSceneView(scene: LiveScene, look: SceneLook, modifier: Modifier, running: Boolean = true) {
+    var started by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        if (started) 1f else 0f,
+        androidx.compose.animation.core.tween(SCENE_FADE_MS),
+        label = "scen",
+    )
+    val link = remember { SceneLink() }
+    link.onStarted = { started = true }
+    SideEffect { link.update(scene, look, running) }
+    DisposableEffect(Unit) {
+        SceneClock.acquire()
+        onDispose { SceneClock.release() }
+    }
+    Box(modifier.sceneFallback(scene)) {
+        AndroidView(
+            factory = { context -> android.view.TextureView(context).also { link.bind(it) } },
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown },
+        )
+    }
+}
+
 /** Shield: källor och bilder skickas från telefonen i stället för med fjärrkontrollen. */
 internal const val remoteInputAvailable = true
 internal const val canPickFiles = false
@@ -404,3 +436,6 @@ internal fun androidx.compose.ui.graphics.drawscope.DrawScope.concatPerspective(
 
 /** Brasans film tonas fram över bilden ur den. */
 private const val FIRE_VIDEO_FADE_MS = 700
+
+/** Scenen tonas fram när första bilden är ritad. */
+private const val SCENE_FADE_MS = 600

@@ -1,0 +1,37 @@
+name: Kontroll scener
+
+# Scenerna (Våg, Vatten, Lava): att SceneShaders.kt är gjord ur källorna
+# (windows/verktyg/scener), och att GLSL-versionen går att kompilera och rita
+# med samma stränga regler som Shield (OpenGL ES 3, Mesa utan skärm).
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'windows/verktyg/scener/**'
+      - 'windows/src/main/kotlin/se/norrsken/tv/desktop/ui/SceneShaders.kt'
+      - '.github/workflows/scener.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kontroll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: SceneShaders.kt stämmer med källorna
+        run: python3 windows/verktyg/scener/scener.py --check
+
+      - name: OpenGL ES utan skärm (Mesa)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri python3-pil >/dev/null
+
+      - name: Kompilera och rita som på Shield
+        run: |
+          python3 windows/verktyg/scener/scener.py --ut "$RUNNER_TEMP/frag"
+          python3 windows/verktyg/scener/rita.py --frag "$RUNNER_TEMP/frag" --ut "$RUNNER_TEMP/bilder" --storlek 960x540
+          ls -la "$RUNNER_TEMP/bilder"

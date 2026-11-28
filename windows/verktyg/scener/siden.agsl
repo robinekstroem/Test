@@ -1,0 +1,170 @@
+// Polarnatt: Siden – ett smalt band av ljus som flyter genom bilden som tunt siden: fem hårfina,
+// lysande trådar som vrider sig och möts, en nästan genomskinlig hinna emellan och några enstaka
+// ljusprickar på en mjuk, mörk bakgrund. Bandet finns alltid där. Lutningen (uTilt) ger djup, ett
+// tryck (uTouch …) skickar en våg genom bandet och svepet (uScroll) låter det glida.
+uniform float2 uRes;
+uniform float uTime;
+uniform vec3 uBg;
+uniform vec3 uC1;
+uniform vec3 uC2;
+uniform vec3 uC3;
+uniform vec3 uC4;
+uniform float uDim;
+uniform float2 uTilt;
+uniform float3 uTouch;
+uniform float3 uTouch2;
+uniform float3 uTouch3;
+uniform float uScroll;
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 lin(vec3 c) {
+    return pow(max(c, vec3(0.0)), vec3(2.2));
+}
+
+vec3 aces(vec3 x) {
+    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+// En våg från ett tryck som löper ut längs bandet åt båda håll.
+float touchWave(float x, vec2 tp, float age) {
+    if (age >= 2.4) return 0.0;
+    float d = abs(x - tp.x) - age * 0.45;
+    return sin(d * 16.0) * exp(-d * d / 0.014) * exp(-age * 1.4) * 0.022;
+}
+
+// Några ljusprickar som stänker ut från ett tryck.
+float burst(vec2 p, vec2 tp, float age, float px) {
+    if (age >= 2.4) return 0.0;
+    float s = 0.0;
+    float reach = (1.0 - exp(-age * 2.4)) * 0.14;
+    for (int i = 0; i < 6; i++) {
+        float fi = float(i);
+        float a = fi * 1.0472 + hash12(vec2(fi, 3.0)) * 0.6;
+        float r = reach * (0.6 + 0.4 * hash12(vec2(fi, 7.0)));
+        vec2 q = tp + vec2(cos(a), sin(a)) * r + vec2(0.0, -age * 0.015);
+        float d = length(p - q);
+        float rad = 0.0016 + 0.0016 * hash12(vec2(fi, 11.0));
+        s += smoothstep(rad + px, rad - px, d) + exp(-d / (rad * 2.2)) * 0.18;
+    }
+    return s * exp(-age * 1.5);
+}
+
+// Ett lager ljusprickar: rutor med en prick i en del av dem, som driver sakta uppåt. [bokeh] 1 ger
+// mjuka skivor med en ljusare kant (som oskarpt ljus i en kamera), 0 skarpa små gnistor.
+vec3 motes(vec2 p, float cell, float rmin, float rmax, float density, float speed, float t, float px, vec3 tint, float bokeh) {
+    vec2 q = p + vec2(t * speed * 0.3, t * speed);
+    vec2 g = floor(q / cell);
+    vec3 col = vec3(0.0);
+    for (int j = 0; j < 4; j++) {
+        vec2 o = vec2(float(j - (j / 2) * 2), float(j / 2));
+        vec2 c = g + o - vec2(0.5);
+        float h = hash12(c);
+        if (h < density) {
+            vec2 pos = (c + vec2(0.2) + vec2(hash12(c + 1.7), hash12(c + 4.1)) * 0.6) * cell;
+            pos += vec2(sin(t * 0.21 + h * 40.0), cos(t * 0.17 + h * 30.0)) * cell * 0.08;
+            float d = length(q - pos);
+            float rad = mix(rmin, rmax, hash12(c + 9.3));
+            float tw = 0.6 + 0.4 * sin(t * (0.45 + h * 1.1) + h * 60.0);
+            float soft = mix(px, rad * 0.25, bokeh);
+            float disc = smoothstep(rad + soft, rad - soft, d);
+            float rim = (d - rad * 0.84) / (rad * 0.14 + px);
+            float shape = disc * (1.0 - 0.5 * bokeh) + exp(-rim * rim) * 0.5 * bokeh * disc
+                + exp(-d / (rad * 2.2)) * 0.14 * (1.0 - bokeh);
+            col += tint * shape * tw * (0.45 + 0.55 * hash12(c + 2.2));
+        }
+    }
+    return col;
+}
+
+vec4 mainImage(vec2 fc) {
+    float W = uRes.x;
+    float H = uRes.y;
+    float t = uTime;
+    vec3 bg = lin(uBg);
+    vec3 c1 = lin(uC1);
+    vec3 c2 = lin(uC2);
+    vec3 lt = lin(uC3);
+    vec3 c4 = lin(uC4);
+    vec2 tilt = clamp(uTilt, vec2(-1.0), vec2(1.0));
+    vec2 p = vec2((fc.x - 0.5 * W) / W, (fc.y - 0.5 * H) / W);
+    float px = 1.0 / W;
+    float hh = 0.5 * H / W;
+
+    // Bakgrunden: ett mjukt sken nere till vänster som tonar till nästan svart uppe till höger.
+    vec2 focus = vec2(-0.5, hh * 0.8);
+    float rr = length((p - focus) * vec2(1.0, 0.75));
+    vec3 col = mix(c4 * 0.6, bg, smoothstep(0.0, 1.65, rr));
+
+    // Bandets mittlinje och halvbredd (som byter tecken där bandet vrider sig), med derivator så
+    // att trådarna blir lika tunna i kurvorna.
+    float sx = p.x + uScroll * 0.32 + tilt.x * 0.03;
+    // Mitten ligger 0,15 bredder (en centimeter på en S26) ovanför skärmens mitt.
+    float a1 = sx * 2.2 + t * 0.13;
+    float a2 = sx * 4.6 - t * 0.19 + 1.2;
+    float cy = -0.11 - p.x * 0.30 + 0.04 * sin(a1) + 0.012 * sin(a2) + tilt.y * 0.03;
+    float dcy = -0.30 + 0.088 * cos(a1) + 0.0552 * cos(a2);
+    float b1 = sx * 1.5 - t * 0.11 + 0.6;
+    float b2 = sx * 3.7 + t * 0.16;
+    float hw = 0.065 * sin(b1) + 0.016 * sin(b2);
+    float dhw = 0.0975 * cos(b1) + 0.0592 * cos(b2);
+    // Tryck: en våg genom bandet.
+    vec2 tp1 = vec2((uTouch.x - 0.5 * W) / W, (uTouch.y - 0.5 * H) / W);
+    vec2 tp2 = vec2((uTouch2.x - 0.5 * W) / W, (uTouch2.y - 0.5 * H) / W);
+    vec2 tp3 = vec2((uTouch3.x - 0.5 * W) / W, (uTouch3.y - 0.5 * H) / W);
+    cy += touchWave(p.x, tp1, uTouch.z) + touchWave(p.x, tp2, uTouch2.z) + touchWave(p.x, tp3, uTouch3.z);
+    float dc = p.y - cy;
+    float aw = abs(hw);
+
+    // Ett svagt sken kring bandet.
+    col += c1 * exp(-dc * dc / (aw * aw + 0.004)) * 0.045;
+
+    // Hinnan mellan kanterna: nästan genomskinlig, ljusare där bandet vrider sig och mot kanterna.
+    float inside = smoothstep(aw + 0.0025, aw - 0.0025, abs(dc));
+    float dens = clamp(0.022 / (aw + 0.012), 0.0, 1.5);
+    float rim = smoothstep(0.3, 1.0, abs(dc) / max(aw, 0.0005));
+    float sheen = 0.5 + 0.5 * sin(sx * 2.4 - t * 0.33 + dc * 14.0);
+    col += mix(c1, c2, 0.4) * inside * (0.016 + 0.035 * dens + 0.02 * rim) * (0.6 + 0.4 * sheen);
+
+    // Trådarna: fem hårfina linjer, kanterna starkast. Ljuset vandrar sakta längs dem.
+    float minTh = 0.75 * px;
+    for (int i = 0; i < 5; i++) {
+        float fi = float(i);
+        float s = fi / 2.0 - 1.0;
+        float edge = abs(s) > 0.99 ? 1.0 : 0.0;
+        float wa = sx * (2.6 + fi * 0.31) + t * (0.3 + fi * 0.04) + fi * 1.7;
+        float wk = 0.004 * (1.0 - s * s);
+        float yk = cy + hw * s + wk * sin(wa);
+        float slope = dcy + dhw * s + wk * (2.6 + fi * 0.31) * cos(wa);
+        float d = abs(p.y - yk) * inversesqrt(1.0 + slope * slope);
+        float run = 0.5 + 0.5 * sin(sx * 1.7 - t * 0.42 + fi * 0.9);
+        float bright = mix(0.26 + 0.55 * run * run, 0.8 + 0.3 * run, edge);
+        float th = max(mix(0.0009, 0.0014, edge), minTh);
+        vec3 tint = mix(mix(c1, c2, 0.5 + 0.5 * s), lt, mix(0.3, 0.65, edge) * (0.5 + 0.5 * run));
+        col += tint * (exp(-d * d / (th * th)) + exp(-d / 0.0045) * 0.085) * bright;
+    }
+    // Där trådarna möts (bandet vrider sig) blir det en liten, ljus knut.
+    col += lt * exp(-aw / 0.006) * exp(-dc * dc / 0.0004) * 0.2;
+
+    // Några enstaka ljusprickar på två djup: mjuka skivor långt bort och fina gnistor nära bandet.
+    float near = exp(-dc * dc / (aw * aw + 0.02));
+    vec2 pp = p - tilt * 0.02;
+    col += motes(pp + vec2(uScroll * 0.04, 0.0), 0.19, 0.007, 0.013, 0.07, 0.005, t, px, mix(c1, c2, 0.5) * 0.3, 1.0) * (0.4 + 0.6 * near);
+    col += motes(pp - tilt * 0.03 + vec2(uScroll * 0.12, 0.0), 0.06, 0.0009, 0.0017, 0.14, 0.012, t + 90.0, px, mix(c2, lt, 0.6), 0.0) * (0.1 + 0.9 * near);
+    // Ljusprickar som stänker ut från trycken.
+    float b = burst(p, tp1, uTouch.z, px) + burst(p, tp2, uTouch2.z, px) + burst(p, tp3, uTouch3.z, px);
+    col += mix(c2, lt, 0.7) * b;
+
+    vec3 cc = aces(max(col, vec3(0.0)) * (1.0 - 0.6 * uDim));
+    cc = pow(cc, vec3(1.0 / 2.2));
+    cc += (hash12(fc + fract(t * 7.0) * 61.0) - 0.5) / 255.0;
+    return vec4(cc, 1.0);
+}
+
+half4 main(float2 fragCoord) {
+    return half4(clamp(mainImage(fragCoord), 0.0, 1.0));
+}

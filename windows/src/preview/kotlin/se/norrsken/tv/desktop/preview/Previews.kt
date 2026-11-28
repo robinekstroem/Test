@@ -46,6 +46,11 @@ import se.norrsken.tv.desktop.ui.SaverControl
 import se.norrsken.tv.desktop.ui.ScreenSaver
 import se.norrsken.tv.desktop.ui.WallStyle
 import se.norrsken.tv.desktop.ui.WallStyleChooser
+import se.norrsken.tv.desktop.ui.LiveScene
+import se.norrsken.tv.desktop.ui.SaverSettingsCard
+import se.norrsken.tv.desktop.ui.SaverStyle
+import se.norrsken.tv.desktop.ui.SceneClock
+import se.norrsken.tv.desktop.ui.SceneSaver
 import se.norrsken.tv.desktop.ui.MenuStyle
 import se.norrsken.tv.desktop.ui.MenuStyleChooser
 import se.norrsken.tv.desktop.data.IntroReelItem
@@ -608,9 +613,73 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
                 }
             },
         ),
+        // Scenerna (Våg, Vatten, Lava): som skärmsläckare med klockan, som bakgrund bakom
+        // startsidan, och skärmsläckarens inställningar. Stillbilder: tiden står still.
+        Scene(
+            "scen-vag",
+            before = {
+                SceneClock.frozenAt = 0f
+                state.selectWallStyle(WallStyle.WALL)
+                state.updateFire { it.copy(clock = true, december = false) }
+            },
+            settleMs = 3_000L,
+            content = { TvTheme(state.theme) { SceneSaver(state, LiveScene.WAVE, remember { SaverControl().also { it.start() } }) } },
+        ),
+        Scene(
+            "scen-vatten",
+            settleMs = 3_000L,
+            content = { TvTheme(state.theme) { SceneSaver(state, LiveScene.WATER, remember { SaverControl().also { it.start() } }) } },
+        ),
+        Scene(
+            "scen-lava",
+            settleMs = 3_000L,
+            content = { TvTheme(state.theme) { SceneSaver(state, LiveScene.LAVA, remember { SaverControl().also { it.start() } }) } },
+        ),
+        Scene(
+            "scen-bakgrund-vatten",
+            before = {
+                screen(Screen.HOME)()
+                state.selectWallStyle(WallStyle.SCENE_WATER)
+            },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "scen-bakgrund-lava",
+            before = { state.selectWallStyle(WallStyle.SCENE_LAVA) },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "scen-bakgrund-vag",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectWallStyle(WallStyle.SCENE_WAVE)
+            },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "installningar-skarmslackare",
+            before = {
+                screen(Screen.HOME)()
+                state.selectSaver(SaverStyle.WATER)
+            },
+            settleMs = 1_500L,
+            content = {
+                TvTheme(state.theme) {
+                    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).padding(48.dp)) {
+                        SaverSettingsCard(state)
+                    }
+                }
+            },
+        ),
         Scene(
             "installningar-vagg",
-            before = { state.selectWallStyle(WallStyle.CASES) },
+            before = {
+                state.selectSaver(SaverStyle.WALL)
+                state.selectWallStyle(WallStyle.SCENE_WATER)
+            },
             settleMs = 1_500L,
             content = {
                 TvTheme(state.theme) {

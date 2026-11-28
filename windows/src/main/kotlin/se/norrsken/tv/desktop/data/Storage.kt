@@ -44,6 +44,11 @@ data class Settings(
     val disneyChoices: Map<String, String> = emptyMap(),
     /** Brasan: var den visas, ljudet och klockan. */
     val fire: FireSettings = FireSettings(),
+    /**
+     * Tv:ns skärmsläckare: namnet på en SaverStyle (omslagsväggen, brasan eller en
+     * scen). Null: som förr, brasan om fire.saver är på och annars väggen.
+     */
+    val saver: String? = null,
 )
 
 /** Brasan (se Fireplace.kt). Bakgrunden väljs bland omslagsväggarna (WallStyle.FIRE). */
@@ -145,6 +150,7 @@ class Storage {
                     film = f.optString("film", "").ifEmpty { null },
                 )
             } ?: FireSettings(),
+            saver = o.optString("saver", "").ifEmpty { null },
         )
     }.getOrDefault(Settings())
 
@@ -176,6 +182,7 @@ class Storage {
                         .put("clock", settings.fire.clock)
                         .put("film", settings.fire.film),
                 )
+                .put("saver", settings.saver)
             writeAtomically(settingsFile, o.toString(2).toByteArray(Charsets.UTF_8))
         }
     }

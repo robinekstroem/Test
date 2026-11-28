@@ -30,17 +30,19 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * Omslagsväggen bakom sidorna, som man väljer under Inställningar: bara
- * väggen, Filmsiden — väggen med ett sidenband bakom omslagen, som i
- * Polarnatt — i lila och rosa, isblått eller guld, eller väggen i 3D
- * ([depth]): omslagen som askar, i lager på olika avstånd eller på en vägg
- * som böjer sig runt en.
+ * Bakgrunden bakom sidorna, som man väljer under Inställningar: bara
+ * omslagsväggen, Filmsiden — väggen med ett sidenband bakom omslagen, som i
+ * Polarnatt — i lila och rosa, isblått eller guld, väggen i 3D ([depth]):
+ * omslagen som askar, i lager på olika avstånd eller på en vägg som böjer sig
+ * runt en, brasan, eller en levande scen ur Polarnatt ([scene]).
  */
 enum class WallStyle(
     val label: String,
     val description: String,
     val silk: SilkColors?,
     val depth: WallDepth = WallDepth.FLAT,
+    /** En levande scen i stället för omslagen (LiveScenes.kt). */
+    val scene: LiveScene? = null,
 ) {
     WALL(
         "Filmväggen",
@@ -53,7 +55,7 @@ enum class WallStyle(
         SilkColors(glow = Color(0xFFA357FF), accent = Color(0xFFFF66C9), thread = Color(0xFFF8EEFF)),
     ),
     WAVE(
-        "Våg",
+        "Filmvåg",
         "Sidenbandet i isblått, som kallt ljus bakom omslagen.",
         SilkColors(glow = Color(0xFF2E9BFF), accent = Color(0xFF63F0FF), thread = Color(0xFFEAFBFF)),
     ),
@@ -86,6 +88,10 @@ enum class WallStyle(
         "En riktig brasa som sprakar bakom sidorna. Filmen hämtas första gången.",
         null,
     ),
+    /** Scenerna ur Polarnatt, som grafikkortet ritar själv. */
+    SCENE_WAVE("Våg", LiveScene.WAVE.description, null, scene = LiveScene.WAVE),
+    SCENE_WATER("Vatten", LiveScene.WATER.description, null, scene = LiveScene.WATER),
+    SCENE_LAVA("Lava", LiveScene.LAVA.description, null, scene = LiveScene.LAVA),
 }
 
 /**

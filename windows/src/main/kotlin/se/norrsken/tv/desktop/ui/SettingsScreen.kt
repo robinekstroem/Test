@@ -143,8 +143,15 @@ fun SettingsScreen(state: AppState) {
                     DisplayOptions()
                 }
 
-                Section("Omslagsväggen") {
+                Section("Bakgrund") {
                     WallStyleChooser(state)
+                }
+
+                // Tv: skärmsläckaren kommer när ingen rört fjärrkontrollen på två minuter.
+                if (tvLayout) {
+                    Section("Skärmsläckare") {
+                        SaverSettingsCard(state)
+                    }
                 }
 
                 Section("Brasan") {
@@ -570,9 +577,10 @@ private fun ThemeCard(theme: AppTheme, selected: Boolean, onClick: () -> Unit) {
 }
 
 /**
- * Omslagsväggen bakom sidorna: Filmväggen, Filmsiden med sidenbandet bakom
- * omslagen i lila och rosa, isblått eller guld, eller väggen i 3D — Fodral,
- * Djup eller Böjd vägg. Fyra kort i rad, med en liten bild av var och en.
+ * Bakgrunden bakom sidorna: Filmväggen, Filmsiden med sidenbandet bakom
+ * omslagen i lila och rosa, isblått eller guld, väggen i 3D — Fodral, Djup
+ * eller Böjd vägg — brasan, eller en levande scen: Våg, Vatten eller Lava.
+ * Fyra kort i rad, med en liten bild av var och en (scenerna rör sig).
  */
 @Composable
 internal fun WallStyleChooser(state: AppState) {
@@ -615,6 +623,8 @@ private fun WallStyleCard(style: WallStyle, selected: Boolean, onClick: () -> Un
                     .drawBehind {
                         when {
                             style == WallStyle.FIRE -> drawRect(FIRE_MINI_BACK)
+                            // Scenen ritar sig själv, levande, i hela bilden.
+                            style.scene != null -> Unit
                             style.depth == WallDepth.FLAT -> wallMiniature(style.silk, band)
                             else -> wallMiniature3D(style.depth)
                         }
@@ -624,7 +634,8 @@ private fun WallStyleCard(style: WallStyle, selected: Boolean, onClick: () -> Un
                 if (style == WallStyle.FIRE) {
                     Artwork(candidates = listOf(FireFilm.DEFAULT.stillUrl), modifier = Modifier.fillMaxSize(), maxSide = 400)
                 }
-                if (style.depth != WallDepth.FLAT || style == WallStyle.FIRE) {
+                style.scene?.let { scene ->
+                    LiveSceneView(scene, SceneLook.MINI, Modifier.fillMaxSize())
                     Box(Modifier.align(Alignment.TopEnd).padding(6.dp)) { Tag("NYTT", palette.signal) }
                 }
             }
@@ -758,12 +769,6 @@ internal fun FireSettingsCard(state: AppState) {
             }
         }
         Text(state.fireFilm.description, style = MaterialTheme.typography.bodySmall, color = palette.textTertiary)
-        if (tvLayout) {
-            FireRow("Skärmsläckare") {
-                Chip("Omslagsväggen", selected = !fire.saver, onClick = { set { it.copy(saver = false) } })
-                Chip("Brasan", selected = fire.saver, onClick = { set { it.copy(saver = true) } })
-            }
-        }
         FireRow("I december") {
             Chip("Som vanligt", selected = !fire.december, onClick = { set { it.copy(december = false) } })
             Chip(
@@ -781,9 +786,12 @@ internal fun FireSettingsCard(state: AppState) {
             Chip("Tyst", selected = !fire.backdropSound, onClick = { set { it.copy(backdropSound = false) } })
             Chip("Med sprak", selected = fire.backdropSound, onClick = { set { it.copy(backdropSound = true) } })
         }
-        FireRow("Klocka") {
-            Chip("Av", selected = !fire.clock, onClick = { set { it.copy(clock = false) } })
-            Chip("På", selected = fire.clock, onClick = { set { it.copy(clock = true) } })
+        // Tv: klockan väljs under Skärmsläckare, och gäller också brasan.
+        if (!tvLayout) {
+            FireRow("Klocka") {
+                Chip("Av", selected = !fire.clock, onClick = { set { it.copy(clock = false) } })
+                Chip("På", selected = fire.clock, onClick = { set { it.copy(clock = true) } })
+            }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             PrimaryButton("Tänd brasan", onClick = { state.lightFire() }, icon = Glyphs.Flame)
@@ -797,6 +805,48 @@ internal fun FireSettingsCard(state: AppState) {
             color = palette.textTertiary,
         )
     }
+}
+
+/**
+ * Tv:ns skärmsläckare: omslagsväggen, brasan eller en scen (Våg, Vatten, Lava),
+ * klockan, och en knapp som visar den med en gång.
+ */
+@Composable
+internal fun SaverSettingsCard(state: AppState) {
+    val palette = LocalPalette.current
+    val fire = state.fire
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FireRow("Visar") {
+            SaverStyle.entries.forEach { option ->
+                Chip(option.label, selected = state.saverStyle == option, onClick = { state.selectSaver(option) })
+            }
+        }
+        Text(saverDescription(state), style = MaterialTheme.typography.bodySmall, color = palette.textTertiary)
+        FireRow("Klocka") {
+            Chip("Av", selected = !fire.clock, onClick = { state.updateFire { it.copy(clock = false) } })
+            Chip("På", selected = fire.clock, onClick = { state.updateFire { it.copy(clock = true) } })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PrimaryButton("Visa nu", onClick = { state.showSaverNow() }, icon = Glyphs.Play)
+            Text(
+                "Kommer av sig själv efter två minuter utan knapptryck. Valfri knapp tar bort den.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary,
+            )
+        }
+    }
+}
+
+/** Vad skärmsläckaren visar, i en mening. */
+private fun saverDescription(state: AppState): String {
+    val style = state.saverStyle
+    val base = when (style) {
+        SaverStyle.WALL -> "Filmerna på väggen i djupet, som i starten."
+        SaverStyle.FIRE -> "Brasan i helskärm, med sprak om du vill (se Brasan)."
+        else -> style.scene?.description.orEmpty()
+    }
+    // Julbrasan går före allt annat i december.
+    return if (state.fireSaver && style != SaverStyle.FIRE) "$base I december visar den brasan (se Brasan)." else base
 }
 
 /** En rad i brasans kort: namnet till vänster, valen bredvid. */

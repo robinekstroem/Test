@@ -66,6 +66,8 @@ import se.norrsken.tv.desktop.data.WatchEntry
 import se.norrsken.tv.desktop.ui.AppTheme
 import se.norrsken.tv.desktop.ui.MenuStyle
 import se.norrsken.tv.desktop.ui.WallStyle
+import se.norrsken.tv.desktop.ui.LiveScene
+import se.norrsken.tv.desktop.ui.SaverStyle
 import kotlinx.coroutines.delay
 import se.norrsken.tv.desktop.data.GuideIndex
 import se.norrsken.tv.desktop.data.GuideStore
@@ -688,6 +690,9 @@ class AppState {
         hiddenGroups = loaded.third.hiddenGroups.toSet()
         disneyChoices = loaded.third.disneyChoices
         fire = loaded.third.fire
+        // Äldre versioner hade bara brasans eget val: brasan, eller annars väggen.
+        saverStyle = SaverStyle.entries.firstOrNull { it.name == loaded.third.saver }
+            ?: if (fire.saver) SaverStyle.FIRE else SaverStyle.WALL
         lastVisitUtc = loaded.third.lastVisitUtc
         val visitStart = System.currentTimeMillis()
         newSinceUtc = if (lastVisitUtc > 0L) lastVisitUtc.coerceAtLeast(visitStart - NEW_MAX_AGE_MS) else visitStart - NEW_FIRST_RUN_MS
@@ -2671,7 +2676,31 @@ class AppState {
     val fireBackdrop: Boolean get() = wallStyle == WallStyle.FIRE || (fire.december && isDecember())
 
     /** Skärmsläckaren visar brasan: vald så, eller i december med julbrasan på. */
-    val fireSaver: Boolean get() = fire.saver || (fire.december && isDecember())
+    val fireSaver: Boolean get() = saverStyle == SaverStyle.FIRE || (fire.december && isDecember())
+
+    /** Tv:ns skärmsläckare: omslagsväggen, brasan eller en scen (Inställningar → Skärmsläckare). */
+    var saverStyle by mutableStateOf(SaverStyle.WALL)
+        private set
+
+    /** Skärmsläckaren visar en scen (Våg, Vatten, Lava), och inte brasan. */
+    val saverScene: LiveScene? get() = if (fireSaver) null else saverStyle.scene
+
+    /** Ökar varje gång skärmsläckaren ska visas med en gång (knappen Visa nu); Shell visar den. */
+    var saverRequest by mutableStateOf(0)
+        private set
+
+    fun selectSaver(option: SaverStyle) {
+        saverStyle = option
+        // Brasans eget val följer med, så att en äldre version av appen visar samma sak.
+        fire = fire.copy(saver = option == SaverStyle.FIRE)
+        saveSettings()
+        if (option == SaverStyle.FIRE) ensureFire()
+    }
+
+    /** Visar skärmsläckaren nu, utan att vänta två minuter. En knapp tar bort den som vanligt. */
+    fun showSaverNow() {
+        saverRequest++
+    }
 
     /** Ändrar brasans inställningar. Behövs filmen och finns den inte hämtas den. */
     fun updateFire(change: (FireSettings) -> FireSettings) {
@@ -2682,7 +2711,7 @@ class AppState {
             fireFile = null
             fireError = null
         }
-        if (fireBackdrop || fireShown || fire.saver || fire.december) ensureFire()
+        if (fireBackdrop || fireShown || fireSaver || fire.december) ensureFire()
     }
 
     /** Tänder brasan i helskärm. Valfri tangent släcker den (se AppRoot). */
@@ -3795,6 +3824,7 @@ class AppState {
         hiddenGroups = hiddenGroups.toList(),
         disneyChoices = disneyChoices,
         fire = fire,
+        saver = saverStyle.name,
     )
 
     private fun saveSettings() {

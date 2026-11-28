@@ -152,6 +152,9 @@ private const val MENU_MS = 170
 /** Tv: skärmsläckaren kommer när ingen rört fjärrkontrollen så här länge, och inget spelas. */
 private const val SAVER_IDLE_MS = 2 * 60_000L
 
+/** Visa nu: så länge efter knappen kommer skärmsläckaren. */
+private const val SAVER_NOW_DELAY_MS = 400L
+
 /** Vad som syns till vänster om innehållet på tv:n. */
 internal enum class TvDrawer { NONE, CATEGORIES, MENU }
 
@@ -295,8 +298,9 @@ fun AppRoot(state: AppState) {
             var calmSince = nowMs()
             while (true) {
                 delay(1_000)
-                // Brasan som skärmsläckare behöver ingen omslagsvägg: den kan komma fram ändå.
-                if (!state.appVisible || saver.shown || state.fireShown || !state.introDone || state.nowPlaying != null || (!wall.lit && !state.fireSaver)) {
+                // Brasan eller en scen som skärmsläckare behöver ingen omslagsvägg: den kan komma fram ändå.
+                val needsWall = !state.fireSaver && state.saverScene == null
+                if (!state.appVisible || saver.shown || state.fireShown || !state.introDone || state.nowPlaying != null || (!wall.lit && needsWall)) {
                     calmSince = nowMs()
                     continue
                 }
@@ -305,6 +309,13 @@ fun AppRoot(state: AppState) {
                     System.currentTimeMillis() - state.lastInputAt >= SAVER_IDLE_MS
                 if (quiet) saver.start()
             }
+        }
+        // Visa nu (Inställningar → Skärmsläckare): en kort stund efter knappen, så att
+        // själva trycket inte tar bort den igen.
+        LaunchedEffect(state.saverRequest) {
+            if (state.saverRequest == 0) return@LaunchedEffect
+            delay(SAVER_NOW_DELAY_MS)
+            if (!saver.shown && state.appVisible && state.introDone && !state.fireShown) saver.start()
         }
     }
     Box(
@@ -371,6 +382,17 @@ fun AppRoot(state: AppState) {
                     FireLook.BACKDROP,
                     Modifier.fillMaxSize().graphicsLayer(),
                     video = !fireElsewhere && state.nowPlaying == null,
+                )
+            }
+        } else if (state.backgrounds.isEmpty() && state.wallStyle.scene != null) {
+            // En scen ur Polarnatt. Den står kvar (stilla) bakom det som täcker den, så att
+            // den finns där direkt när skärmsläckaren tonas bort; den ritas bara när den syns.
+            val scene = state.wallStyle.scene
+            if (scene != null && (state.introDone || state.introRevealing) && !topTenCovers) {
+                SceneBackdrop(
+                    scene,
+                    running = !saver.covering && state.nowPlaying == null && state.appVisible,
+                    modifier = Modifier.fillMaxSize().graphicsLayer(),
                 )
             }
         } else if (state.backgrounds.isEmpty()) {
@@ -486,9 +508,14 @@ fun AppRoot(state: AppState) {
             val ready = state.homeShown || (!state.loading && (state.screen != Screen.HOME || nothing)) || state.nowPlaying != null
             StartIntro(state = state, wall = wall, morph = morph, ready = ready, skip = state.introSkipped, onFinished = { state.introDone = true })
         }
-        // Skärmsläckaren, överst: omslagsväggen, eller brasan om den är vald.
+        // Skärmsläckaren, överst: omslagsväggen, brasan eller en scen, det som är valt.
         if (saver.shown) {
-            if (state.fireSaver) FireSaver(state, saver) else ScreenSaver(state, wall, morph, saver)
+            val scene = state.saverScene
+            when {
+                state.fireSaver -> FireSaver(state, saver)
+                scene != null -> SceneSaver(state, scene, saver)
+                else -> ScreenSaver(state, wall, morph, saver)
+            }
         }
         // Brasan i helskärm, tänd från menyn: tonas fram, och bort när en tangent släcker den.
         AnimatedVisibility(

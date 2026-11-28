@@ -75,6 +75,11 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 import se.norrsken.tv.desktop.player.VlcRuntime
 import se.norrsken.tv.desktop.player.YuvRenderer
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.withFrameNanos
+import org.jetbrains.skia.RuntimeEffect
+import org.jetbrains.skia.RuntimeShaderBuilder
 
 // Det som skiljer Windows från Shield i gränssnittet. Shield-bygget har en
 // egen fil med samma namn och samma funktioner, skrivna för Android.
@@ -294,6 +299,99 @@ internal fun FireVideo(file: File, volume: Float, modifier: Modifier) {
             modifier = modifier.clipToBounds().graphicsLayer { alpha = shown },
             crop = true,
         )
+    }
+}
+
+/**
+ * En levande scen (Våg, Vatten, Lava) i ytan: Skia kör launcherns skuggare på
+ * grafikkortet för varje bildruta, i fönstrets egen upplösning. Står still när
+ * [running] är falskt. Kan Skia inte bygga skuggaren syns scenens mörker och sken.
+ */
+@Composable
+internal fun LiveSceneView(scene: LiveScene, look: SceneLook, modifier: Modifier, running: Boolean = true) {
+    val holder = remember(scene) { SceneHolder.create(scene) }
+    DisposableEffect(holder) {
+        onDispose { holder?.close() }
+    }
+    DisposableEffect(Unit) {
+        SceneClock.acquire()
+        onDispose { SceneClock.release() }
+    }
+    var frame by remember { mutableLongStateOf(System.nanoTime()) }
+    LaunchedEffect(running, look) {
+        if (running && !SceneClock.frozen) {
+            // Bakom sidorna räcker 30 bilder i sekunden: den är mörkare och rör sig sakta,
+            // och grafikkortet behövs till sidorna ovanpå.
+            val gap = if (look == SceneLook.BACKDROP) BACKDROP_FRAME_NANOS else 0L
+            while (true) {
+                withFrameNanos {
+                    val now = System.nanoTime()
+                    if (now - frame >= gap) frame = now
+                }
+            }
+        }
+    }
+    Canvas(modifier.sceneFallback(scene)) {
+        val paint = holder?.paint(scene, look, size.width, size.height, frame) ?: return@Canvas
+        drawIntoCanvas { it.nativeCanvas.drawRect(SkRect.makeWH(size.width, size.height), paint) }
+    }
+}
+
+/** Scenen bakom sidorna ritas om högst så här ofta (30 bilder i sekunden). */
+private const val BACKDROP_FRAME_NANOS = 30_000_000L
+
+/** Skuggaren för en scen, med sina värden. Varje bildruta får en ny Skia-skuggare; den förra stängs. */
+private class SceneHolder private constructor(private val builder: RuntimeShaderBuilder) : AutoCloseable {
+    private val paint = SkPaint()
+    private var shader: Shader? = null
+    private val view = FloatArray(4)
+
+    fun paint(scene: LiveScene, look: SceneLook, width: Float, height: Float, nanos: Long): SkPaint? {
+        if (width <= 0f || height <= 0f) return null
+        val t = SceneClock.time(scene, nanos)
+        sceneView(t, view)
+        val c = scene.uniformColors
+        val next = try {
+            builder.uniform("uRes", width, height)
+            builder.uniform("uTime", t)
+            builder.uniform("uBg", c[0], c[1], c[2])
+            builder.uniform("uC1", c[3], c[4], c[5])
+            builder.uniform("uC2", c[6], c[7], c[8])
+            builder.uniform("uC3", c[9], c[10], c[11])
+            builder.uniform("uC4", c[12], c[13], c[14])
+            builder.uniform("uDim", look.dim)
+            builder.uniform("uView", view[0], view[1], view[2], view[3])
+            builder.makeShader()
+        } catch (e: RuntimeException) {
+            return null
+        }
+        shader?.close()
+        shader = next
+        paint.shader = next
+        return paint
+    }
+
+    override fun close() {
+        shader?.close()
+        shader = null
+        paint.close()
+        builder.close()
+    }
+
+    companion object {
+        /** Skuggarna byggs en gång per scen och delas; null om Skia inte kunde bygga den. */
+        private val effects = HashMap<LiveScene, RuntimeEffect?>()
+
+        fun create(scene: LiveScene): SceneHolder? {
+            val effect = synchronized(effects) {
+                effects.getOrPut(scene) {
+                    runCatching { RuntimeEffect.makeForShader(scene.sksl) }
+                        .onFailure { System.err.println("Scenen ${scene.label} gick inte att bygga: ${it.message}") }
+                        .getOrNull()
+                }
+            } ?: return null
+            return runCatching { SceneHolder(RuntimeShaderBuilder(effect)) }.getOrNull()
+        }
     }
 }
 
