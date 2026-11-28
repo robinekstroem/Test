@@ -557,7 +557,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
                 }
             },
         ),
-        // Brasan: de fem brasorna i helskärm, bara klockan; sedan med allt julpynt
+        // Brasan: de fem brasorna i helskärm (bilden ur varje film), bara klockan; sedan med allt julpynt
         // (tredje advent: tre ljus tända), som bakgrund bakom startsidan, och inställningarna.
         Scene(
             "brasa-stenspisen",
