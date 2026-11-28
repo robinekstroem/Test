@@ -1,0 +1,35 @@
+name: Brasa-prov
+
+# Provfilm med de äktaste brasorna i ett rutnät, bilder och spektrogram över
+# ljudet, i det dolda utkastet "brasa-kandidater". Körs när den här filen
+# eller skriptet ändras, eller för hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/brasa-prov.yml'
+      - '.github/brasa/prov.sh'
+
+permissions:
+  contents: write
+
+jobs:
+  prov:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Gör provet
+        run: |
+          command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
+          bash .github/brasa/prov.sh "$RUNNER_TEMP/prov"
+      - name: Lägg i utkastet
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$RUNNER_TEMP/prov"
+          gh release view brasa-kandidater -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create brasa-kandidater -R "$GITHUB_REPOSITORY" --draft --title "Brasa-kandidater" --notes "Filmer av brasor med fri licens."
+          gh release upload brasa-kandidater -R "$GITHUB_REPOSITORY" brasor-prov.mp4 brasor-prov.jpg prov-*.jpg info.txt --clobber
+          ls ljud-*.png >/dev/null 2>&1 && gh release upload brasa-kandidater -R "$GITHUB_REPOSITORY" ljud-*.png --clobber || true
