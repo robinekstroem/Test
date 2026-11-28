@@ -10,6 +10,7 @@ on:
     paths:
       - '.github/workflows/brasa-kandidater.yml'
       - '.github/brasa/sok.py'
+      - '.github/brasa/bilder.py'
 
 permissions:
   contents: write
@@ -24,10 +25,15 @@ jobs:
           pip install --quiet pillow
           mkdir -p out
           python3 .github/brasa/sok.py out
+      - name: Bilder ur de lovande
+        run: |
+          command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
+          python3 .github/brasa/bilder.py out
+          ls -la out
       - name: Lägg i utkastet
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release view brasa-kandidater >/dev/null 2>&1 || \
             gh release create brasa-kandidater --draft --title "Brasa-kandidater" --notes "Filmer av brasor med fri licens."
-          gh release upload brasa-kandidater out/kandidater.jpg out/kandidater.json --clobber
+          gh release upload brasa-kandidater out/kandidater.jpg out/kandidater.json out/bilder.json out/k*.jpg --clobber
