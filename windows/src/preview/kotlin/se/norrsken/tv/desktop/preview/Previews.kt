@@ -575,7 +575,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
                 state.putOutFire()
                 screen(Screen.HOME)()
                 state.fireDateOverride = java.time.LocalDate.of(2026, 12, 6)
-                state.updateFire { it.copy(advent = true, lights = false, snow = false) }
+                state.updateFire { it.copy(advent = true, lights = false, snow = true) }
                 state.selectWallStyle(WallStyle.FIRE)
             },
             settleMs = 4_000L,

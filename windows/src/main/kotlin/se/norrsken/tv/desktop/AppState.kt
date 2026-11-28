@@ -456,8 +456,8 @@ class AppState {
     private var channelsKey: BroadcastKey? = null
     /** Fliken Fotboll syns: då håller footballLoop allt färskt. */
     private var footballVisible = false
-    /** Appen syns. Shield sätter false när man gått till hemskärmen. */
-    var appVisible = true
+    /** Appen syns. Shield sätter false när man gått till hemskärmen. Brasan släcks då (Fireplace.kt). */
+    var appVisible by mutableStateOf(true)
 
     /** Omslag som sparas i bakgrunden, för inställningarna. Null: inget att säga. */
     var coverStatus by mutableStateOf<String?>(null)
@@ -2695,17 +2695,22 @@ class AppState {
         fireShown = false
     }
 
+    /** Finns den valda brasan redan på disken? Då spelas den därifrån. Hämtar inget. */
+    fun checkFire(): Boolean {
+        val target = FireMedia.fileOf(fireFilm)
+        if (!target.isFile) return false
+        if (fireFile != target) fireFile = target
+        return true
+    }
+
     /**
      * Ser till att filmen finns: hämtas första gången, och sedan aldrig igen.
      * Bilden ur filmen visas under tiden, och sedan om något går fel.
      */
     fun ensureFire() {
+        if (checkFire()) return
         val film = fireFilm
         val target = FireMedia.fileOf(film)
-        if (target.isFile) {
-            if (fireFile != target) fireFile = target
-            return
-        }
         if (!fireDownloadAllowed || fireJob?.isActive == true) return
         fireError = null
         fireProgress = 0f
@@ -2725,10 +2730,12 @@ class AppState {
             }
             watcher.cancel()
             fireProgress = null
-            if (result.isSuccess) {
-                if (fireFilm == film) fireFile = target
-            } else {
-                fireError = "Brasan gick inte att hämta. Kontrollera nätet och försök igen."
+            fireJob = null
+            when {
+                // En annan brasa valdes medan den här hämtades: nu den.
+                fireFilm != film -> ensureFire()
+                result.isSuccess -> fireFile = target
+                else -> fireError = "Brasan gick inte att hämta. Kontrollera nätet och försök igen."
             }
         }
     }

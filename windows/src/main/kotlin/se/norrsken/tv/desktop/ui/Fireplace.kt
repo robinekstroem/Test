@@ -23,13 +23,16 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -38,7 +41,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import se.norrsken.tv.desktop.AppState
+import se.norrsken.tv.desktop.data.FireSettings
 import se.norrsken.tv.desktop.data.adventCandlesLit
+import se.norrsken.tv.desktop.platform.WindowsIntegration
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -65,35 +70,61 @@ internal fun FireScene(state: AppState, look: FireLook, modifier: Modifier = Mod
     LaunchedEffect(film) { state.ensureFire() }
     val settings = state.fire
     val file = state.fireFile
-    val pynt = settings.snow || settings.lights || settings.advent
+    // Bakom sidorna bara det pynt som valts för det: inget, bara snön (som stör minst) eller allt.
+    val decor = if (look == FireLook.FULL) FireSettings.DECOR_ALL else settings.backdropDecor
+    val snow = settings.snow && decor != FireSettings.DECOR_NONE
+    val lights = settings.lights && decor == FireSettings.DECOR_ALL
+    val advent = settings.advent && decor == FireSettings.DECOR_ALL
+    val pynt = snow || lights || advent
     // Pyntets tid: varje bild i helskärm, var annan bakom sidorna (som omslagsväggen).
     val time = if (pynt) rememberFireTime(if (look == FireLook.FULL) 0L else BACKDROP_FRAME_MS) else null
+    if (look == FireLook.FULL) {
+        // I helskärm (tänd eller som skärmsläckare) får tv:n varken somna eller visa sin
+        // egen skärmsläckare — i högst fyra timmar, sedan sköter den det som vanligt.
+        LaunchedEffect(Unit) {
+            val until = System.currentTimeMillis() + FIRE_AWAKE_MAX_MS
+            try {
+                while (System.currentTimeMillis() < until) {
+                    WindowsIntegration.keepAwake(true)
+                    delay(FIRE_AWAKE_CHECK_MS)
+                }
+            } finally {
+                if (state.nowPlaying == null) WindowsIntegration.keepAwake(false)
+            }
+        }
+    }
     Box(modifier.fillMaxSize().background(FIRE_BLACK)) {
         Artwork(candidates = listOf(film.stillUrl), modifier = Modifier.fillMaxSize(), maxSide = 1920)
-        if (file != null && video) {
+        // Filmen spelas bara medan appen syns: inte i bakgrunden bakom Spotify eller hemskärmen.
+        if (file != null && video && state.appVisible) {
             val volume = if (look == FireLook.BACKDROP && !settings.backdropSound) 0f else settings.volume / 100f
-            FireVideo(file, volume, Modifier.fillMaxSize())
+            // Eget lager: en ny bild i filmen ritar inte om resten av brasan.
+            FireVideo(file, volume, Modifier.fillMaxSize().graphicsLayer())
         }
         // Mörkare ut mot kanterna: blicken dras till elden.
         Spacer(
-            Modifier.fillMaxSize().drawBehind {
-                drawRect(
-                    Brush.radialGradient(
-                        0.45f to Color.Transparent,
-                        1f to Color.Black.copy(alpha = 0.55f),
-                        center = Offset(size.width / 2f, size.height * 0.56f),
-                        radius = max(size.width, size.height) * 0.72f,
-                    ),
+            Modifier.fillMaxSize().drawWithCache {
+                val vignette = Brush.radialGradient(
+                    0.45f to Color.Transparent,
+                    1f to Color.Black.copy(alpha = 0.55f),
+                    center = Offset(size.width / 2f, size.height * 0.56f),
+                    radius = max(size.width, size.height) * 0.72f,
                 )
+                onDrawBehind { drawRect(vignette) }
             },
         )
         if (time != null) {
-            if (settings.lights) Spacer(Modifier.fillMaxSize().graphicsLayer().drawBehind { drawTreeLights(time.value) })
-            if (settings.advent) {
+            if (lights) Spacer(Modifier.fillMaxSize().graphicsLayer().drawBehind { drawTreeLights(time.value) })
+            if (advent) {
                 val lit = adventCandlesLit(state.fireToday())
-                Spacer(Modifier.fillMaxSize().graphicsLayer().drawBehind { drawAdventCandles(lit, time.value) })
+                Spacer(
+                    Modifier.fillMaxSize().graphicsLayer().drawWithCache {
+                        val candles = AdventCandles(size, lit)
+                        onDrawBehind { with(candles) { draw(time.value / 1_000f) } }
+                    },
+                )
             }
-            if (settings.snow) Spacer(Modifier.fillMaxSize().graphicsLayer().drawBehind { drawSnow(time.value) })
+            if (snow) Spacer(Modifier.fillMaxSize().graphicsLayer().drawBehind { drawSnow(time.value) })
         }
         if (look == FireLook.BACKDROP) {
             // Sidorna ovanpå behöver lugn bakgrund: mörkare, mest upptill där rubrikerna står.
@@ -218,8 +249,25 @@ private fun rememberFireTime(stepMs: Long): State<Long> {
 
 // --- Julgransljusen ----------------------------------------------------------------
 
+/**
+ * Penslarna för pyntet ritas en gång, kring origo med radien [UNIT], och
+ * flyttas och förstoras sedan dit de ska: inget nytt skapas för varje bild,
+ * så att pyntet går lika jämnt som brasan bakom.
+ */
+private const val UNIT = 100f
+
 /** Ett suddigt ljus: plats (andel av bredd och höjd), storlek (andel av höjden), färg och blinkande. */
-private class FireBokeh(val x: Float, val y: Float, val radius: Float, val color: Color, val period: Float, val phase: Float, val base: Float)
+private class FireBokeh(val x: Float, val y: Float, val radius: Float, val brush: Brush, val period: Float, val phase: Float, val base: Float)
+
+/** Ett ljus ur fokus i en färg: ljust i mitten, mjukt mot kanten. */
+private fun bokehBrush(color: Color): Brush = Brush.radialGradient(
+    0f to color,
+    0.55f to color.copy(alpha = 0.7f),
+    0.85f to color.copy(alpha = 0.25f),
+    1f to Color.Transparent,
+    center = Offset.Zero,
+    radius = UNIT,
+)
 
 /**
  * Ljusen hänger i en båge längs överkanten och ner längs sidorna, ur fokus
@@ -227,10 +275,10 @@ private class FireBokeh(val x: Float, val y: Float, val radius: Float, val color
  * gröna och blå.
  */
 private val BOKEH: List<FireBokeh> = Random(11).let { random ->
-    val colors = listOf(
+    val brushes = listOf(
         Color(0xFFFFE2B0), Color(0xFFFFE2B0), Color(0xFFFFE2B0), Color(0xFFFFC46B), Color(0xFFFFC46B),
         Color(0xFFFF6A55), Color(0xFF7FE0A0), Color(0xFF8FB8FF),
-    )
+    ).map { bokehBrush(it) }
     List(34) { i ->
         val along = i / 33f
         // Bågen: tre slingor som hänger ner mellan fästena.
@@ -241,7 +289,7 @@ private val BOKEH: List<FireBokeh> = Random(11).let { random ->
             x = x,
             y = y,
             radius = 0.022f + random.nextFloat() * 0.03f,
-            color = colors[random.nextInt(colors.size)],
+            brush = brushes[random.nextInt(brushes.size)],
             period = 2.6f + random.nextFloat() * 4f,
             phase = random.nextFloat() * 2f * PI.toFloat(),
             base = 0.42f + random.nextFloat() * 0.3f,
@@ -255,19 +303,17 @@ private fun DrawScope.drawTreeLights(timeMs: Long) {
         val twinkle = 0.62f + 0.38f * sin(t * 2f * PI.toFloat() / b.period + b.phase)
         val alpha = (b.base * twinkle).coerceIn(0f, 1f)
         val r = b.radius * size.height
-        val center = Offset(b.x * size.width + sin(t * 0.4f + b.phase) * r * 0.08f, b.y * size.height)
-        drawCircle(
-            Brush.radialGradient(
-                0f to b.color.copy(alpha = alpha),
-                0.55f to b.color.copy(alpha = alpha * 0.7f),
-                0.85f to b.color.copy(alpha = alpha * 0.25f),
-                1f to Color.Transparent,
-                center = center,
-                radius = r,
-            ),
-            radius = r,
-            center = center,
-        )
+        drawUnit(b.brush, b.x * size.width + sin(t * 0.4f + b.phase) * r * 0.08f, b.y * size.height, r, alpha)
+    }
+}
+
+/** En av pyntets penslar, flyttad till ([x], [y]) och förstorad till radien [radius]. */
+private fun DrawScope.drawUnit(brush: Brush, x: Float, y: Float, radius: Float, alpha: Float = 1f) {
+    withTransform({
+        translate(x, y)
+        scale(radius / UNIT, radius / UNIT, pivot = Offset.Zero)
+    }) {
+        drawCircle(brush, radius = UNIT, center = Offset.Zero, alpha = alpha)
     }
 }
 
@@ -296,6 +342,15 @@ private val FLAKES: List<FireFlake> = Random(5).let { random ->
     }
 }
 
+/** De närmaste flingorna: ur fokus, utan kant. */
+private val SOFT_FLAKE: Brush = Brush.radialGradient(
+    0f to Color.White.copy(alpha = 0.5f),
+    0.4f to Color.White.copy(alpha = 0.32f),
+    1f to Color.Transparent,
+    center = Offset.Zero,
+    radius = UNIT,
+)
+
 private fun DrawScope.drawSnow(timeMs: Long) {
     val t = timeMs / 1_000f
     val h = size.height
@@ -303,13 +358,10 @@ private fun DrawScope.drawSnow(timeMs: Long) {
         val y = ((f.y + t * f.speed) % 1.1f) - 0.05f
         val x = f.x * size.width + sin(t * 0.7f + f.phase) * f.sway * h
         val r = f.size * h
-        val center = Offset(x, y * h)
         if (f.near) {
-            // Närmast: mjuk i kanten, som ur fokus.
-            drawCircle(Color.White.copy(alpha = 0.16f), radius = r * 1.6f, center = center)
-            drawCircle(Color.White.copy(alpha = 0.32f), radius = r, center = center)
+            drawUnit(SOFT_FLAKE, x, y * h, r * 1.9f)
         } else {
-            drawCircle(Color.White.copy(alpha = if (f.size < 0.002f) 0.55f else 0.75f), radius = r, center = center)
+            drawCircle(Color.White.copy(alpha = if (f.size < 0.002f) 0.55f else 0.75f), radius = r, center = Offset(x, y * h))
         }
     }
 }
@@ -319,107 +371,128 @@ private fun DrawScope.drawSnow(timeMs: Long) {
 /**
  * Adventsljusstaken framför brasan: en låg stake av mörkt trä med fyra vita
  * ljus. [lit] tänds från vänster; ljusen som brunnit flest söndagar är
- * kortast, som på riktigt. Lågorna fladdrar och lyser upp ljusen och staken.
+ * kortast, som på riktigt. Allt utom lågorna räknas ut en gång för
+ * storleken ([size]); lågorna fladdrar och ritas varje bild ([draw]).
  */
-private fun DrawScope.drawAdventCandles(lit: Int, timeMs: Long) {
-    val t = timeMs / 1_000f
-    val width = min(size.width * 0.4f, size.height * 0.74f)
-    val u = width / 100f
-    val left = (size.width - width) / 2f
-    val bottom = size.height - size.height * 0.035f
-    fun px(x: Float) = left + x * u
-    fun py(y: Float) = bottom - (60f - y) * u
-    // Varmt sken på staken från lågorna.
-    if (lit > 0) {
-        drawOval(
-            Brush.radialGradient(
-                0f to Color(0xFFFFB45A).copy(alpha = 0.16f + 0.03f * lit),
-                1f to Color.Transparent,
-                center = Offset(px(50f), py(46f)),
-                radius = 62f * u,
-            ),
-            topLeft = Offset(px(-12f), py(14f)),
-            size = Size(124f * u, 64f * u),
-        )
+private class AdventCandles(size: Size, private val lit: Int) {
+    private val u = min(size.width * CANDLES_WIDTH, size.height * CANDLES_HEIGHT) / 100f
+    private val left = (size.width - 100f * u) / 2f
+    private val bottom = size.height * 0.965f
+    private fun px(x: Float) = left + x * u
+    private fun py(y: Float) = bottom - (60f - y) * u
+
+    /** Varmt sken på staken från lågorna: en tillplattad cirkel, utan kant. */
+    private val glowCenter = Offset(px(50f), py(46f))
+    private val glow: Brush = Brush.radialGradient(
+        0f to Color(0xFFFFB45A).copy(alpha = 0.16f + 0.03f * lit),
+        1f to Color.Transparent,
+        center = glowCenter,
+        radius = 62f * u,
+    )
+
+    /** Staken: en låg list av mörkt trä, ljusare överkant. */
+    private val base = Path().apply {
+        addRoundRect(RoundRect(px(2f), py(49f), px(98f), py(59f), radiusX = 3f * u, radiusY = 3f * u))
     }
-    // Staken: en låg list av mörkt trä, ljusare överkant.
-    val base = Path().apply {
-        addRoundRect(
-            androidx.compose.ui.geometry.RoundRect(
-                left = px(2f), top = py(49f), right = px(98f), bottom = py(59f),
-                radiusX = 3f * u, radiusY = 3f * u,
-            ),
-        )
-    }
-    drawPath(base, Brush.verticalGradient(listOf(WOOD_TOP, WOOD, WOOD_DARK), startY = py(49f), endY = py(59f)))
-    drawRect(WOOD_EDGE, topLeft = Offset(px(3f), py(49f)), size = Size(94f * u, 0.9f * u))
-    for (i in 0 until 4) {
+    private val baseBrush = Brush.verticalGradient(listOf(WOOD_TOP, WOOD, WOOD_DARK), startY = py(49f), endY = py(59f))
+
+    private class Candle(val x: Float, val top: Float, val brass: Brush, val wax: Brush)
+
+    private val candles = List(4) { i ->
         val cx = 16f + i * 22.67f
         val burned = max(0, lit - i)
-        val height = 40f - burned * 6.5f
-        val top = 49f - 4f - height
-        // Ljushållaren: en liten mässingskopp.
-        drawRect(
-            Brush.horizontalGradient(listOf(BRASS_DARK, BRASS, BRASS_DARK), startX = px(cx - 6f), endX = px(cx + 6f)),
-            topLeft = Offset(px(cx - 6f), py(45f)),
-            size = Size(12f * u, 4.2f * u),
-        )
-        // Ljuset: vitt, rundat som en cylinder, skuggat i kanterna.
-        drawRect(
-            Brush.horizontalGradient(
+        val top = 49f - 4f - (40f - burned * 6.5f)
+        Candle(
+            x = cx,
+            top = top,
+            brass = Brush.horizontalGradient(listOf(BRASS_DARK, BRASS, BRASS_DARK), startX = px(cx - 6f), endX = px(cx + 6f)),
+            wax = Brush.horizontalGradient(
                 0f to WAX_SHADE, 0.3f to WAX, 0.42f to WAX_LIGHT, 0.75f to WAX, 1f to WAX_SHADE,
                 startX = px(cx - 4.4f), endX = px(cx + 4.4f),
             ),
-            topLeft = Offset(px(cx - 4.4f), py(top)),
-            size = Size(8.8f * u, (45f - top) * u),
         )
-        drawOval(WAX_TOP, topLeft = Offset(px(cx - 4.4f), py(top - 1.1f)), size = Size(8.8f * u, 2.2f * u))
-        // Veken.
-        drawRect(WICK, topLeft = Offset(px(cx - 0.35f), py(top - 2.6f)), size = Size(0.7f * u, 2.2f * u))
-        if (i < lit) drawFlame(Offset(px(cx), py(top - 2.4f)), u, t, i)
+    }
+
+    /** Lågans form, byggd om varje bild i samma Path. */
+    private val flame = Path()
+
+    fun DrawScope.draw(t: Float) {
+        if (lit > 0) {
+            withTransform({ scale(1f, 0.5f, pivot = glowCenter) }) {
+                drawCircle(glow, radius = 62f * u, center = glowCenter)
+            }
+        }
+        drawPath(base, baseBrush)
+        drawRect(WOOD_EDGE, topLeft = Offset(px(3f), py(49f)), size = Size(94f * u, 0.9f * u))
+        candles.forEachIndexed { i, c ->
+            val cx = c.x
+            // Ljushållaren: en liten mässingskopp.
+            drawRect(c.brass, topLeft = Offset(px(cx - 6f), py(45f)), size = Size(12f * u, 4.2f * u))
+            // Ljuset: vitt, rundat som en cylinder, skuggat i kanterna.
+            drawRect(c.wax, topLeft = Offset(px(cx - 4.4f), py(c.top)), size = Size(8.8f * u, (45f - c.top) * u))
+            drawOval(WAX_TOP, topLeft = Offset(px(cx - 4.4f), py(c.top - 1.1f)), size = Size(8.8f * u, 2.2f * u))
+            // Veken.
+            drawRect(WICK, topLeft = Offset(px(cx - 0.35f), py(c.top - 2.6f)), size = Size(0.7f * u, 2.2f * u))
+            if (i < lit) drawFlame(Offset(px(cx), py(c.top - 2.4f)), t, i)
+        }
+    }
+
+    /**
+     * En låga: droppformad, vit-gul kärna och orange kant, som fladdrar, och
+     * glöden runt omkring. Ritas kring veken med lågans höjd som [UNIT].
+     */
+    private fun DrawScope.drawFlame(wick: Offset, t: Float, seed: Int) {
+        val s = seed * 1.7f
+        val flicker = 1f + 0.07f * sin(t * 9.1f + s) + 0.05f * sin(t * 13.7f + s * 2f) + 0.03f * sin(t * 23.3f + s * 3f)
+        val sway = (0.5f * sin(t * 2.3f + s) + 0.25f * sin(t * 5.9f + s * 1.3f)) * u
+        val h = 13f * u * flicker
+        val w = 3.6f * u * (2f - flicker) * 0.95f
+        // Glöden.
+        drawUnit(FLAME_GLOW, wick.x, wick.y - h * 0.45f, 26f * u, alpha = flicker.coerceAtMost(1f))
+        // Lågan, i lågans egna mått: höjden är UNIT, veken i origo.
+        val k = UNIT / h
+        val wl = w * k
+        val foot = 0.6f * u * k
+        flame.reset()
+        flame.moveTo(0f, foot)
+        flame.cubicTo(-wl * 1.15f, -UNIT * 0.08f, -wl * 0.9f, -UNIT * 0.55f, sway * k, -UNIT)
+        flame.cubicTo(wl * 0.9f, -UNIT * 0.55f, wl * 1.15f, -UNIT * 0.08f, 0f, foot)
+        flame.close()
+        withTransform({
+            translate(wick.x, wick.y)
+            scale(1f / k, 1f / k, pivot = Offset.Zero)
+        }) {
+            drawPath(flame, FLAME_BODY)
+        }
+        // Den blå foten närmast veken.
+        drawCircle(FLAME_FOOT, radius = w * 0.45f, center = Offset(wick.x, wick.y - 0.2f * u))
     }
 }
 
-/** En låga: droppformad, vit-gul kärna och orange kant, som fladdrar. Glöden runt omkring. */
-private fun DrawScope.drawFlame(wick: Offset, u: Float, t: Float, seed: Int) {
-    val s = seed * 1.7f
-    val flicker = 1f + 0.07f * sin(t * 9.1f + s) + 0.05f * sin(t * 13.7f + s * 2f) + 0.03f * sin(t * 23.3f + s * 3f)
-    val sway = (0.5f * sin(t * 2.3f + s) + 0.25f * sin(t * 5.9f + s * 1.3f)) * u
-    val h = 13f * u * flicker
-    val w = 3.6f * u * (2f - flicker) * 0.95f
-    // Glöden.
-    drawCircle(
-        Brush.radialGradient(
-            0f to Color(0xFFFFC56B).copy(alpha = 0.32f * flicker),
-            0.4f to Color(0xFFFF9A3C).copy(alpha = 0.1f),
-            1f to Color.Transparent,
-            center = Offset(wick.x, wick.y - h * 0.45f),
-            radius = 26f * u,
-        ),
-        radius = 26f * u,
-        center = Offset(wick.x, wick.y - h * 0.45f),
-    )
-    val tip = Offset(wick.x + sway, wick.y - h)
-    val flame = Path().apply {
-        moveTo(wick.x, wick.y + 0.6f * u)
-        cubicTo(wick.x - w * 1.15f, wick.y - h * 0.08f, wick.x - w * 0.9f, wick.y - h * 0.55f, tip.x, tip.y)
-        cubicTo(wick.x + w * 0.9f, wick.y - h * 0.55f, wick.x + w * 1.15f, wick.y - h * 0.08f, wick.x, wick.y + 0.6f * u)
-        close()
-    }
-    drawPath(
-        flame,
-        Brush.radialGradient(
-            0f to Color(0xFFFFFBEA),
-            0.35f to Color(0xFFFFE08A),
-            0.7f to Color(0xFFFFA234),
-            1f to Color(0xFFFF6A1A).copy(alpha = 0.6f),
-            center = Offset(wick.x, wick.y - h * 0.28f),
-            radius = h * 0.75f,
-        ),
-    )
-    // Den blå foten närmast veken.
-    drawCircle(Color(0xFF5B8CFF).copy(alpha = 0.28f), radius = w * 0.45f, center = Offset(wick.x, wick.y - 0.2f * u))
-}
+/** Glöden kring en låga. */
+private val FLAME_GLOW: Brush = Brush.radialGradient(
+    0f to Color(0xFFFFC56B).copy(alpha = 0.32f),
+    0.4f to Color(0xFFFF9A3C).copy(alpha = 0.1f),
+    1f to Color.Transparent,
+    center = Offset.Zero,
+    radius = UNIT,
+)
+
+/** Lågan: vit kärna, gul, orange kant. I lågans mått (höjden UNIT, veken i origo). */
+private val FLAME_BODY: Brush = Brush.radialGradient(
+    0f to Color(0xFFFFFBEA),
+    0.35f to Color(0xFFFFE08A),
+    0.7f to Color(0xFFFFA234),
+    1f to Color(0xFFFF6A1A).copy(alpha = 0.6f),
+    center = Offset(0f, -UNIT * 0.28f),
+    radius = UNIT * 0.75f,
+)
+
+private val FLAME_FOOT = Color(0xFF5B8CFF).copy(alpha = 0.28f)
+
+/** Staken tar högst så här mycket av bredden, och av höjden. */
+private const val CANDLES_WIDTH = 0.33f
+private const val CANDLES_HEIGHT = 0.6f
 
 private val FIRE_BLACK = Color(0xFF0B0604)
 private val BACKDROP_DIM_TOP = Color.Black.copy(alpha = 0.62f)
@@ -446,3 +519,6 @@ private const val BACKDROP_FRAME_MS = 33L
 /** Skärmsläckaren: brasan tonas fram långsamt och bort fort. */
 private const val SAVER_FIRE_IN_MS = 1_600
 private const val SAVER_FIRE_OUT_MS = 500
+/** Så länge brasan i helskärm håller tv:n vaken: fyra timmar, som tv:ns egen energisparfunktion. */
+private const val FIRE_AWAKE_MAX_MS = 4L * 60L * 60L * 1_000L
+private const val FIRE_AWAKE_CHECK_MS = 30_000L

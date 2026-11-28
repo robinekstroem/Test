@@ -65,10 +65,11 @@ import se.norrsken.tv.desktop.AppState
 import se.norrsken.tv.desktop.player.Frame
 import se.norrsken.tv.desktop.player.VideoPlayer
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.draw.clipToBounds
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
 import se.norrsken.tv.desktop.player.VlcRuntime
 import se.norrsken.tv.desktop.player.YuvRenderer
@@ -260,19 +261,23 @@ internal fun VideoSurface(player: VideoPlayer, sampleAspect: Float, sharp: Boole
 internal fun FireVideo(file: File, volume: Float, modifier: Modifier) {
     var player by remember(file) { mutableStateOf<VideoPlayer?>(null) }
     LaunchedEffect(file) {
-        val created = withContext(Dispatchers.IO) {
+        // Spelaren skapas klart även om brasan släcks under tiden, och släpps då direkt nedan.
+        val created = withContext(NonCancellable + Dispatchers.IO) {
             VlcRuntime.factory()?.let { factory -> runCatching { VideoPlayer(factory) }.getOrNull() }
         } ?: return@LaunchedEffect
-        created.play(file.absolutePath, userAgent = "Tv", live = false, loop = true)
-        player = created
+        try {
+            created.play(file.absolutePath, userAgent = "Tv", live = false, loop = true)
+            player = created
+            awaitCancellation()
+        } finally {
+            player = null
+            // Att släppa VLC kan dröja; det får inte hålla upp fönstret.
+            Thread({ created.release() }, "brasa-slapp").apply { isDaemon = true }.start()
+        }
     }
     val current = player
     if (current != null) {
         LaunchedEffect(current, volume) { current.setVolume((volume * 100f).roundToInt()) }
-        DisposableEffect(current) {
-            // Att släppa VLC kan dröja; det får inte hålla upp fönstret.
-            onDispose { Thread({ current.release() }, "brasa-slapp").apply { isDaemon = true }.start() }
-        }
         VideoSurface(current, sampleAspect = 1f, sharp = false, modifier = modifier.clipToBounds(), crop = true)
     }
 }

@@ -295,7 +295,8 @@ fun AppRoot(state: AppState) {
             var calmSince = nowMs()
             while (true) {
                 delay(1_000)
-                if (!state.appVisible || saver.shown || state.fireShown || !state.introDone || state.nowPlaying != null || !wall.lit) {
+                // Brasan som skärmsläckare behöver ingen omslagsvägg: den kan komma fram ändå.
+                if (!state.appVisible || saver.shown || state.fireShown || !state.introDone || state.nowPlaying != null || (!wall.lit && !state.fireSaver)) {
                     calmSince = nowMs()
                     continue
                 }

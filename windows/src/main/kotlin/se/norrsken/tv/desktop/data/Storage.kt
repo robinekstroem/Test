@@ -62,11 +62,19 @@ data class FireSettings(
     val volume: Int = 35,
     /** Sprak också när brasan är bakgrund bakom sidorna. */
     val backdropSound: Boolean = false,
+    /** Pyntet bakom sidorna: [FireSettings.DECOR_NONE], [DECOR_SNOW] (bara snön) eller [DECOR_ALL]. */
+    val backdropDecor: Int = DECOR_SNOW,
     /** Klockan i hörnet, i helskärm. */
     val clock: Boolean = true,
     /** Vilken brasa: namnet på en FireFilm. */
     val film: String? = null,
-)
+) {
+    companion object {
+        const val DECOR_NONE = 0
+        const val DECOR_SNOW = 1
+        const val DECOR_ALL = 2
+    }
+}
 
 class Storage {
     private val sourcesFile: File get() = File(AppDirs.config, "sources.json")
@@ -150,6 +158,7 @@ class Storage {
                     snow = f.optBoolean("snow", false),
                     volume = f.optInt("volume", 35).coerceIn(0, 100),
                     backdropSound = f.optBoolean("backdropSound", false),
+                    backdropDecor = f.optInt("backdropDecor", FireSettings.DECOR_SNOW).coerceIn(FireSettings.DECOR_NONE, FireSettings.DECOR_ALL),
                     clock = f.optBoolean("clock", true),
                     film = f.optString("film", "").ifEmpty { null },
                 )
@@ -185,6 +194,7 @@ class Storage {
                         .put("snow", settings.fire.snow)
                         .put("volume", settings.fire.volume)
                         .put("backdropSound", settings.fire.backdropSound)
+                        .put("backdropDecor", settings.fire.backdropDecor)
                         .put("clock", settings.fire.clock)
                         .put("film", settings.fire.film),
                 )
