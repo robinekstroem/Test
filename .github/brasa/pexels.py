@@ -24,26 +24,16 @@ UA = (
 
 # id, sidans namn
 CANDIDATES = [
-    (11187395, "slow-motion-of-fire-in-fireplace"),
-    (8710513, "slow-motion-of-a-burning-firewood"),
-    (2908575, "slow-motion-footage-of-flames-on-burning-wood"),
-    (9714277, "slow-motion-footage-of-burning-flames"),
-    (4310185, "the-hot-flame-of-a-burning-fire-woods"),
-    (32575073, "cozy-fireplace-with-warm-glowing-flames"),
-    (37494807, "cozy-fireplace-flames-crackling"),
-    (3696057, "video-of-a-fireplace"),
-    (6073491, "wood-burning-on-a-fireplace"),
+    (17158112, "4k-fireplace"),
+    (29185898, "glowing-embers-and-burning-logs-in-fire"),
+    (6984899, "burning-firewood"),
+    (35064517, "cozy-fire-burning-on-wooden-logs"),
+    (7330824, "fire-burning-in-a-fireplace"),
+    (5659682, "close-up-view-of-burning-firewood"),
     (6507534, "a-fire-is-burning-in-a-fireplace-with-logs"),
-    (1717965, "close-up-view-of-a-burning-firewood"),
-    (6611724, "wood-burning-in-the-fireplace"),
-    (29185899, "glowing-embers-and-charred-logs-in-fire-pit"),
-    (1717998, "burning-firewood"),
-    (35042279, "warm-and-cozy-fireplace-with-dancing-flames"),
+    (6507518, "a-fire-is-burning-in-a-fireplace-with-logs"),
     (13270910, "burning-logs-in-a-fireplace"),
-    (11353677, "wood-burning-in-fireplace"),
-    (6024944, "fireplace-in-a-christmas-decorated-room"),
-    (35449855, "cozy-fireplace-with-flickering-flames"),
-    (855381, "fireplace"),
+    (6073492, "a-footage-of-a-fireplace"),
 ]
 
 SIZES = [("hd", 1920, 1080), ("uhd", 2560, 1440), ("uhd", 3840, 2160), ("uhd", 4096, 2160), ("hd", 2048, 1080)]
