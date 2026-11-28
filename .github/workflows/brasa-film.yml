@@ -1,0 +1,44 @@
+name: Brasa-film
+
+# Gör filmerna till brasan (.github/brasa/film.sh) och lägger dem i grenen
+# "brasa", som appen hämtar dem från. Bilder till granskningen hamnar i det
+# dolda utkastet "brasa-kandidater". Körs när skriptet ändras, eller för hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/brasa-film.yml'
+      - '.github/brasa/film.sh'
+
+permissions:
+  contents: write
+
+jobs:
+  film:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Gör filmerna
+        run: |
+          command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
+          bash .github/brasa/film.sh "$RUNNER_TEMP/brasa"
+      - name: Till grenen brasa
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd "$RUNNER_TEMP/brasa"
+          mkdir -p ../granska && mv granska-*.jpg ../granska/
+          git init -q -b brasa
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "Brasan: filmerna"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" brasa
+      - name: Granskning i utkastet
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view brasa-kandidater >/dev/null 2>&1 || \
+            gh release create brasa-kandidater --draft --title "Brasa-kandidater" --notes "Filmer av brasor med fri licens."
+          gh release upload brasa-kandidater "$RUNNER_TEMP"/granska/*.jpg "$RUNNER_TEMP"/brasa/*.jpg --clobber || true
