@@ -27,33 +27,29 @@ PEXELS = "https://videos.pexels.com/video-files"
 # (multiplar av 0,2 s, så att det går jämnt upp i bildrutor vid 25, 30 och 60 bilder/s).
 S = 9.6
 F = 2.0
+# "bygg": görs nu. De andra finns redan i grenen (som hämtas först) och får vara.
 FILMS = [
     {
-        "name": "stenspis-2", "src": f"{PEXELS}/11353677/11353677-uhd_3840_2160_30fps.mp4", "fps": 30,
+        "name": "lagor-1", "src": f"{PEXELS}/11543712/11543712-hd_1920_1080_30fps.mp4", "fps": 30, "bygg": True,
+        "look": "eq=contrast=1.03:saturation=1.04",
+        "offsets": [0.0, 10.0, 3.6, 15.2, 6.8, 12.4, 1.8, 8.4],
+        "page": "https://www.pexels.com/video/11543712/",
+    },
+    {
+        "name": "stenspis-2", "src": f"{PEXELS}/11353677/11353677-uhd_3840_2160_30fps.mp4", "fps": 30, "bygg": False,
         "look": "eq=contrast=1.04:saturation=1.04",
         "offsets": [0.0, 12.0, 4.4, 19.2, 8.0, 15.4, 2.0, 10.4],
+        "page": "https://www.pexels.com/video/11353677/",
     },
     {
-        "name": "kubbar-1", "src": f"{PEXELS}/6507518/6507518-hd_1920_1080_25fps.mp4", "fps": 25,
-        "look": "eq=contrast=1.03:saturation=1.05",
-        "offsets": [0.0, 6.0, 2.4, 8.8, 4.0, 7.4, 1.0, 5.2],
-    },
-    {
-        "name": "tegel-1", "src": f"{PEXELS}/13270910/13270910-uhd_3840_2160_60fps.mp4", "fps": 60,
+        "name": "tegel-1", "src": f"{PEXELS}/13270910/13270910-uhd_3840_2160_60fps.mp4", "fps": 60, "bygg": False,
         "look": "eq=saturation=0.96:contrast=1.02",
         "offsets": [0.0, 4.0, 1.6, 5.4, 3.0, 0.6, 4.8, 2.2],
-    },
-    {
-        "name": "glod-1", "src": f"{PEXELS}/6611724/6611724-hd_1920_1080_30fps.mp4", "fps": 30,
-        "look": "eq=contrast=1.03:saturation=1.04:gamma=1.04",
-        "offsets": [0.0, 6.0, 2.4, 8.8, 4.0, 7.4, 1.0, 5.2],
-    },
-    {
-        "name": "kubbe-1", "src": f"{PEXELS}/1717998/1717998-uhd_3840_2160_25fps.mp4", "fps": 25,
-        "look": "eq=contrast=1.03:saturation=1.03",
-        "offsets": [0.0, 12.0, 4.4, 19.2, 8.0, 15.4, 2.0, 10.4],
+        "page": "https://www.pexels.com/video/13270910/",
     },
 ]
+# Filer som appens tidigare versioner hämtar: får ligga kvar.
+KEEP_OLD = ["stenspis-1", "oppen-brasa-1"]
 
 
 def run(*args):
@@ -84,15 +80,21 @@ def commons_url(title):
 
 def make_crackle(dest):
     """
-    Sprakat: ett långt stycke ur Mount Rainier, en gång. Hela filen hämtas
-    först (att hoppa in i den över nätet gav tyst ljud), och längden kollas.
+    Sprakat: ett långt stycke ur Mount Rainier. Helst ur stenspis-1.mp4 i
+    grenen (samma inspelning, redan utdragen), annars ur hela filen från
+    Commons (att hoppa in i den över nätet gav tyst ljud). Längden kollas.
     """
-    webm = os.path.join(WORK, "rainier.webm")
-    download(commons_url("File:Mount Rainier Holiday Hearth.webm"), webm)
-    run("-ss", 600, "-t", 150, "-i", webm, "-vn", "-ac", 2, "-ar", 48000,
-        "-af", "highpass=f=50,loudnorm=I=-26:LRA=11:TP=-2,aresample=48000", "-c:a", "pcm_s16le", dest)
-    os.remove(webm)
-    if probe_duration(dest) < 140:
+    old = os.path.join(OUT, "stenspis-1.mp4")
+    if os.path.exists(old):
+        run("-i", old, "-vn", "-ac", 2, "-ar", 48000,
+            "-af", "highpass=f=50,loudnorm=I=-26:LRA=11:TP=-2,aresample=48000", "-c:a", "pcm_s16le", dest)
+    else:
+        webm = os.path.join(WORK, "rainier.webm")
+        download(commons_url("File:Mount Rainier Holiday Hearth.webm"), webm)
+        run("-ss", 600, "-t", 150, "-i", webm, "-vn", "-ac", 2, "-ar", 48000,
+            "-af", "highpass=f=50,loudnorm=I=-26:LRA=11:TP=-2,aresample=48000", "-c:a", "pcm_s16le", dest)
+        os.remove(webm)
+    if probe_duration(dest) < 110:
         raise SystemExit("Sprakat blev för kort")
 
 
@@ -131,7 +133,7 @@ def make(film, crackle, encoder_preset="medium"):
             f.write(f"file '{p}'\n")
     # Sprakat: lika långt som filmen, med en övergång så att det också går runt.
     audio = os.path.join(WORK, f"{name}-sprak.wav")
-    start = 5 + (len(name) * 7) % 60
+    start = 3 + (len(name) * 7) % 50
     # Två läsningar av samma fil: asplit med acrossfade ger ingenting i ffmpeg 6.1.
     run("-ss", start + F, "-t", total, "-i", crackle, "-ss", start, "-t", F, "-i", crackle,
         "-filter_complex",
@@ -172,15 +174,26 @@ def main():
     crackle = os.path.join(WORK, "sprak.wav")
     make_crackle(crackle)
     for film in FILMS:
-        make(film, crackle)
+        if film["bygg"]:
+            make(film, crackle)
     shutil.rmtree(WORK)
+    keep = {f["name"] for f in FILMS} | set(KEEP_OLD)
+    for entry in os.listdir(OUT):
+        stem, ext = os.path.splitext(entry)
+        if ext in (".mp4", ".jpg") and not entry.startswith("granska-") and stem not in keep:
+            print("tar bort", entry, flush=True)
+            os.remove(os.path.join(OUT, entry))
+    missing = [f["name"] for f in FILMS if not os.path.exists(os.path.join(OUT, f["name"] + ".mp4"))]
+    if missing:
+        raise SystemExit(f"Saknas: {missing}")
     write_readme()
     print("allt klart")
 
 
 def write_readme():
+    films = "\n".join(f"- **{f['name']}.mp4**: <{f['page']}>" for f in FILMS)
     with open(os.path.join(OUT, "README.md"), "w", encoding="utf-8") as f:
-        f.write(README)
+        f.write(README.replace("{FILMER}", films))
 
 
 README = """# Brasan
@@ -189,11 +202,7 @@ Filmerna till brasan i Tv-appen. Hämtas av appen första gången en brasa anvä
 
 Filmerna kommer från [Pexels](https://www.pexels.com) (Pexels licens: fri att använda och ändra):
 
-- **stenspis-2.mp4**: <https://www.pexels.com/video/11353677/>
-- **kubbar-1.mp4**: <https://www.pexels.com/video/6507518/>
-- **tegel-1.mp4**: <https://www.pexels.com/video/13270910/>
-- **glod-1.mp4**: <https://www.pexels.com/video/6611724/>
-- **kubbe-1.mp4**: <https://www.pexels.com/video/1717998/>
+{FILMER}
 
 Ändrade: nedskalade till 1080p, lite färgade, och lagda i följd i blandad ordning
 med mjuka övergångar, så att de går runt i en minut utan skarv.

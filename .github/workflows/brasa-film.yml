@@ -1,43 +1,48 @@
 name: Brasa-film
 
-# Gör filmerna till brasan (.github/brasa/film.py) och lägger dem i grenen
-# "brasa", som appen hämtar dem från. Bilder till granskningen hamnar i det
-# dolda utkastet "brasa-kandidater".
-# Bara för hand: filmerna görs sällan, och tar en stund.
+# Gör de brasor som är märkta "bygg" i .github/brasa/film.py och lägger dem
+# i grenen "brasa", som appen hämtar dem från, bredvid de som redan finns
+# där. Filmer som ingen brasa använder tas bort. Bilder till granskningen
+# hamnar i det dolda utkastet "brasa-kandidater". Körs när skriptet ändras.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/brasa-film.yml'
+      - '.github/brasa/film.py'
 
 permissions:
   contents: write
 
 concurrency:
   group: brasa-film
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   film:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
+      - name: Hämta grenen brasa
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git clone -q --depth 1 --branch brasa "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$RUNNER_TEMP/brasa"
+          rm -rf "$RUNNER_TEMP/brasa/.git"
+          ls -la "$RUNNER_TEMP/brasa"
       - name: Gör filmerna
         run: |
           command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
-          ffmpeg -hide_banner -encoders 2>/dev/null | grep -E "libx265|aac" | head -3
           python3 .github/brasa/film.py "$RUNNER_TEMP/brasa"
-      - name: Äldre filer följer med
-        run: |
-          # Appens tidigare versioner hämtar dem fortfarande.
-          for f in stenspis-1.mp4 stenspis-1.jpg oppen-brasa-1.mp4 oppen-brasa-1.jpg; do
-            curl -sSfL -o "$RUNNER_TEMP/brasa/$f" "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/brasa/$f" || rm -f "$RUNNER_TEMP/brasa/$f"
-          done
-          ls -la "$RUNNER_TEMP/brasa"
       - name: Till grenen brasa
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd "$RUNNER_TEMP/brasa"
-          mkdir -p ../granska && mv granska-*.jpg ../granska/
+          mkdir -p ../granska && (mv granska-*.jpg ../granska/ 2>/dev/null || true)
+          ls -la
           git init -q -b brasa
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
@@ -47,6 +52,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view brasa-kandidater -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create brasa-kandidater -R "$GITHUB_REPOSITORY" --draft --title "Brasa-kandidater" --notes "Filmer av brasor med fri licens."
-          gh release upload brasa-kandidater -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/granska/*.jpg "$RUNNER_TEMP"/brasa/*.jpg --clobber || true
+          ls "$RUNNER_TEMP"/granska/*.jpg >/dev/null 2>&1 || exit 0
+          gh release upload brasa-kandidater -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/granska/*.jpg --clobber || true
