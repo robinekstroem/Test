@@ -134,7 +134,23 @@ internal fun FireScene(state: AppState, look: FireLook, modifier: Modifier = Mod
                 ),
             )
         } else {
-            if (settings.clock) FireClock(Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 52.dp))
+            if (settings.clock) {
+                // Ett mjukt mörker i hörnet bakom klockan: den syns också över de ljusaste lågorna.
+                Spacer(
+                    Modifier.fillMaxSize().drawWithCache {
+                        val corner = Offset(size.width, 0f)
+                        val shade = Brush.radialGradient(
+                            0f to Color.Black.copy(alpha = CLOCK_SHADE),
+                            0.55f to Color.Black.copy(alpha = CLOCK_SHADE * 0.45f),
+                            1f to Color.Transparent,
+                            center = corner,
+                            radius = size.minDimension * 0.62f,
+                        )
+                        onDrawBehind { drawRect(shade) }
+                    },
+                )
+                FireClock(Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 52.dp))
+            }
             FireStatus(state, Modifier.align(Alignment.BottomEnd).padding(end = 52.dp, bottom = 36.dp))
         }
     }
@@ -497,9 +513,11 @@ private const val CANDLES_HEIGHT = 0.49f
 private const val CANDLES_LEFT = 0.045f
 
 private val FIRE_BLACK = Color(0xFF0B0604)
-private val BACKDROP_DIM_TOP = Color.Black.copy(alpha = 0.68f)
-private val BACKDROP_DIM = Color.Black.copy(alpha = 0.56f)
-private val BACKDROP_DIM_BOTTOM = Color.Black.copy(alpha = 0.48f)
+private val BACKDROP_DIM_TOP = Color.Black.copy(alpha = 0.72f)
+private val BACKDROP_DIM = Color.Black.copy(alpha = 0.61f)
+private val BACKDROP_DIM_BOTTOM = Color.Black.copy(alpha = 0.53f)
+/** Hur mörkt det är i hörnet bakom klockan. */
+private const val CLOCK_SHADE = 0.55f
 private val WOOD_TOP = Color(0xFF5A3420)
 private val WOOD = Color(0xFF3A2014)
 private val WOOD_DARK = Color(0xFF1C0E08)
