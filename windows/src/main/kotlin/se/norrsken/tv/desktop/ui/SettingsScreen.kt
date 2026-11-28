@@ -772,17 +772,6 @@ internal fun FireSettingsCard(state: AppState) {
                 onClick = { set { it.copy(december = true) } },
             )
         }
-        FireRow("Julpynt") {
-            Chip("Adventsljus", selected = fire.advent, onClick = { set { it.copy(advent = !it.advent) } })
-            Chip("Julgransljus", selected = fire.lights, onClick = { set { it.copy(lights = !it.lights) } })
-            Chip("Snöfall", selected = fire.snow, onClick = { set { it.copy(snow = !it.snow) } })
-        }
-        Text(
-            "Adventsljusen tänds efter datumet: ett på första advent, alla fyra från fjärde advent till tjugondag Knut. " +
-                "Allt pynt syns när brasan är tänd" + (if (tvLayout) " och som skärmsläckare" else "") + "; bakom sidorna det du väljer nedan.",
-            style = MaterialTheme.typography.bodySmall,
-            color = palette.textTertiary,
-        )
         FireRow("Sprak") {
             FIRE_VOLUMES.forEach { (label, level) ->
                 Chip(label, selected = fire.volume == level, onClick = { set { it.copy(volume = level) } })
@@ -791,11 +780,6 @@ internal fun FireSettingsCard(state: AppState) {
         FireRow("Ljud bakom sidorna") {
             Chip("Tyst", selected = !fire.backdropSound, onClick = { set { it.copy(backdropSound = false) } })
             Chip("Med sprak", selected = fire.backdropSound, onClick = { set { it.copy(backdropSound = true) } })
-        }
-        FireRow("Pynt bakom sidorna") {
-            FIRE_BACKDROP_DECOR.forEach { (label, level) ->
-                Chip(label, selected = fire.backdropDecor == level, onClick = { set { it.copy(backdropDecor = level) } })
-            }
         }
         FireRow("Klocka") {
             Chip("Av", selected = !fire.clock, onClick = { set { it.copy(clock = false) } })
@@ -838,13 +822,6 @@ private fun fireStatusText(state: AppState): String {
 
 /** Sprakets nivåer: tyst, lågt, mellan och högt. */
 private val FIRE_VOLUMES = listOf("Tyst" to 0, "Lågt" to 20, "Mellan" to 35, "Högt" to 60)
-
-/** Pyntet bakom sidorna: inget, bara snön, eller allt som valts under Julpynt. */
-private val FIRE_BACKDROP_DECOR = listOf(
-    "Inget" to FireSettings.DECOR_NONE,
-    "Bara snön" to FireSettings.DECOR_SNOW,
-    "Allt" to FireSettings.DECOR_ALL,
-)
 
 /** Brasans kort innan bilden kommit. */
 private val FIRE_MINI_BACK = Color(0xFF1A0C06)

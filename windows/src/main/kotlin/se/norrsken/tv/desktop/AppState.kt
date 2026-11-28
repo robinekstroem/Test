@@ -2656,7 +2656,7 @@ class AppState {
         private set
     /** Förhandsbilderna: ingen hämtning, bara bilden. */
     internal var fireDownloadAllowed = true
-    /** Förhandsbilderna: dagen adventsljusen räknas från. */
+    /** Förhandsbilderna: dagen som räknas som i dag (december eller inte). */
     internal var fireDateOverride: LocalDate? = null
     private var fireJob: Job? = null
 

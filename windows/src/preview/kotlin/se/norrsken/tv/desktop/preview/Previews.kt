@@ -557,13 +557,13 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
                 }
             },
         ),
-        // Brasan: de tre brasorna i helskärm (bilden ur varje film), bara klockan; sedan med allt
-        // julpynt (tredje advent: tre ljus tända), som bakgrund bakom startsidan, och inställningarna.
+        // Brasan: brasorna i helskärm (bilden ur varje film) med klockan, som bakgrund
+        // bakom startsidan, och inställningarna.
         Scene(
             "brasa-lagorna",
             before = {
                 screen(Screen.HOME)()
-                state.updateFire { it.copy(film = FireFilm.CLOSE.name, advent = false, lights = false, snow = false, clock = true) }
+                state.updateFire { it.copy(film = FireFilm.CLOSE.name, clock = true) }
                 state.lightFire()
             },
             settleMs = 4_000L,
@@ -582,21 +582,11 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             content = app,
         ),
         Scene(
-            "brasa-helskarm",
-            before = {
-                state.fireDateOverride = java.time.LocalDate.of(2026, 12, 13)
-                state.updateFire { it.copy(film = FireFilm.CLOSE.name, advent = true, lights = true, snow = true, clock = true) }
-            },
-            settleMs = 4_000L,
-            content = app,
-        ),
-        Scene(
             "brasa-bakgrund",
             before = {
                 state.putOutFire()
                 screen(Screen.HOME)()
                 state.fireDateOverride = java.time.LocalDate.of(2026, 12, 6)
-                state.updateFire { it.copy(advent = true, lights = false, snow = true) }
                 state.selectWallStyle(WallStyle.FIRE)
             },
             settleMs = 4_000L,
@@ -607,7 +597,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             before = {
                 state.putOutFire()
                 state.selectWallStyle(WallStyle.WALL)
-                state.updateFire { it.copy(film = null, advent = true, lights = true, snow = false, clock = true) }
+                state.updateFire { it.copy(film = null, clock = true) }
             },
             settleMs = 1_500L,
             content = {

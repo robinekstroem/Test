@@ -4,9 +4,6 @@ import java.io.File
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
-import java.time.DayOfWeek
-import java.time.LocalDate
-import java.time.temporal.TemporalAdjusters
 
 /**
  * Brasan: riktiga filmer av brasor, närbilder från Pexels (fri licens), med
@@ -100,21 +97,4 @@ object FireMedia {
             connection.disconnect()
         }
     }
-}
-
-/**
- * Hur många adventsljus som är tända [day]: ett för varje adventssöndag
- * som varit, från första advent till tjugondag Knut (13 januari). Från
- * november fram till första advent inga, och resten av året alla fyra —
- * då är ljusstaken bara pynt.
- */
-fun adventCandlesLit(day: LocalDate): Int {
-    fun firstAdvent(year: Int): LocalDate =
-        LocalDate.of(year, 12, 25).with(TemporalAdjusters.previous(DayOfWeek.SUNDAY)).minusWeeks(3)
-    if (day.monthValue == 1 && day.dayOfMonth <= 13) return 4
-    val first = firstAdvent(day.year)
-    if (day.monthValue >= 11 && day.isBefore(first)) return 0
-    if (day.isBefore(first)) return 4
-    val weeks = ((day.toEpochDay() - first.toEpochDay()) / 7).toInt()
-    return (weeks + 1).coerceIn(1, 4)
 }
