@@ -1,0 +1,35 @@
+name: Brasa-pexels
+
+# Äktare brasor: hämtar kandidaterna från Pexels, gör en kontaktkarta och en
+# lista och lägger dem i det dolda utkastet "brasa-kandidater". Körs när den
+# här filen eller skriptet ändras, eller för hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/brasa-pexels.yml'
+      - '.github/brasa/pexels.py'
+
+permissions:
+  contents: write
+
+jobs:
+  pexels:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+      - name: Hämta och granska
+        run: |
+          pip install --quiet pillow
+          command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
+          python3 .github/brasa/pexels.py out
+          ls -la out | head -20
+      - name: Lägg i utkastet
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view brasa-kandidater >/dev/null 2>&1 || \
+            gh release create brasa-kandidater --draft --title "Brasa-kandidater" --notes "Filmer av brasor med fri licens."
+          gh release upload brasa-kandidater out/pexels-karta.jpg out/pexels.json --clobber
