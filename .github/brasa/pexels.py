@@ -24,34 +24,26 @@ UA = (
 
 # id, sidans namn
 CANDIDATES = [
-    (7330824, "fire-burning-in-a-fireplace"),
-    (13270910, "burning-logs-in-a-fireplace"),
-    (855381, "fireplace"),
+    (11187395, "slow-motion-of-fire-in-fireplace"),
+    (8710513, "slow-motion-of-a-burning-firewood"),
+    (2908575, "slow-motion-footage-of-flames-on-burning-wood"),
+    (9714277, "slow-motion-footage-of-burning-flames"),
+    (4310185, "the-hot-flame-of-a-burning-fire-woods"),
+    (32575073, "cozy-fireplace-with-warm-glowing-flames"),
+    (37494807, "cozy-fireplace-flames-crackling"),
+    (3696057, "video-of-a-fireplace"),
+    (6073491, "wood-burning-on-a-fireplace"),
+    (6507534, "a-fire-is-burning-in-a-fireplace-with-logs"),
+    (1717965, "close-up-view-of-a-burning-firewood"),
     (6611724, "wood-burning-in-the-fireplace"),
-    (35064517, "cozy-fire-burning-on-wooden-logs"),
-    (35042279, "warm-and-cozy-fireplace-with-dancing-flames"),
-    (6507518, "a-fire-is-burning-in-a-fireplace-with-logs"),
-    (6073492, "a-footage-of-a-fireplace"),
-    (35187936, "close-up-of-burning-firewood-with-flames"),
-    (2699388, "a-pile-of-burning-firewood-inside-the-fireplace"),
-    (35239445, "close-up-flames-and-wood-burning-in-fire-pit"),
-    (11543712, "close-up-on-fire-in-fireplace"),
-    (1856918, "burning-firewood"),
-    (33763294, "mesmerizing-flames-of-a-burning-firewood"),
-    (1717998, "burning-firewood"),
-    (11025448, "close-up-of-burning-firewood"),
-    (7592933, "close-up-video-of-a-fire"),
-    (7091442, "burning-logs-in-a-fireplace"),
-    (11353677, "wood-burning-in-fireplace"),
-    (855624, "burning-firewood"),
-    (35449855, "cozy-fireplace-with-flickering-flames"),
-    (1535674, "burning-firewood"),
-    (5592471, "close-up-view-of-burning-wood"),
-    (5659688, "a-burning-fire-on-black-background"),
-    (9667220, "burning-fire-on-black-background"),
-    (6024944, "fireplace-in-a-christmas-decorated-room"),
     (29185899, "glowing-embers-and-charred-logs-in-fire-pit"),
-    (32271706, "warm-campfire-flames-at-night"),
+    (1717998, "burning-firewood"),
+    (35042279, "warm-and-cozy-fireplace-with-dancing-flames"),
+    (13270910, "burning-logs-in-a-fireplace"),
+    (11353677, "wood-burning-in-fireplace"),
+    (6024944, "fireplace-in-a-christmas-decorated-room"),
+    (35449855, "cozy-fireplace-with-flickering-flames"),
+    (855381, "fireplace"),
 ]
 
 SIZES = [("hd", 1920, 1080), ("uhd", 2560, 1440), ("uhd", 3840, 2160), ("uhd", 4096, 2160), ("hd", 2048, 1080)]
@@ -206,6 +198,7 @@ for row, r in enumerate(rows):
     text = f"{r['n']}.  pexels {r['id']}   bäst {w}x{h} {fps}fps   {r.get('seconds', 0):.0f} s   ljud: {'ja' if r.get('audio') else 'nej'}"
     draw.text((8, y + 4), text, fill=(255, 255, 255), font=big)
 sheet.save(os.path.join(OUT, "pexels-karta.jpg"), quality=82)
+print("karta", sheet.size)
 with open(os.path.join(OUT, "pexels.json"), "w", encoding="utf-8") as f:
     json.dump(results, f, indent=1, ensure_ascii=False)
 print("klart", len(rows), "av", len(results))
