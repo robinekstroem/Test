@@ -24,6 +24,9 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -163,6 +166,15 @@ fun Pressable(
     hoverScale: Float = 1f,
     /** Glöd kring elementet i glödtemat. Av för det som ritar sin egen. */
     glowing: Boolean = true,
+    /**
+     * Fotbollens Midnatt: markeringen låser fast — fyra hörn som snäpper in utanför
+     * kanten, och en tunn vit ram — i stället för temats kant och ton. Innehållet
+     * ritar själv sin bakgrund som markerad.
+     */
+    lockOn: Boolean = false,
+    /** Hörnens längd när [lockOn], och hur långt utanför kanten de lägger sig. */
+    lockArm: Dp = 20.dp,
+    lockGap: Dp = LOCK_GAP,
     content: @Composable BoxScope.(hovered: Boolean) -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -173,11 +185,24 @@ fun Pressable(
     val active = hovered || focused
     val background by animateColorAsState(
         when {
+            lockOn -> Color.Transparent
             selected -> palette.focus.copy(alpha = 0.12f)
             active && enabled -> palette.focus.copy(alpha = 0.07f)
             else -> Color.Transparent
         },
     )
+    // Hörnen snäpper in när markeringen kommer, med en liten fjädring. Läses först när de ritas.
+    val lock = if (lockOn) remember { Animatable(0f) } else null
+    if (lock != null) {
+        LaunchedEffect(focused) {
+            if (focused) {
+                lock.snapTo(0f)
+                lock.animateTo(1f, LOCK_SPRING)
+            } else {
+                lock.snapTo(0f)
+            }
+        }
+    }
     val scale by animateFloatAsState(if (active && enabled) hoverScale else 1f)
     // Glöd i glödtemat: tydlig där musen står, svagare på det som är valt.
     val glowStrength by animateFloatAsState(
@@ -195,10 +220,29 @@ fun Pressable(
                 scaleX = scale
                 scaleY = scale
             }
-            .then(if (glowStrength > 0.01f) Modifier.glow(palette.glowOf(glowStrength), shape) else Modifier)
+            .then(if (glowStrength > 0.01f && !lockOn) Modifier.glow(palette.glowOf(glowStrength), shape) else Modifier)
+            // Hörnen utanför kanten: före klippningen, annars klipps de bort.
+            .then(
+                if (lock != null) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        if (focused) drawLockOn(lock.value, lockArm, lockGap, LOCK_STROKE, Color.White)
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .clip(shape)
             .background(background)
-            .then(if (focused) Modifier.focusRing(palette, 2.dp, shape) else Modifier)
+            .then(
+                when {
+                    lockOn && focused -> Modifier.border(1.dp, LOCK_FRAME, shape)
+                    lockOn && hovered && enabled -> Modifier.border(1.dp, LOCK_HOVER, shape)
+                    lockOn -> Modifier
+                    focused -> Modifier.focusRing(palette, 2.dp, shape)
+                    else -> Modifier
+                },
+            )
             .hoverable(interaction, enabled)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier),
@@ -206,6 +250,51 @@ fun Pressable(
         content(active)
     }
 }
+
+/**
+ * Fotbollens Midnatt: markeringen låser fast. Fyra hörn, [arm] långa och [stroke]
+ * tjocka, [gap] utanför kanten (minus: innanför). [lock] 0: långt ute och osynliga,
+ * 1: på plats — fjädern slår över en aning, så att de snäpper in.
+ */
+internal fun DrawScope.drawLockOn(lock: Float, arm: Dp, gap: Dp, stroke: Dp, color: Color) {
+    if (lock <= 0.001f) return
+    val s = stroke.toPx()
+    val a = arm.toPx()
+    // Hörnen kommer in snett utifrån, som i ett sikte: lite längre i sidled än på höjden.
+    val dx = gap.toPx() + (1f - lock) * LOCK_TRAVEL_X.toPx() - s / 2
+    val dy = gap.toPx() + (1f - lock) * LOCK_TRAVEL_Y.toPx() - s / 2
+    val c = color.copy(alpha = color.alpha * (lock * 2.5f).coerceIn(0f, 1f))
+    val l = -dx
+    val t = -dy
+    val r = size.width + dx
+    val b = size.height + dy
+    val style = Stroke(width = s, cap = StrokeCap.Square)
+    val path = Path().apply {
+        moveTo(l, t + a)
+        lineTo(l, t)
+        lineTo(l + a, t)
+        moveTo(r - a, t)
+        lineTo(r, t)
+        lineTo(r, t + a)
+        moveTo(r, b - a)
+        lineTo(r, b)
+        lineTo(r - a, b)
+        moveTo(l + a, b)
+        lineTo(l, b)
+        lineTo(l, b - a)
+    }
+    drawPath(path, c, style = style)
+}
+
+/** Hörnen fjädrar in: slår över en aning och lägger sig. */
+internal val LOCK_SPRING = spring<Float>(dampingRatio = 0.5f, stiffness = 420f)
+private val LOCK_GAP = 10.dp
+private val LOCK_STROKE = 2.dp
+private val LOCK_TRAVEL_X = 18.dp
+private val LOCK_TRAVEL_Y = 13.dp
+/** Den tunna vita ramen kring det markerade, och svagare när musen bara står över. */
+internal val LOCK_FRAME = Color.White.copy(alpha = 0.85f)
+private val LOCK_HOVER = Color.White.copy(alpha = 0.4f)
 
 /** Vit knapp för den primära handlingen — samma regel som på Android. */
 @Composable
@@ -565,7 +654,18 @@ private fun GroupRow(
  * Hur kategorilistan på tv:n ser ut: delens egen färg — samma som dess rad
  * i menyn — dess namn som rubrik, och symbolen vid "Alla".
  */
-internal data class GroupLook(val accent: Color, val heading: String, val icon: ImageVector)
+internal data class GroupLook(
+    val accent: Color,
+    val heading: String,
+    val icon: ImageVector,
+    /**
+     * Fotbollens Midnatt: nästan svart, namnen i glesa versaler med en prick i
+     * [dots] färg (kategorins namn → färgen), den valda med en stjärna och ett
+     * streck under, och markeringen som låser fast med hörn och en tunn vit ram.
+     */
+    val midnight: Boolean = false,
+    val dots: Map<String, Color> = emptyMap(),
+)
 
 /** Bilderna före kategorierna: en liten bunt omslag ur kategorin (filmer, serier) eller en kanals logga. */
 internal enum class CoverStyle { POSTERS, LOGOS }
@@ -666,8 +766,15 @@ private fun TvGroupPanel(
                     .width(width)
                     .fillMaxHeight()
                     .shadow(if (open) 24.dp else 0.dp)
-                    .background(if (open) palette.background else Color.Transparent)
-                    .drawBehind { drawerBackdrop(palette) },
+                    .then(
+                        if (art.look?.midnight == true) {
+                            Modifier.midnightPanel(shown = open)
+                        } else {
+                            Modifier
+                                .background(if (open) palette.background else Color.Transparent)
+                                .drawBehind { drawerBackdrop(palette) }
+                        },
+                    ),
             )
             if (!open) {
                 Icon(
@@ -701,8 +808,13 @@ private fun TvGroupPanel(
                         .width(TV_GROUPS_OPEN)
                         .fillMaxHeight()
                         .shadow(24.dp)
-                        .background(palette.background)
-                        .drawBehind { drawerBackdrop(palette) },
+                        .then(
+                            if (art.look?.midnight == true) {
+                                Modifier.midnightPanel(shown = true)
+                            } else {
+                                Modifier.background(palette.background).drawBehind { drawerBackdrop(palette) }
+                            },
+                        ),
                 )
                 Box(
                     Modifier
@@ -740,6 +852,7 @@ private fun TvGroupList(
 ) {
     val palette = LocalPalette.current
     val accent = art.look?.accent ?: menuFill(palette)
+    val midnight = art.look?.midnight == true
     val listState = rememberLazyListState()
     val selectedRow = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -790,7 +903,7 @@ private fun TvGroupList(
     Column(
         modifier
             .onGloballyPositioned { aura.top = it.positionInWindow().y }
-            .drawBehind { with(aura) { drawAura() } }
+            .then(if (midnight) Modifier else Modifier.drawBehind { with(aura) { drawAura() } })
             .onFocusChanged {
                 if (it.hasFocus != focused) {
                     // In i listan: till den valda kategorin, inte raden man råkade komma in vid.
@@ -817,7 +930,9 @@ private fun TvGroupList(
             .focusGroup(),
     ) {
         // Rubriken: vad listan är, i delens färg, och delens namn stort under.
-        Column(Modifier.padding(start = 24.dp, end = 20.dp, top = 28.dp, bottom = 14.dp).graphicsLayer { alpha = shown() }) {
+        if (midnight) {
+            MidnightGroupHeading(title, art.look?.heading, shown)
+        } else Column(Modifier.padding(start = 24.dp, end = 20.dp, top = 28.dp, bottom = 14.dp).graphicsLayer { alpha = shown() }) {
             Text(
                 title,
                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 2.sp),
@@ -845,6 +960,25 @@ private fun TvGroupList(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 itemsIndexed(entries, key = { _, entry -> entry.id }) { index, entry ->
+                    if (midnight) {
+                        MidnightGroupRow(
+                            entry = entry,
+                            dot = art.look?.dots?.get(entry.name) ?: Color.White,
+                            selected = index == selectedIndex,
+                            shown = shown,
+                            focus = if (index == selectedIndex) selectedRow else null,
+                            onFocused = {
+                                focusedIndex = index
+                                pending = GroupPick(entry.key)
+                            },
+                            onClick = {
+                                pending = null
+                                if (entry.key != currentSelected) select(entry.key)
+                                if (!goRight()) focusManager.moveFocus(FocusDirection.Right)
+                            },
+                        )
+                        return@itemsIndexed
+                    }
                     TvGroupRow(
                         entry = entry,
                         index = index,
@@ -1028,6 +1162,140 @@ private fun TvGroupRow(
         }
     }
 }
+
+/**
+ * Fotbollens Midnatt: listans bakgrund, nästan svart, med en tunn ljus kant mot
+ * innehållet som tonar ut nedåt. [shown]: utfälld (annars genomskinlig).
+ */
+private fun Modifier.midnightPanel(shown: Boolean): Modifier =
+    if (!shown) {
+        this
+    } else {
+        background(Brush.horizontalGradient(listOf(MIDNIGHT_PANEL, MIDNIGHT_PANEL.copy(alpha = 0.96f))))
+            .drawBehind {
+                drawRect(
+                    Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0.04f))),
+                    topLeft = Offset(size.width - 1.dp.toPx(), 52.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size(1.dp.toPx(), (size.height - 104.dp.toPx()).coerceAtLeast(0f)),
+                )
+            }
+    }
+
+/** Midnatt: vad listan är i små glesa versaler, och delens namn tunt och stort under. */
+@Composable
+private fun MidnightGroupHeading(title: String, heading: String?, shown: () -> Float) {
+    Column(
+        Modifier.padding(start = 30.dp, end = 20.dp, top = 40.dp, bottom = 22.dp).graphicsLayer { alpha = shown() },
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            title.uppercase(),
+            style = androidx.compose.ui.text.TextStyle(fontSize = 10.sp, fontWeight = FontWeight.Medium, letterSpacing = 4.2.sp),
+            color = MIDNIGHT_MUTED,
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (heading != null) {
+            Text(
+                heading,
+                style = androidx.compose.ui.text.TextStyle(fontSize = 24.sp, lineHeight = 28.sp, fontWeight = FontWeight.Light, letterSpacing = 1.4.sp),
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+/**
+ * Midnatt: en rad i listan. Namnet i glesa versaler med en prick i ligans färg;
+ * den valda i vitt med en stjärna och ett streck under som tonar ut. Markerad
+ * får raden en tunn vit ram och hörn som låser fast, innanför listans kant.
+ */
+@Composable
+private fun MidnightGroupRow(
+    entry: GroupEntry,
+    dot: Color,
+    selected: Boolean,
+    shown: () -> Float,
+    focus: FocusRequester?,
+    onFocused: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val lock = remember { Animatable(0f) }
+    LaunchedEffect(focused) {
+        if (focused) {
+            lock.snapTo(0f)
+            lock.animateTo(1f, LOCK_SPRING)
+        } else {
+            lock.snapTo(0f)
+        }
+    }
+    val shape = RoundedCornerShape(4.dp)
+    val lit = focused || selected || hovered
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 2.dp)
+            .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+            .onFocusChanged { if (it.isFocused) onFocused() }
+            .drawWithContent {
+                drawContent()
+                if (focused) drawLockOn(lock.value, 12.dp, (-1).dp, 2.dp, Color.White)
+            }
+            .clip(shape)
+            .background(if (focused) MIDNIGHT_ROW_ON else Color.Transparent)
+            .then(if (focused) Modifier.border(1.dp, LOCK_FRAME, shape) else Modifier)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .pointerHoverIcon(PointerIcon.Hand),
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .padding(start = 18.dp, end = 16.dp)
+                .graphicsLayer { alpha = shown() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.width(16.dp), contentAlignment = Alignment.Center) {
+                if (selected) {
+                    Icon(Glyphs.Spark, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                } else {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(dot))
+                }
+            }
+            Spacer(Modifier.width(16.dp))
+            Box(Modifier.weight(1f, fill = false)) {
+                Text(
+                    entry.name.uppercase(),
+                    style = androidx.compose.ui.text.TextStyle(fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium, letterSpacing = 2.sp),
+                    color = if (lit) Color.White else MIDNIGHT_MENU,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (selected) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomStart)
+                            .offset(y = 7.dp)
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .background(Brush.horizontalGradient(listOf(Color.White, Color.White.copy(alpha = 0f)))),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val MIDNIGHT_PANEL = Color(0xFF020308)
+private val MIDNIGHT_MUTED = Color(0xFF8A93AA)
+private val MIDNIGHT_MENU = Color(0xFF7F889F)
+private val MIDNIGHT_ROW_ON = Color(0xF5101634)
 
 /** Var raden står i fönstret: skenet i listan följer den när den blir markerad. */
 private class RowPlace {
@@ -1495,7 +1763,13 @@ internal fun Modifier.tvEdges(
  * bara innehållet.
  */
 @Composable
-internal fun TvFocusBox(modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(12.dp), content: @Composable BoxScope.() -> Unit) {
+internal fun TvFocusBox(
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(12.dp),
+    /** Fotbollens Midnatt: markeringen låser fast med hörn och en tunn vit ram (se Pressable). */
+    lockOn: Boolean = false,
+    content: @Composable BoxScope.() -> Unit,
+) {
     if (!tvLayout) {
         Box(modifier, content = content)
         return
@@ -1503,14 +1777,35 @@ internal fun TvFocusBox(modifier: Modifier = Modifier, shape: Shape = RoundedCor
     val palette = LocalPalette.current
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    val lock = if (lockOn) remember { Animatable(0f) } else null
+    if (lock != null) {
+        LaunchedEffect(focused) {
+            if (focused) {
+                lock.snapTo(0f)
+                lock.animateTo(1f, LOCK_SPRING)
+            } else {
+                lock.snapTo(0f)
+            }
+        }
+    }
     Box(
         modifier
-            .clip(shape)
             .then(
-                if (focused) {
-                    Modifier.background(palette.focus.copy(alpha = 0.08f)).focusRing(palette, 2.dp, shape, 0.8f)
+                if (lock != null) {
+                    Modifier.drawWithContent {
+                        drawContent()
+                        if (focused) drawLockOn(lock.value, 16.dp, 3.dp, LOCK_STROKE, Color.White)
+                    }
                 } else {
                     Modifier
+                },
+            )
+            .clip(shape)
+            .then(
+                when {
+                    !focused -> Modifier
+                    lockOn -> Modifier.background(Color.White.copy(alpha = 0.04f)).border(1.dp, LOCK_FRAME, shape)
+                    else -> Modifier.background(palette.focus.copy(alpha = 0.08f)).focusRing(palette, 2.dp, shape, 0.8f)
                 },
             )
             .focusable(interactionSource = interaction),

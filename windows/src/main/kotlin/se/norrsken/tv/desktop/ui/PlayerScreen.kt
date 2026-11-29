@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.Image
+import se.norrsken.tv.desktop.data.FootballMatch
 import se.norrsken.tv.desktop.data.LiveChannel
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
@@ -316,6 +317,27 @@ internal fun PlayerLayers(state: AppState, collapse: Float, highlighted: Boolean
                     TopBar(state, playing, status, now, keys, Modifier.align(Alignment.TopCenter))
                     BottomBar(state, playing, status, keys, Modifier.align(Alignment.BottomCenter))
                 }
+            }
+        }
+
+        // Liveresultaten överst i bilden (Inställningar → Fotboll), när matcher pågår. Raden
+        // går undan för knapparna, kanallistan, panelerna, pausbilden och rutan i hörnet.
+        if (!mini) {
+            val live = remember(state.footballMatches) { liveForBar(state.footballMatches) }
+            val bar = state.liveScoreBar && live.isNotEmpty() && problem == null && !controlsVisible &&
+                !state.channelListOpen && !state.trackPanelOpen && !pauseScene && state.matchNotice == null
+            // Det som visades står kvar medan raden tonar bort.
+            val shownLive = remember { arrayOfNulls<List<FootballMatch>>(1) }
+            if (live.isNotEmpty()) shownLive[0] = live
+            AnimatedVisibility(
+                visible = bar,
+                enter = fadeIn(tween(LIVE_BAR_IN_MS)) + slideInVertically(tween(LIVE_BAR_IN_MS)) { -it / 2 },
+                exit = fadeOut(tween(CONTROLS_OUT_MS)),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = if (tvLayout) 30.dp else 18.dp, start = 48.dp, end = 48.dp),
+            ) {
+                shownLive[0]?.let { LiveScoreBar(it, Modifier) }
             }
         }
 
@@ -1241,6 +1263,8 @@ private fun remainingText(ms: Long): String {
 /** Tv: knapparna tonar fram fort och bort lite långsammare. */
 private const val CONTROLS_IN_MS = 160
 private const val CONTROLS_OUT_MS = 280
+/** Liveresultaten glider in lugnt uppifrån när de kommer tillbaka. */
+private const val LIVE_BAR_IN_MS = 420
 
 /** Tv: så länge kanalrutan står kvar efter att kanalen startat. */
 private const val ZAP_BANNER_MS = 4_000L

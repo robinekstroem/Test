@@ -124,6 +124,41 @@ internal data class FireFx(
     fun time(nanos: Long): Float = ((nanos - start).coerceAtLeast(0L) / 1e9).toFloat()
 }
 
+/**
+ * Fotbollssidans kväll i Midnatt (stadion.agsl): sidan öppnades vid [start]
+ * (System.nanoTime), och strålkastarna tänds en kort stund efter det.
+ */
+internal data class StadiumFx(val start: Long) {
+    /** Sekunder sedan sidan öppnades: ljuset som andas, dammet och blixtarna. */
+    fun time(nanos: Long): Float =
+        if (SceneClock.frozen) STADIUM_PREVIEW_SECONDS else ((nanos - start).coerceAtLeast(0L) / 1e9).toFloat() + STADIUM_TIME_OFFSET
+
+    /** Sekunder sedan strålkastarna tändes. Före det: minus. */
+    fun ignite(nanos: Long): Float =
+        if (SceneClock.frozen) 99f else ((nanos - start) / 1e9).toFloat() - STADIUM_IGNITE_AFTER
+}
+
+/** Strålkastarna tänds så här många sekunder efter att man kommit till Fotboll. */
+private const val STADIUM_IGNITE_AFTER = 0.45f
+/** Dammet har redan stigit en stund när sidan öppnas. */
+private const val STADIUM_TIME_OFFSET = 7f
+/** Förhandsbilderna: tiden i ljuset. */
+private const val STADIUM_PREVIEW_SECONDS = 14f
+
+/** Under strålkastarna: kvällens mörker, medan skuggaren startar och om den inte kan ritas. */
+internal fun Modifier.stadiumFallback(): Modifier = drawBehind {
+    drawRect(Color(0xFF020308))
+    drawRect(
+        Brush.radialGradient(
+            0f to Color(0xFF0E1636),
+            0.45f to Color(0xFF070B1D),
+            1f to Color(0x00070B1D),
+            center = Offset(size.width * 0.58f, -size.height * 0.18f),
+            radius = size.width * 0.62f,
+        ),
+    )
+}
+
 /** Tv:ns skärmsläckare: omslagsväggen, brasan, en av scenerna ([scene]) eller de egna bilderna. */
 enum class SaverStyle(val label: String, val scene: LiveScene? = null) {
     WALL("Omslagsväggen"),

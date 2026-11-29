@@ -245,6 +245,9 @@ internal fun TvFocusFallback(action: () -> Boolean) {
  */
 internal val LocalTvDocked = compositionLocalOf { false }
 
+/** Sidan syns inte just nu: skärmsläckaren eller brasan täcker den. Det som rör sig på den kan vila. */
+internal val LocalPageCovered = compositionLocalOf { false }
+
 /** Tv: skuggan som tonar innehållet bakom menyn och kategorierna. */
 internal val DRAWER_SCRIM = 260.dp
 internal const val DRAWER_MS = 220
@@ -400,7 +403,9 @@ fun AppRoot(state: AppState) {
             if (scene != null && (state.introDone || state.introRevealing) && !topTenCovers) {
                 SceneBackdrop(
                     scene,
-                    running = !saver.covering && state.nowPlaying == null && state.appVisible,
+                    // Tv: Fotboll täcker den helt (planen eller strålkastarna), så den vilar där.
+                    running = !saver.covering && state.nowPlaying == null && state.appVisible &&
+                        !(tvLayout && state.screen == Screen.FOOTBALL),
                     modifier = Modifier.fillMaxSize().graphicsLayer(),
                 )
             }
@@ -453,6 +458,7 @@ fun AppRoot(state: AppState) {
                     LocalTvDocked provides (!drawers && tvLayout && docked),
                     LocalCoverEntrance provides entrance,
                     LocalCardMorph provides morph,
+                    LocalPageCovered provides (saver.covering || state.fireShown),
                 ) {
                     if (state.loading) {
                         Spinner(Modifier.align(Alignment.Center))

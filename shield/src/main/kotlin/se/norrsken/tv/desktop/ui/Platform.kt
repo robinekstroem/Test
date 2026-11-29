@@ -277,6 +277,33 @@ internal fun FireFxView(fx: FireFx, modifier: Modifier, running: Boolean = true)
 }
 
 /**
+ * Fotbollssidans kväll i Midnatt ([fx]): OpenGL ES ritar stadion.agsl i en
+ * TextureView som tonas fram när första bilden är klar. Under den syns
+ * kvällens mörker. Står still när [running] är falskt.
+ */
+@Composable
+internal fun StadiumView(fx: StadiumFx, modifier: Modifier, running: Boolean = true) {
+    var started by remember { androidx.compose.runtime.mutableStateOf(false) }
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        if (started) 1f else 0f,
+        androidx.compose.animation.core.tween(STADIUM_FADE_MS),
+        label = "stadion",
+    )
+    val link = remember { SceneLink() }
+    link.onStarted = { started = true }
+    SideEffect { link.update(GlContent.Stadium(fx), running) }
+    Box(modifier.stadiumFallback()) {
+        AndroidView(
+            factory = { context -> android.view.TextureView(context).also { link.bind(it) } },
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown },
+        )
+    }
+}
+
+/** Strålkastarnas yta tonas fram snabbt: den börjar mörk, innan de tänds. */
+private const val STADIUM_FADE_MS = 220
+
+/**
  * En egen bild som lever ([image], med himlen [sky]): OpenGL ES ritar skuggaren
  * levande.agsl med bilden som textur, i en TextureView som tonas fram när första
  * bilden är klar. Står still när [running] är falskt.

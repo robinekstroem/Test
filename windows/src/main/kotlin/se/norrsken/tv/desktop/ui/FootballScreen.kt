@@ -49,6 +49,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
@@ -79,6 +82,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -140,15 +144,49 @@ fun FootballScreen(state: AppState) {
     val focus = remember { FootballFocus() }
     LivePreview(state)
 
-    Box(Modifier.fillMaxSize()) {
-        PitchBackdrop(Modifier.matchParentSize())
-        val selected = state.selectedMatch
-        if (selected != null) {
-            MatchPage(state, selected)
-        } else {
-            FootballBrowse(state, focus, lists, scrolls)
+    val look = state.footballLook
+    CompositionLocalProvider(LocalFootballLook provides look) {
+        Box(Modifier.fillMaxSize()) {
+            if (look == FootballLook.MIDNIGHT) StadiumBackdrop(state, Modifier.matchParentSize()) else PitchBackdrop(Modifier.matchParentSize())
+            val selected = state.selectedMatch
+            if (selected != null) {
+                MatchPage(state, selected)
+            } else {
+                FootballBrowse(state, focus, lists, scrolls)
+            }
         }
     }
+}
+
+/** Fotbollssidans utseende (Inställningar → Fotboll). */
+enum class FootballLook(val title: String, val description: String) {
+    MIDNIGHT(
+        "Midnatt",
+        "Nästan svart, med strålkastare som tänds när du kommer hit, damm som stiger i ljuset och kamerablixtar " +
+            "på läktaren. Tunna vita ramar, glesa versaler, och markeringen låser fast med fyra hörn.",
+    ),
+    CLASSIC("Klassisk", "Planen i kvällsljus sedd uppifrån, med lagens färger och mönster på korten."),
+}
+
+/** Fotbollssidans utseende, för delarna på den. */
+internal val LocalFootballLook = staticCompositionLocalOf { FootballLook.CLASSIC }
+
+/** Fotbollssidan ritas i Midnatt. */
+@Composable
+@ReadOnlyComposable
+private fun midnight(): Boolean = LocalFootballLook.current == FootballLook.MIDNIGHT
+
+/**
+ * Midnatt: kvällen bakom fotbollssidan (stadion.agsl). Strålkastarna tänds en
+ * gång när man kommer till Fotboll, och står kvar när man öppnar en match. Vilar
+ * medan en film eller kanal fyller skärmen, skärmsläckaren eller brasan täcker
+ * sidan, eller appen inte syns.
+ */
+@Composable
+private fun StadiumBackdrop(state: AppState, modifier: Modifier) {
+    val fx = remember { StadiumFx(System.nanoTime()) }
+    val running = state.appVisible && !state.watching && !LocalPageCovered.current
+    StadiumView(fx, modifier, running)
 }
 
 /**
@@ -284,21 +322,27 @@ private fun FootballBrowse(
                     url?.let { entry.title to it }
                 }.toMap()
             }
+            // Midnatt: inga loggor, bara en prick i ligans färg, som på en resultattavla i natten.
+            val mn = midnight()
             GroupColumn(
                 allLabel = "Översikt",
                 total = state.footballMatches.size,
                 groups = League.entries.map { it.title },
                 counts = counts,
                 selected = league?.title,
-                logos = logos,
+                logos = if (mn) emptyMap() else logos,
                 allIcon = Glyphs.Football,
-                look = GroupLook(MenuAccents.football, "Fotboll", Glyphs.Football),
+                look = if (mn) {
+                    GroupLook(MenuAccents.football, "Ligor", Glyphs.Football, midnight = true, dots = LEAGUE_DOTS)
+                } else {
+                    GroupLook(MenuAccents.football, "Fotboll", Glyphs.Football)
+                },
                 onSelect = { title ->
                     val next = League.entries.firstOrNull { it.title == title }
                     if (next != state.footballLeague) focus.fromList = true
                     state.footballLeague = next
                 },
-                title = "LIGOR",
+                title = if (mn) "Fotboll" else "LIGOR",
                 // Pil höger eller OK i ligalistan: in på sidan, till matchen man senast
                 // öppnade om den syns, annars det första på sidan. Översikten likadant
                 // som ligorna, som har annat innehåll och annars inte gick att nå.
@@ -379,6 +423,10 @@ private fun showMatch(state: AppState, focus: FootballFocus, match: FootballMatc
  */
 @Composable
 private fun FootballHeader(state: AppState) {
+    if (midnight()) {
+        MidnightHeader(state)
+        return
+    }
     val palette = LocalPalette.current
     val live = remember(state.footballMatches) {
         // Malmö FF och Sverige först i raden.
@@ -632,6 +680,10 @@ private fun SectionTitle(
     trailing: String? = null,
     tag: String? = null,
 ) {
+    if (midnight()) {
+        MidnightSectionTitle(text, modifier, live, trailing, tag)
+        return
+    }
     val palette = LocalPalette.current
     Row(modifier.padding(top = 16.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         if (live) {
@@ -806,6 +858,10 @@ private fun Overview(state: AppState, focus: FootballFocus, lists: HashMap<Strin
  */
 @Composable
 private fun LiveCard(state: AppState, match: FootballMatch, focus: FootballFocus) {
+    if (midnight()) {
+        MidnightLiveCard(state, match, focus)
+        return
+    }
     val palette = LocalPalette.current
     val accent = Color(match.league.accent)
     val homeColor = teamColor(match.home, accent)
@@ -1011,6 +1067,10 @@ private fun TeamColumn(team: FootballTeam, modifier: Modifier) {
 /** Ett resultat som på en resultattavla: lagen under varandra, vinnaren i vitt. */
 @Composable
 private fun ResultCard(state: AppState, match: FootballMatch, focus: FootballFocus, today: LocalDate) {
+    if (midnight()) {
+        MidnightResultCard(state, match, focus, today)
+        return
+    }
     val palette = LocalPalette.current
     val key = "resultat:${match.id}"
     val home = match.homeScore ?: 0
@@ -1075,6 +1135,10 @@ private fun ScoreLine(team: FootballTeam, score: Int?, winner: Boolean) {
 /** Ligans ledare: "Leder med 3 poäng". Ett tryck öppnar ligan. */
 @Composable
 private fun LeaderCard(state: AppState, league: League, rows: List<TableRow>) {
+    if (midnight()) {
+        MidnightLeaderCard(state, league, rows)
+        return
+    }
     val palette = LocalPalette.current
     val accent = Color(league.accent)
     val first = rows[0]
@@ -1136,6 +1200,10 @@ private fun MatchRow(
     /** Plats till höger för kanalen. Utan: lagens namn får hela bredden. */
     channelSpace: Boolean = true,
 ) {
+    if (midnight()) {
+        MidnightMatchRow(state, match, focus, key, showLeague, modifier, dayText, tagUnderTime, channelSpace)
+        return
+    }
     val palette = LocalPalette.current
     val mark = highlightOf(match)
     val channel = state.matchChannels[match.id]?.firstOrNull()?.takeIf { match.state != MatchState.FINISHED }
@@ -1345,6 +1413,10 @@ private fun SpotlightCard(
     onClick: () -> Unit,
     modifier: Modifier,
 ) {
+    if (midnight()) {
+        MidnightSpotlightCard(state, team, info, big, onClick, modifier)
+        return
+    }
     val mff = team == League.MALMO_FF
     val shape = RoundedCornerShape(if (big) 28.dp else 24.dp)
     val sheen = remember { Animatable(0f) }
@@ -2098,8 +2170,11 @@ private fun TableCard(
     modifier: Modifier,
 ) {
     val palette = LocalPalette.current
+    val mn = midnight()
     Column(
-        modifier.clip(RoundedCornerShape(18.dp)).background(palette.surface).padding(horizontal = 6.dp, vertical = 10.dp),
+        modifier
+            .then(if (mn) Modifier.midnightCard(RoundedCornerShape(6.dp)) else Modifier.clip(RoundedCornerShape(18.dp)).background(palette.surface))
+            .padding(horizontal = if (mn) 10.dp else 6.dp, vertical = if (mn) 14.dp else 10.dp),
     ) {
         if (rows.isEmpty()) {
             Text(
@@ -2142,10 +2217,11 @@ private fun TableHeader() {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Spacer(Modifier.width(3.dp))
         HeaderCell("#", COL_RANK, TextAlign.Start, start = 8.dp)
+        val mn = midnight()
         Text(
-            "Lag",
-            style = MaterialTheme.typography.labelSmall,
-            color = palette.textTertiary,
+            if (mn) "LAG" else "Lag",
+            style = if (mn) caps(9.sp, FontWeight.SemiBold, 0.16f) else MaterialTheme.typography.labelSmall,
+            color = if (mn) MN_DIM else palette.textTertiary,
             modifier = Modifier.weight(1f).padding(start = 32.dp),
         )
         HeaderCell("M", COL_NUM)
@@ -2161,10 +2237,11 @@ private fun TableHeader() {
 
 @Composable
 private fun HeaderCell(text: String, width: Dp, align: TextAlign = TextAlign.End, start: Dp = 0.dp) {
+    val mn = midnight()
     Text(
-        text,
-        style = MaterialTheme.typography.labelSmall,
-        color = LocalPalette.current.textTertiary,
+        if (mn) text.uppercase() else text,
+        style = if (mn) caps(9.sp, FontWeight.SemiBold, 0.16f) else MaterialTheme.typography.labelSmall,
+        color = if (mn) MN_DIM else LocalPalette.current.textTertiary,
         textAlign = align,
         maxLines = 1,
         modifier = Modifier.width(width).padding(start = start),
@@ -2177,21 +2254,36 @@ private fun TableLine(row: TableRow, info: TeamInfo?, onClick: (() -> Unit)?, mo
     val zone = row.zoneColor?.let { Color(it) }
     val live = info?.live
     val coming = live ?: info?.next
+    val mn = midnight()
     Pressable(
         onClick = { onClick?.invoke() },
         modifier = modifier.fillMaxWidth(),
         // Tv: varje rad går att markera, så att tabellen går att bläddra med pilarna.
         enabled = onClick != null || tvLayout,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(if (mn) 3.dp else 10.dp),
         hoverScale = ROW_SCALE,
-    ) { _ ->
+        lockOn = mn,
+        lockArm = 12.dp,
+        lockGap = 3.dp,
+    ) { active ->
         // Malmö FF lyser i himmelsblått, var laget än står.
         val mff = row.team.isMalmoFF()
         Row(
             Modifier
                 .fillMaxWidth()
                 .height(40.dp)
-                .then(if (mff) Modifier.background(Brush.horizontalGradient(listOf(MFF_SKY.copy(alpha = 0.30f), MFF_SKY.copy(alpha = 0.08f)))) else Modifier)
+                .then(if (mn && active) Modifier.background(MN_ROW_ON) else Modifier)
+                .then(
+                    if (mff) {
+                        Modifier.background(
+                            Brush.horizontalGradient(
+                                if (mn) listOf(MFF_SKY.copy(alpha = 0.22f), MFF_SKY.copy(alpha = 0.03f)) else listOf(MFF_SKY.copy(alpha = 0.30f), MFF_SKY.copy(alpha = 0.08f)),
+                            ),
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2405,14 +2497,19 @@ private fun MatchHeader(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                val mn = midnight()
                 when (match.state) {
                     MatchState.UPCOMING -> {
-                        Text(clockOf(match.kickoff), style = scoreStyle(50.sp), color = palette.textPrimary)
-                        Text(countdown(match.kickoff, state.clock), style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+                        Text(clockOf(match.kickoff), style = if (mn) thin(52.sp) else scoreStyle(50.sp), color = palette.textPrimary)
+                        Text(
+                            if (mn) countdown(match.kickoff, state.clock).uppercase() else countdown(match.kickoff, state.clock),
+                            style = if (mn) caps(10.sp, FontWeight.SemiBold, 0.2f) else MaterialTheme.typography.bodyMedium,
+                            color = if (mn) MN_COUNT else palette.textSecondary,
+                        )
                     }
                     MatchState.POSTPONED -> Text(match.status, style = MaterialTheme.typography.headlineMedium, color = palette.textSecondary)
                     else -> {
-                        Text(scoreText(match), style = scoreStyle(64.sp), color = palette.textPrimary)
+                        Text(scoreText(match), style = if (mn) thin(66.sp) else scoreStyle(64.sp), color = palette.textPrimary)
                         if (match.state == MatchState.LIVE) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 LiveDot()
@@ -2478,11 +2575,12 @@ private fun MatchHeader(
 @Composable
 private fun BigTeam(team: FootballTeam, row: TableRow?, form: String?, modifier: Modifier) {
     val palette = LocalPalette.current
+    val mn = midnight()
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         TeamLogo(team, 96.dp)
         Text(
-            team.name,
-            style = MaterialTheme.typography.headlineSmall,
+            if (mn) team.name.uppercase() else team.name,
+            style = if (mn) TextStyle(fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.2.sp) else MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -2494,7 +2592,9 @@ private fun BigTeam(team: FootballTeam, row: TableRow?, form: String?, modifier:
                 color = palette.textTertiary,
             )
         }
-        if (!form.isNullOrEmpty()) FormDots(form, Modifier)
+        if (!form.isNullOrEmpty()) {
+            if (mn) FormSquares(form) else FormDots(form, Modifier)
+        }
     }
 }
 
@@ -2604,9 +2704,10 @@ private fun PitchCard(
     modifier: Modifier,
 ) {
     val palette = LocalPalette.current
-    TvFocusBox(modifier, shape = RoundedCornerShape(18.dp)) {
+    val shape = RoundedCornerShape(if (midnight()) 6.dp else 18.dp)
+    TvFocusBox(modifier, shape = shape, lockOn = midnight()) {
         Column(
-            Modifier.fillMaxWidth().background(palette.surface).padding(14.dp),
+            Modifier.fillMaxWidth().footballSurface(shape).padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2875,10 +2976,12 @@ private fun EventsSection(events: List<MatchEvent>, modifier: Modifier) {
     val palette = LocalPalette.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionTitle("Händelser")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(palette.surface).padding(6.dp)) {
+        val mn = midnight()
+        val shape = RoundedCornerShape(if (mn) 6.dp else 18.dp)
+        Column(Modifier.fillMaxWidth().clip(shape).footballSurface(shape).padding(6.dp)) {
             events.forEach { event ->
                 // Tv: varje händelse går att markera, så att listan går att bläddra.
-                TvFocusBox(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp)) {
+                TvFocusBox(Modifier.fillMaxWidth(), shape = RoundedCornerShape(if (mn) 4.dp else 12.dp), lockOn = mn) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -2948,9 +3051,10 @@ private fun StatsSection(stats: List<MatchStat>, homeColor: Color, awayColor: Co
     val palette = LocalPalette.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionTitle("Statistik")
-        TvFocusBox(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+        val shape = RoundedCornerShape(if (midnight()) 6.dp else 18.dp)
+        TvFocusBox(Modifier.fillMaxWidth(), shape = shape, lockOn = midnight()) {
             Column(
-                Modifier.fillMaxWidth().background(palette.surface).padding(18.dp),
+                Modifier.fillMaxWidth().footballSurface(shape).padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 stats.forEach { stat ->
@@ -3010,6 +3114,10 @@ private fun TeamLogo(team: FootballTeam, size: Dp) {
 @Composable
 private fun MatchTag(state: AppState, match: FootballMatch) {
     val league = competitionOf(match)
+    if (midnight()) {
+        MidnightLeagueTag(league, if (league.isTeam) competitionName(match.slug) else league.title)
+        return
+    }
     if (league.isTeam) {
         LeagueTag(league, null, competitionName(match.slug))
     } else {
@@ -3157,7 +3265,8 @@ private fun countdown(kickoff: Long, now: Long): String {
 
 private val SIDE = 32.dp
 private val PAGE_MAX = 1200.dp
-private val ROW_PADDING = PaddingValues(horizontal = 32.dp, vertical = 8.dp)
+/** Raderna av kort: luft ovanför och under för markeringen (Midnattens hörn sticker ut). */
+private val ROW_PADDING = PaddingValues(horizontal = 32.dp, vertical = 14.dp)
 private val COL_RANK = 34.dp
 private val COL_NUM = 32.dp
 private val COL_DIFF = 44.dp
@@ -3210,6 +3319,933 @@ private val INK = Color(0xFF101318)
 
 /** ESPN:s lagmärken, efter lagets id: Malmö FF 2720, Sverige 466. */
 private const val ESPN_TEAM_LOGOS = "https://a.espncdn.com/i/teamlogos/soccer/500"
+
+// --- Midnatt ----------------------------------------------------------------------------
+
+/** Midnatt: små versaler med luft mellan bokstäverna. [spacing]: luften, som del av storleken. */
+private fun caps(size: TextUnit, weight: FontWeight = FontWeight.SemiBold, spacing: Float = 0.2f): TextStyle =
+    TextStyle(fontSize = size, lineHeight = size * 1.35f, fontWeight = weight, letterSpacing = size * spacing)
+
+/** Midnatt: tunna siffror och rubriker, som tiden på en resultattavla. */
+private fun thin(size: TextUnit, spacing: Float = 0.02f): TextStyle =
+    TextStyle(fontSize = size, lineHeight = size * 1.12f, fontWeight = FontWeight.Light, letterSpacing = size * spacing)
+
+/**
+ * Midnatt: ett kort. Mörkblått mot nästan svart, en tunn vit ram och [accent] som
+ * ett streck överst som tonar ut åt höger. [glow]: ett svagt sken i lagets färg
+ * uppe till höger. [lit]: markerat, en aning ljusare.
+ */
+private fun Modifier.midnightCard(shape: Shape, accent: Color? = null, glow: Color? = null, lit: Boolean = false): Modifier =
+    clip(shape)
+        .background(Brush.verticalGradient(if (lit) MN_CARD_LIT else MN_CARD))
+        .drawBehind {
+            if (glow != null) {
+                drawRect(
+                    Brush.radialGradient(
+                        listOf(glow.copy(alpha = 0.15f), glow.copy(alpha = 0f)),
+                        center = Offset(size.width * 0.86f, 0f),
+                        radius = size.width * 0.4f,
+                    ),
+                )
+            }
+            if (accent != null) {
+                drawRect(
+                    Brush.horizontalGradient(listOf(accent, accent.copy(alpha = 0f)), endX = size.width * 0.7f),
+                    size = Size(size.width, 2.dp.toPx()),
+                )
+            }
+        }
+        .border(1.dp, MN_HAIR, shape)
+
+/** Ytan under en del av matchsidan: temats yta, eller i Midnatt ett kort med tunn vit ram. */
+@Composable
+private fun Modifier.footballSurface(shape: Shape): Modifier =
+    if (midnight()) midnightCard(shape) else background(LocalPalette.current.surface)
+
+/**
+ * Midnatt: rubriken. FOTBOLL i tunna, glesa versaler och dagen under. Till höger
+ * resultatraden när något pågår, annars nästa avspark i en tunn ram.
+ */
+@Composable
+private fun MidnightHeader(state: AppState) {
+    val live = remember(state.footballMatches) { liveForBar(state.footballMatches) }
+    val minute = state.clock / 60_000L
+    val next = remember(state.footballMatches, minute) {
+        state.footballMatches.filter { it.state == MatchState.UPCOMING && it.kickoff >= state.clock }.minByOrNull { it.kickoff }
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(start = SIDE, end = SIDE, top = 26.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("FOTBOLL", style = thin(34.sp, spacing = 0.22f), color = MN_TEXT, maxLines = 1)
+            Text(
+                midnightHeaderLine(state, live.size).uppercase(),
+                style = caps(10.sp, FontWeight.Medium, 0.24f),
+                color = MN_DIM,
+                maxLines = 1,
+            )
+        }
+        Spacer(Modifier.width(36.dp))
+        when {
+            live.isNotEmpty() -> Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) {
+                LiveScoreBar(live, Modifier, back = MN_PANEL)
+            }
+            next != null -> {
+                Spacer(Modifier.weight(1f))
+                NextKickoff(next, state.clock)
+            }
+            else -> Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+/** "Söndag 29 november · uppdaterad 09:00", eller hur många som pågår. */
+private fun midnightHeaderLine(state: AppState, live: Int): String {
+    val updated = state.footballUpdatedAt
+    return when {
+        updated <= 0L -> "Hämtar matcher…"
+        state.footballError != null -> "Uppdaterad ${clockOf(updated)} · nätet svarar inte just nu"
+        live == 1 -> "1 match pågår · uppdaterad ${clockOf(updated)}"
+        live > 1 -> "$live matcher pågår · uppdaterad ${clockOf(updated)}"
+        else -> dayOf(state.clock).format(dayFormat) + " · uppdaterad ${clockOf(updated)}"
+    }
+}
+
+/** Midnatt: nästa avspark i en tunn ram, med tiden och lagen. */
+@Composable
+private fun NextKickoff(match: FootballMatch, now: Long) {
+    val shape = RoundedCornerShape(4.dp)
+    Row(
+        Modifier
+            .height(40.dp)
+            .clip(shape)
+            .background(MN_PANEL)
+            .border(1.dp, Color.White.copy(alpha = 0.16f), shape)
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text("NÄSTA AVSPARK", style = caps(9.sp, FontWeight.SemiBold, 0.24f), color = MN_MUTED, maxLines = 1)
+        val today = dayOf(match.kickoff) == dayOf(now)
+        Text(
+            if (today) clockOf(match.kickoff) else spotDay(match.kickoff, now) + " " + clockOf(match.kickoff),
+            style = thin(16.sp),
+            color = MN_TEXT,
+            maxLines = 1,
+        )
+        Text(
+            "${match.home.short} – ${match.away.short}".uppercase(),
+            style = caps(10.sp, FontWeight.Medium, 0.12f),
+            color = MN_LIGHT,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = 380.dp),
+        )
+    }
+}
+
+/** Matcherna som pågår, Malmö FF och Sverige först: för resultatraden. */
+internal fun liveForBar(matches: List<FootballMatch>): List<FootballMatch> =
+    matches.filter { it.state == MatchState.LIVE }.sortedBy { if (highlightOf(it) != null) 0 else 1 }
+
+/**
+ * Resultatraden: LIVE och ställningen i matcherna som pågår, i en smal mörk ram
+ * med tunn vit kant. Rullar förbi när de inte får plats — bara raden flyttas, i
+ * ritningen. Överst på fotbollssidan i Midnatt, och överst i bilden medan en film
+ * eller kanal spelas (Inställningar → Fotboll → Liveresultat i bild).
+ */
+@Composable
+internal fun LiveScoreBar(live: List<FootballMatch>, modifier: Modifier, back: Color = BAR_BACK) {
+    val shape = RoundedCornerShape(4.dp)
+    Row(
+        modifier
+            .widthIn(max = BAR_MAX)
+            .height(42.dp)
+            .clip(shape)
+            .background(back)
+            .border(1.dp, Color.White.copy(alpha = 0.16f), shape),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            LiveDot(LIVE_RED)
+            Spacer(Modifier.width(8.dp))
+            Text("LIVE", style = caps(10.sp, FontWeight.Bold, 0.24f), color = LIVE_SOFT, maxLines = 1)
+        }
+        Box(Modifier.width(1.dp).height(18.dp).background(Color.White.copy(alpha = 0.16f)))
+        Box(Modifier.weight(1f, fill = false).fillMaxHeight().clipToBounds(), contentAlignment = Alignment.CenterStart) {
+            Row(
+                Modifier
+                    .basicMarquee(
+                        iterations = Int.MAX_VALUE,
+                        repeatDelayMillis = 0,
+                        initialDelayMillis = 1400,
+                        spacing = MarqueeSpacing(64.dp),
+                        velocity = 40.dp,
+                    )
+                    .padding(horizontal = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                live.forEachIndexed { index, match ->
+                    if (index > 0) {
+                        Box(Modifier.padding(horizontal = 20.dp).size(width = 1.dp, height = 16.dp).background(Color.White.copy(alpha = 0.22f)))
+                    }
+                    MidnightTickerScore(match)
+                }
+            }
+            // Kanterna tonar ut i radens färg.
+            Box(
+                Modifier.align(Alignment.CenterStart).width(16.dp).fillMaxHeight()
+                    .background(Brush.horizontalGradient(listOf(back, back.copy(alpha = 0f)))),
+            )
+            Box(
+                Modifier.align(Alignment.CenterEnd).width(24.dp).fillMaxHeight()
+                    .background(Brush.horizontalGradient(listOf(back.copy(alpha = 0f), back))),
+            )
+        }
+    }
+}
+
+/** "MFF 2–1 AIK 67'" med lagens märken; Malmö FF och Sverige med ett streck i lagets färg. */
+@Composable
+private fun MidnightTickerScore(match: FootballMatch) {
+    val mark = highlightOf(match)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (mark != null) {
+            Box(Modifier.size(width = 2.dp, height = 18.dp).background(mark))
+            Spacer(Modifier.width(10.dp))
+        }
+        TeamLogo(match.home, 20.dp)
+        Spacer(Modifier.width(8.dp))
+        Text(tickerName(match.home), style = caps(11.sp, FontWeight.SemiBold, 0.12f), color = MN_TEXT, maxLines = 1)
+        Text(
+            "  ${match.homeScore ?: 0}–${match.awayScore ?: 0}  ",
+            style = thin(18.sp),
+            color = Color.White,
+            maxLines = 1,
+        )
+        Text(tickerName(match.away), style = caps(11.sp, FontWeight.SemiBold, 0.12f), color = MN_TEXT, maxLines = 1)
+        Spacer(Modifier.width(8.dp))
+        TeamLogo(match.away, 20.dp)
+        Spacer(Modifier.width(10.dp))
+        Text(match.status.uppercase(), style = caps(10.sp, FontWeight.Bold, 0.08f), color = LIVE_SOFT, maxLines = 1)
+    }
+}
+
+/** Midnatt: rubriken över en del, i glesa versaler, med en hårlinje som tonar ut åt höger. */
+@Composable
+private fun MidnightSectionTitle(text: String, modifier: Modifier, live: Boolean, trailing: String?, tag: String?) {
+    Row(modifier.fillMaxWidth().padding(top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (live) {
+            LiveDot()
+            Spacer(Modifier.width(12.dp))
+        }
+        Text(text.uppercase(), style = caps(14.sp, FontWeight.Normal, 0.3f), color = MN_TEXT, maxLines = 1)
+        if (trailing != null) {
+            Spacer(Modifier.width(16.dp))
+            Text(trailing.uppercase(), style = caps(9.sp, FontWeight.SemiBold, 0.24f), color = MN_DIM, maxLines = 1)
+        }
+        if (tag != null) {
+            Spacer(Modifier.width(14.dp))
+            Text(tag.uppercase(), style = caps(9.sp, FontWeight.Bold, 0.24f), color = MN_WIN, maxLines = 1)
+        }
+        Spacer(Modifier.width(20.dp))
+        Box(
+            Modifier
+                .weight(1f)
+                .height(1.dp)
+                .background(Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0f)))),
+        )
+    }
+}
+
+/**
+ * Midnatt: Malmö FF:s och landslagets kort. Mörkt, med lagets färg som ett streck
+ * överst och ett svagt sken i hörnet; matchen som pågår, annars nästa match med
+ * tiden på en tunn tavla och nedräkningen, annars det senaste resultatet. Underst
+ * formen. Inget ljussvep: markeringen låser fast med hörnen.
+ */
+@Composable
+private fun MidnightSpotlightCard(
+    state: AppState,
+    team: League,
+    info: TeamFocus,
+    big: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val color = if (team == League.MALMO_FF) MFF_SKY else SWE_YELLOW
+    val shape = RoundedCornerShape(6.dp)
+    Pressable(
+        onClick = onClick,
+        modifier = modifier,
+        shape = shape,
+        hoverScale = if (big) 1.01f else MN_CARD_SCALE,
+        glowing = false,
+        lockOn = true,
+        lockArm = 26.dp,
+    ) { active ->
+        info.live?.let { PreviewOnFocus(state, it, active) }
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .height(if (big) 316.dp else 296.dp)
+                .midnightCard(shape, accent = color, glow = color, lit = active)
+                .padding(horizontal = if (big) 32.dp else 28.dp, vertical = if (big) 26.dp else 22.dp),
+        ) {
+            MidnightSpotHeader(state, team, info, big)
+            Spacer(Modifier.weight(1f).heightIn(min = 10.dp))
+            MidnightSpotBody(state, team, info, big)
+            Spacer(Modifier.height(if (big) 18.dp else 14.dp))
+            MidnightSpotFooter(state, info, big)
+        }
+    }
+}
+
+@Composable
+private fun MidnightSpotHeader(state: AppState, team: League, info: TeamFocus, big: Boolean) {
+    val mff = team == League.MALMO_FF
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        info.crest?.let {
+            TeamLogo(it, if (big) 50.dp else 42.dp)
+            Spacer(Modifier.width(16.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                if (mff) "MALMÖ FF" else "SVERIGE",
+                style = TextStyle(
+                    fontSize = if (big) 26.sp else 23.sp,
+                    lineHeight = if (big) 30.sp else 27.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = if (big) 3.6.sp else 3.2.sp,
+                ),
+                color = MN_TEXT,
+                maxLines = 1,
+            )
+            Text(
+                if (mff) "DI BLÅE" else "HERRLANDSLAGET · BLÅGULT",
+                style = caps(10.sp, FontWeight.Medium, 0.24f),
+                color = MN_MUTED,
+                maxLines = 1,
+            )
+        }
+        if (mff) {
+            val row = state.footballTables[League.ALLSVENSKAN]?.firstOrNull { it.team.isMalmoFF() }
+            if (row != null && row.played > 0) MidnightChip("${ordinal(row.rank)} i Allsvenskan · ${row.points} p")
+        }
+        if (info.live != null) {
+            Spacer(Modifier.width(10.dp))
+            MidnightLiveTag()
+        }
+    }
+}
+
+@Composable
+private fun MidnightChip(text: String) {
+    val shape = RoundedCornerShape(3.dp)
+    Box(Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), shape).padding(horizontal = 12.dp, vertical = 7.dp)) {
+        Text(text.uppercase(), style = caps(10.sp, FontWeight.SemiBold, 0.2f), color = MN_LIGHT, maxLines = 1)
+    }
+}
+
+@Composable
+private fun MidnightLiveTag() {
+    val shape = RoundedCornerShape(3.dp)
+    Row(
+        Modifier.border(1.dp, LIVE_RED.copy(alpha = 0.7f), shape).padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LiveDot()
+        Spacer(Modifier.width(7.dp))
+        Text("LIVE", style = caps(10.sp, FontWeight.Bold, 0.24f), color = LIVE_SOFT, maxLines = 1)
+    }
+}
+
+/** Midnatt: matchen som pågår, nästa match eller det senaste resultatet, med en tunn tavla mellan lagen. */
+@Composable
+private fun MidnightSpotBody(state: AppState, team: League, info: TeamFocus, big: Boolean) {
+    val live = info.live
+    val next = info.next
+    val last = info.last
+    val label = caps(10.sp, FontWeight.SemiBold, 0.24f)
+    when {
+        live != null -> {
+            Text(
+                listOfNotNull("Pågår", competitionName(live.slug), live.venue).joinToString("  ·  ").uppercase(),
+                style = label,
+                color = MN_MUTED,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(12.dp))
+            MidnightVersus(live.home, live.away, big) {
+                Text("${live.homeScore ?: 0}–${live.awayScore ?: 0}", style = thin(if (big) 44.sp else 38.sp), color = Color.White, maxLines = 1)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    LiveDot(LIVE_SOFT)
+                    Spacer(Modifier.width(6.dp))
+                    Text(live.status.uppercase(), style = caps(10.sp, FontWeight.Bold, 0.16f), color = LIVE_SOFT, maxLines = 1)
+                }
+            }
+            live.goals.lastOrNull()?.let { goal ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    ("Senaste mål · " + goalLabel(goal.player, goal.minute, goal.penalty, goal.ownGoal)).uppercase(),
+                    style = caps(10.sp, FontWeight.Medium, 0.14f),
+                    color = MN_SOFT,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        next != null -> {
+            Text(
+                listOfNotNull("Nästa match", competitionName(next.slug), next.venue).joinToString("  ·  ").uppercase(),
+                style = label,
+                color = MN_MUTED,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(12.dp))
+            MidnightVersus(next.home, next.away, big) {
+                Text(spotDay(next.kickoff, state.clock).uppercase(), style = caps(9.sp, FontWeight.SemiBold, 0.24f), color = MN_MUTED, maxLines = 1)
+                Text(clockOf(next.kickoff), style = thin(if (big) 42.sp else 36.sp), color = Color.White, maxLines = 1)
+                Text(spotCountdown(next.kickoff, state.clock).uppercase(), style = caps(8.5.sp, FontWeight.SemiBold, 0.2f), color = MN_COUNT, maxLines = 1)
+            }
+        }
+        last != null -> {
+            Text(
+                listOfNotNull("Senaste matchen", competitionName(last.slug)).joinToString("  ·  ").uppercase(),
+                style = label,
+                color = MN_MUTED,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(12.dp))
+            MidnightVersus(last.home, last.away, big) {
+                Text("${last.homeScore ?: 0}–${last.awayScore ?: 0}", style = thin(if (big) 40.sp else 36.sp), color = Color.White, maxLines = 1)
+                MidnightResult(resultFor(last, if (team.owns(last.home)) last.home.id else last.away.id))
+            }
+        }
+        else -> Text(
+            if (state.footballUpdatedAt <= 0L) "Hämtar matcher…" else "Inga matcher hämtade ännu. Appen frågar igen om en stund.",
+            style = MaterialTheme.typography.bodyLarge,
+            color = MN_SOFT,
+        )
+    }
+}
+
+/** Midnatt: hemmalaget till vänster, bortalaget till höger, och tavlan [board] i en tunn ram mellan dem. */
+@Composable
+private fun MidnightVersus(home: FootballTeam, away: FootballTeam, big: Boolean, board: @Composable () -> Unit) {
+    val crest = if (big) 50.dp else 42.dp
+    val name = TextStyle(
+        fontSize = if (big) 19.sp else 17.sp,
+        lineHeight = if (big) 24.sp else 22.sp,
+        fontWeight = FontWeight.Medium,
+        letterSpacing = 0.6.sp,
+    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TeamLogo(home, crest)
+        Spacer(Modifier.width(16.dp))
+        Text(home.short, style = name, color = MN_TEXT, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(14.dp))
+        val shape = RoundedCornerShape(4.dp)
+        Column(
+            Modifier
+                .widthIn(min = if (big) 168.dp else 150.dp)
+                .clip(shape)
+                .background(Color.White.copy(alpha = 0.03f))
+                .border(1.dp, Color.White.copy(alpha = 0.24f), shape)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            board()
+        }
+        Spacer(Modifier.width(14.dp))
+        Text(
+            away.short,
+            style = name,
+            color = MN_TEXT,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(16.dp))
+        TeamLogo(away, crest)
+    }
+}
+
+/** Midnatt: VINST, OAVGJORT eller FÖRLUST under resultatet, i små glesa versaler. */
+@Composable
+private fun MidnightResult(result: String) {
+    val (text, color) = when (result) {
+        "W" -> "Vinst" to MN_WIN
+        "L" -> "Förlust" to MN_LOSS
+        "D" -> "Oavgjort" to MN_DRAW
+        else -> return
+    }
+    Text(text.uppercase(), style = caps(9.sp, FontWeight.SemiBold, 0.2f), color = color, maxLines = 1)
+}
+
+/** Midnatt: formen och kanalen, eller förra resultatet när kortet visar nästa match. */
+@Composable
+private fun MidnightSpotFooter(state: AppState, info: TeamFocus, big: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        if (info.form.isNotEmpty()) {
+            Text("FORM", style = caps(9.sp, FontWeight.SemiBold, 0.24f), color = MN_MUTED)
+            Spacer(Modifier.width(12.dp))
+            FormSquares(info.form)
+        }
+        Spacer(Modifier.weight(1f))
+        val shown = info.live ?: info.next
+        val channel = shown?.let { state.matchChannels[it.id]?.firstOrNull() }
+        val last = info.last
+        when {
+            channel != null -> MidnightChannel(channel, if (big) 320.dp else 240.dp)
+            shown != null && last != null -> Text(
+                "Senast · ${last.home.short} ${last.homeScore ?: 0}–${last.awayScore ?: 0} ${last.away.short}".uppercase(),
+                style = caps(10.sp, FontWeight.Medium, 0.14f),
+                color = MN_SOFT,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = if (big) 420.dp else 300.dp),
+            )
+        }
+    }
+}
+
+/** Midnatt: formen som tunna rutor, äldst till vänster: V grön, O grå, F röd. */
+@Composable
+private fun FormSquares(form: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        form.uppercase().filter { it == 'W' || it == 'D' || it == 'L' }.takeLast(5).forEach { result ->
+            val (letter, color) = when (result) {
+                'W' -> "V" to MN_WIN
+                'L' -> "F" to MN_LOSS
+                else -> "O" to MN_MUTED
+            }
+            val shape = RoundedCornerShape(3.dp)
+            Box(Modifier.size(22.dp).border(1.dp, color, shape), contentAlignment = Alignment.Center) {
+                Text(letter, style = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)
+            }
+        }
+    }
+}
+
+/** Midnatt: kanalen som visar matchen, i små versaler. */
+@Composable
+private fun MidnightChannel(channel: LiveChannel, max: Dp = 170.dp) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(Glyphs.Live, contentDescription = "Visas på", tint = MN_SOFT, modifier = Modifier.size(15.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(
+            channel.name.uppercase(),
+            style = caps(10.sp, FontWeight.SemiBold, 0.12f),
+            color = MN_SOFT,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.widthIn(max = max),
+        )
+    }
+}
+
+/** Midnatt: ligan som en prick i dess färg och namnet i små glesa versaler. */
+@Composable
+private fun MidnightLeagueTag(league: League, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(6.dp).clip(CircleShape).background(leagueDot(league)))
+        Spacer(Modifier.width(9.dp))
+        Text(text.uppercase(), style = caps(9.sp, FontWeight.SemiBold, 0.2f), color = MN_SOFT, maxLines = 1)
+    }
+}
+
+/** Ligans prick: dess färg, men Sverige i gult som i flaggan. */
+private fun leagueDot(league: League): Color = if (league == League.SWEDEN) SWE_YELLOW else Color(league.accent)
+
+/** Midnatt: ligornas prickar i listan, efter namnet. */
+private val LEAGUE_DOTS: Map<String, Color> = League.entries.associate { it.title to leagueDot(it) } + ("Översikt" to Color.White)
+
+/**
+ * Midnatt: en match på en rad. Tunn mörk ram; markerad blir den ljusare med en vit
+ * ram, lyfts en aning och låses fast med hörnen. Tiden tunt, lagen i versaler,
+ * ligan som en prick. Malmö FF och Sverige med ett streck i lagets färg.
+ */
+@Composable
+private fun MidnightMatchRow(
+    state: AppState,
+    match: FootballMatch,
+    focus: FootballFocus,
+    key: String,
+    showLeague: Boolean,
+    modifier: Modifier,
+    dayText: String?,
+    tagUnderTime: Boolean,
+    channelSpace: Boolean,
+) {
+    val mark = highlightOf(match)
+    val channel = state.matchChannels[match.id]?.firstOrNull()?.takeIf { match.state != MatchState.FINISHED }
+    val lineupReady = match.state == MatchState.UPCOMING && match.id in state.lineupsReady
+    val played = match.homeScore != null && match.awayScore != null
+    val finished = match.state == MatchState.FINISHED && played
+    val homeWon = finished && (match.homeScore ?: 0) > (match.awayScore ?: 0)
+    val awayWon = finished && (match.awayScore ?: 0) > (match.homeScore ?: 0)
+    val shape = RoundedCornerShape(4.dp)
+    Pressable(
+        onClick = { showMatch(state, focus, match, key) },
+        modifier = modifier.fillMaxWidth().restoreFocus(focus, key),
+        shape = shape,
+        hoverScale = MN_ROW_SCALE,
+        glowing = false,
+        lockOn = true,
+    ) { active ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = 62.dp)
+                .background(if (active) MN_ROW_ON else MN_ROW)
+                .drawBehind { if (mark != null) drawRect(mark, size = Size(2.dp.toPx(), size.height)) }
+                .border(1.dp, if (active) Color.Transparent else MN_HAIR_ROW, shape)
+                .padding(horizontal = 22.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.width(if (tagUnderTime) 136.dp else 100.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                when (match.state) {
+                    MatchState.UPCOMING -> Text(clockOf(match.kickoff), style = thin(20.sp), color = MN_TEXT, maxLines = 1)
+                    MatchState.LIVE -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        LiveDot()
+                        Spacer(Modifier.width(7.dp))
+                        Text(match.status.uppercase(), style = caps(11.sp, FontWeight.Bold, 0.1f), color = LIVE_SOFT, maxLines = 1)
+                    }
+                    else -> Text(match.status.uppercase(), style = caps(9.sp, FontWeight.SemiBold, 0.2f), color = MN_DIM, maxLines = 1)
+                }
+                when {
+                    lineupReady -> Text("STARTELVOR KLARA", style = caps(8.5.sp, FontWeight.Bold, 0.14f), color = MN_WIN, maxLines = 1)
+                    dayText != null -> Text(dayText.uppercase(), style = caps(8.5.sp, FontWeight.SemiBold, 0.18f), color = MN_DIM, maxLines = 1)
+                }
+                if (tagUnderTime) {
+                    Spacer(Modifier.height(2.dp))
+                    MatchTag(state, match)
+                }
+            }
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    match.home.short.uppercase(),
+                    style = caps(13.sp, if (homeWon) FontWeight.SemiBold else FontWeight.Medium, 0.08f),
+                    color = if (finished && !homeWon) MN_MUTED else MN_TEXT,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Spacer(Modifier.width(14.dp))
+                TeamLogo(match.home, 30.dp)
+            }
+            Box(Modifier.width(92.dp), contentAlignment = Alignment.Center) {
+                Text(
+                    if (played) "${match.homeScore} – ${match.awayScore}" else "–",
+                    style = thin(if (played) 22.sp else 18.sp),
+                    color = when {
+                        match.state == MatchState.LIVE -> LIVE_SOFT
+                        played -> MN_TEXT
+                        else -> MN_DIM
+                    },
+                    maxLines = 1,
+                )
+            }
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                TeamLogo(match.away, 30.dp)
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    match.away.short.uppercase(),
+                    style = caps(13.sp, if (awayWon) FontWeight.SemiBold else FontWeight.Medium, 0.08f),
+                    color = if (finished && !awayWon) MN_MUTED else MN_TEXT,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+            }
+            if (showLeague || channelSpace) Row(
+                Modifier.width(if (showLeague) 340.dp else 210.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (channel != null) {
+                    // Datorn: kanalen går att starta direkt när matchen pågår eller snart börjar.
+                    if (!tvLayout && watchable(match, state.clock)) ChannelPill(state, match, channel) else MidnightChannel(channel, 150.dp)
+                }
+                if (showLeague) {
+                    Spacer(Modifier.width(16.dp))
+                    MatchTag(state, match)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Midnatt: en match som pågår. Mörkt kort med lagens färger som ett svagt sken
+ * bakom märkena, ställningen tunt på en tavla, minuten som en stapel. Görs ett
+ * mål blinkar rutan i det lagets färg: MÅL!
+ */
+@Composable
+private fun MidnightLiveCard(state: AppState, match: FootballMatch, focus: FootballFocus) {
+    val accent = Color(match.league.accent)
+    val homeColor = teamColor(match.home, accent)
+    val awayColor = teamColor(match.away, accent)
+    val channel = state.matchChannels[match.id]?.firstOrNull()
+    val key = "live:${match.id}"
+    val shape = RoundedCornerShape(6.dp)
+    val mark = highlightOf(match)
+    // Målen räknas mot det rutan senast visade. Kommer den nyss fram blinkar inget.
+    val homeGoals = match.homeScore ?: 0
+    val awayGoals = match.awayScore ?: 0
+    val seen = remember(match.id) { intArrayOf(homeGoals, awayGoals) }
+    val flash = remember(match.id) { Animatable(0f) }
+    var scorer by remember(match.id) { mutableStateOf<Color?>(null) }
+    LaunchedEffect(match.id, homeGoals, awayGoals) {
+        val home = homeGoals > seen[0]
+        val away = awayGoals > seen[1]
+        seen[0] = homeGoals
+        seen[1] = awayGoals
+        if (home || away) {
+            scorer = if (home) homeColor else awayColor
+            flash.snapTo(1f)
+            flash.animateTo(0f, tween(GOAL_FLASH_MS, easing = LinearEasing))
+        }
+    }
+    Pressable(
+        onClick = { showMatch(state, focus, match, key) },
+        modifier = Modifier.width(384.dp).restoreFocus(focus, key),
+        shape = shape,
+        hoverScale = MN_CARD_SCALE,
+        glowing = false,
+        lockOn = true,
+        lockArm = 22.dp,
+    ) { active ->
+        PreviewOnFocus(state, match, active)
+        Box {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .midnightCard(shape, accent = mark ?: LIVE_RED, lit = active)
+                    .drawBehind {
+                        val glow = size.width * 0.42f
+                        drawRect(
+                            Brush.radialGradient(
+                                listOf(homeColor.copy(alpha = 0.2f), Color.Transparent),
+                                center = Offset(size.width * 0.17f, size.height * 0.4f),
+                                radius = glow,
+                            ),
+                        )
+                        drawRect(
+                            Brush.radialGradient(
+                                listOf(awayColor.copy(alpha = 0.2f), Color.Transparent),
+                                center = Offset(size.width * 0.83f, size.height * 0.4f),
+                                radius = glow,
+                            ),
+                        )
+                    }
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MatchTag(state, match)
+                    Spacer(Modifier.weight(1f))
+                    LiveDot()
+                    Spacer(Modifier.width(7.dp))
+                    Text(match.status.uppercase(), style = caps(11.sp, FontWeight.Bold, 0.1f), color = LIVE_SOFT, maxLines = 1)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MidnightTeamColumn(match.home, Modifier.weight(1f))
+                    val board = RoundedCornerShape(4.dp)
+                    Box(
+                        Modifier
+                            .clip(board)
+                            .background(Color.White.copy(alpha = 0.03f))
+                            .border(1.dp, Color.White.copy(alpha = 0.24f), board)
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                    ) {
+                        Text("$homeGoals – $awayGoals", style = thin(34.sp), color = Color.White, maxLines = 1)
+                    }
+                    MidnightTeamColumn(match.away, Modifier.weight(1f))
+                }
+                MinuteBar(match, homeColor, awayColor)
+                // Samma höjd på alla rutor: raderna finns också när de är tomma.
+                val goal = match.goals.lastOrNull()
+                Text(
+                    (if (goal != null) "Senaste mål · " + goalLabel(goal.player, goal.minute, goal.penalty, goal.ownGoal) else "Inga mål ännu").uppercase(),
+                    style = caps(9.sp, FontWeight.Medium, 0.14f),
+                    color = MN_SOFT,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                when {
+                    channel == null -> Text(
+                        "INGEN KANAL I TABLÅN VISAR MATCHEN",
+                        style = caps(9.sp, FontWeight.Medium, 0.14f),
+                        color = MN_DIM,
+                        modifier = Modifier.height(40.dp).padding(top = 14.dp),
+                    )
+                    // Tv: rutan öppnar matchen, och Titta är det första som markeras där.
+                    tvLayout -> Box(Modifier.height(40.dp), contentAlignment = Alignment.CenterStart) { MidnightChannel(channel, 300.dp) }
+                    else -> PrimaryButton("Titta · ${channel.name.take(28)}", onClick = { state.watchMatch(match) }, icon = Glyphs.Play)
+                }
+            }
+            val color = scorer
+            if (color != null) GoalFlash(color, { flash.value }, Modifier.matchParentSize())
+        }
+    }
+}
+
+@Composable
+private fun MidnightTeamColumn(team: FootballTeam, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TeamLogo(team, 52.dp)
+        Text(
+            team.short.uppercase(),
+            style = caps(11.sp, FontWeight.SemiBold, 0.1f),
+            color = MN_TEXT,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** Midnatt: ett resultat, lagen under varandra, vinnaren i vitt och förloraren grå. */
+@Composable
+private fun MidnightResultCard(state: AppState, match: FootballMatch, focus: FootballFocus, today: LocalDate) {
+    val key = "resultat:${match.id}"
+    val home = match.homeScore ?: 0
+    val away = match.awayScore ?: 0
+    val mark = highlightOf(match)
+    val shape = RoundedCornerShape(6.dp)
+    Pressable(
+        onClick = { showMatch(state, focus, match, key) },
+        modifier = Modifier.width(272.dp).restoreFocus(focus, key),
+        shape = shape,
+        hoverScale = MN_CARD_SCALE,
+        glowing = false,
+        lockOn = true,
+        lockArm = 16.dp,
+    ) { active ->
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .midnightCard(shape, accent = mark ?: leagueDot(competitionOf(match)), lit = active)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MatchTag(state, match)
+                Spacer(Modifier.weight(1f))
+                Text(
+                    (shortDay(match.kickoff, today) + " · " + match.status).uppercase(),
+                    style = caps(8.5.sp, FontWeight.SemiBold, 0.16f),
+                    color = MN_DIM,
+                    maxLines = 1,
+                )
+            }
+            MidnightScoreLine(match.home, match.homeScore, winner = home > away)
+            MidnightScoreLine(match.away, match.awayScore, winner = away > home)
+        }
+    }
+}
+
+@Composable
+private fun MidnightScoreLine(team: FootballTeam, score: Int?, winner: Boolean) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        TeamLogo(team, 22.dp)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            team.short.uppercase(),
+            style = caps(12.sp, if (winner) FontWeight.SemiBold else FontWeight.Medium, 0.08f),
+            color = if (winner) MN_TEXT else MN_MUTED,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(score?.toString() ?: "–", style = thin(20.sp), color = if (winner) MN_TEXT else MN_MUTED)
+    }
+}
+
+/** Midnatt: ligans ledare. Ett tryck öppnar ligan. */
+@Composable
+private fun MidnightLeaderCard(state: AppState, league: League, rows: List<TableRow>) {
+    val first = rows[0]
+    val gap = first.points - rows[1].points
+    val line = when {
+        first.played == 0 -> "Säsongen har inte börjat"
+        gap > 0 -> "Leder med $gap poäng"
+        else -> "Leder på målskillnad"
+    }
+    val shape = RoundedCornerShape(6.dp)
+    Pressable(
+        onClick = { state.footballLeague = league },
+        modifier = Modifier.width(336.dp),
+        shape = shape,
+        hoverScale = MN_CARD_SCALE,
+        glowing = false,
+        lockOn = true,
+        lockArm = 16.dp,
+    ) { active ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .midnightCard(shape, accent = leagueDot(league), lit = active)
+                .padding(start = 18.dp, end = 16.dp, top = 16.dp, bottom = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            TeamLogo(first.team, 44.dp)
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                MidnightLeagueTag(league, league.title)
+                Text(
+                    first.team.short.uppercase(),
+                    style = caps(13.sp, FontWeight.SemiBold, 0.08f),
+                    color = MN_TEXT,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "$line · ${first.points} p på ${first.played} matcher",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MN_SOFT,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private val MN_TEXT = Color(0xFFF3F5FA)
+private val MN_MUTED = Color(0xFF8A93AA)
+private val MN_DIM = Color(0xFF6F7892)
+private val MN_SOFT = Color(0xFFB9C0D2)
+private val MN_LIGHT = Color(0xFFD7DCE8)
+private val MN_COUNT = Color(0xFFA9BCEB)
+private val MN_WIN = Color(0xFF4CC38A)
+private val MN_LOSS = Color(0xFFF0646A)
+private val MN_DRAW = Color(0xFFE9D78F)
+/** Ramarna: korten, raderna och resultatraden. */
+private val MN_HAIR = Color.White.copy(alpha = 0.14f)
+private val MN_HAIR_ROW = Color.White.copy(alpha = 0.10f)
+/** Korten: mörkblått mot nästan svart, och en aning ljusare markerade. */
+private val MN_CARD = listOf(Color(0xF00C122E), Color(0xF5040712))
+private val MN_CARD_LIT = listOf(Color(0xF5141C46), Color(0xF7070B1E))
+/** Raderna: nästan svarta, och mörkblå när de är markerade. */
+private val MN_ROW = Color(0xDB060916)
+private val MN_ROW_ON = Color(0xF5101634)
+/** Rubrikens rutor: nästa avspark och resultatraden. */
+private val MN_PANEL = Color(0xFF05070F)
+/** Resultatraden över bilden: mörk nog att läsa över vad som helst. */
+private val BAR_BACK = Color(0xE6050812)
+private val BAR_MAX = 1180.dp
+private const val MN_CARD_SCALE = 1.02f
+private const val MN_ROW_SCALE = 1.02f
 
 // --- Rutan i hörnet: mål, avspark och slutresultat ------------------------------------
 

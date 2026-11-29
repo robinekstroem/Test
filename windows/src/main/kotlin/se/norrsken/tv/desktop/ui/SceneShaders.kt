@@ -2153,4 +2153,370 @@ void main() {
     fragColor = clamp(mainImage(fc), 0.0, 1.0);
 }
 """
+
+    /** stadion.agsl för Skia (Windows). */
+    val STADION_SKSL: String = """
+uniform float2 uRes;
+uniform float uTime;
+
+uniform float uIgnite;
+
+uniform float uAmount;
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float ignite(float t) {
+    if (t <= 0.0) return 0.0;
+    if (t < 0.30) return mix(0.0, 0.85, t / 0.30);
+    if (t < 0.50) return mix(0.85, 0.12, (t - 0.30) / 0.20);
+    if (t < 0.80) return mix(0.12, 1.0, (t - 0.50) / 0.30);
+    if (t < 1.00) return mix(1.0, 0.40, (t - 0.80) / 0.20);
+    if (t < 1.30) return mix(0.40, 1.0, (t - 1.00) / 0.30);
+    return 1.0;
+}
+
+float flashCurve(float f) {
+    if (f < 0.94) return 0.0;
+    if (f < 0.95) return (f - 0.94) / 0.01;
+    if (f < 0.965) return mix(1.0, 0.25, (f - 0.95) / 0.015);
+    if (f < 0.98) return mix(0.25, 0.85, (f - 0.965) / 0.015);
+    return mix(0.85, 0.0, (f - 0.98) / 0.02);
+}
+
+vec4 beam(vec2 p, vec2 pivot, float ang, float strength, float seed, float t) {
+    vec2 dir = vec2(-sin(ang), cos(ang));
+    vec2 nrm = vec2(cos(ang), sin(ang));
+    vec2 d = p - pivot;
+    float s = dot(d, dir);
+    float u = dot(d, nrm);
+
+    float hw = 78.0 + 0.075 * max(s, 0.0);
+    float edge = 1.0 - smoothstep(hw - 46.0, hw + 46.0, abs(u));
+    float core = exp(-u * u / (hw * hw * 0.28));
+    float across = edge * (0.62 + 0.38 * core);
+
+    float along = clamp(1.0 - s / 1100.0, 0.0, 1.0);
+    along = along * along * (3.0 - 2.0 * along) * smoothstep(-20.0, 90.0, s);
+    float light = across * along * strength;
+
+    float dust = 0.0;
+    float cs = 58.0;
+    float v = 14.0 + 4.0 * seed;
+    vec2 g = vec2(u, s + t * v) / cs;
+    vec2 gi = floor(g);
+    float h = hash12(gi + seed * 17.0);
+    if (h < 0.42) {
+        vec2 r = hash22(gi * 1.37 + seed * 5.0);
+        float sway = 6.0 * sin(t * (0.3 + 0.25 * r.y) + r.x * 6.2832);
+        vec2 c = vec2((gi.x + 0.18 + 0.64 * r.x) * cs + sway, (gi.y + 0.18 + 0.64 * r.y) * cs - t * v);
+        vec2 dd = vec2(u, s) - c;
+        float rad = 0.9 + 1.5 * fract(h * 13.7);
+        float dot1 = exp(-dot(dd, dd) / (rad * rad));
+        float tw = 0.55 + 0.45 * sin(t * (0.8 + 0.9 * r.x) + h * 40.0);
+
+        float mask = smoothstep(0.0, 160.0, s) * (1.0 - smoothstep(560.0, 980.0, s));
+        dust = dot1 * (0.35 + 0.3 * fract(h * 7.1)) * tw * mask * edge;
+    }
+    return vec4(vec3(0.88, 0.92, 1.0) * light, dust);
+}
+
+vec3 lamp(vec2 p, vec2 c) {
+    vec2 d = (p - c) / vec2(1.0, 0.72);
+    float r2 = dot(d, d);
+    float core = exp(-r2 / (16.0 * 16.0));
+    float halo = exp(-r2 / (58.0 * 58.0));
+    return vec3(1.0) * core * 0.55 + vec3(0.78, 0.86, 1.0) * halo * 0.22;
+}
+
+vec4 mainImage(vec2 fc) {
+    float k = 1080.0 / uRes.y;
+    vec2 p = fc * k;
+    float W = uRes.x * k;
+    float t = uTime;
+
+    vec2 sky = (p - vec2(0.58 * W, -0.18 * 1080.0)) / vec2(1400.0, 600.0);
+    float sd = length(sky);
+    vec3 col = mix(vec3(0.055, 0.086, 0.212), vec3(0.027, 0.043, 0.114), smoothstep(0.0, 0.45, sd));
+    col = mix(col, vec3(0.008, 0.012, 0.031), smoothstep(0.45, 0.82, sd));
+
+    vec2 sg = p / 44.0;
+    vec2 si = floor(sg);
+    float sh = hash12(si + 3.7);
+    float top = 1.0 - smoothstep(60.0, 330.0, p.y);
+    if (sh < 0.075 * top) {
+        vec2 sr = hash22(si * 1.9 + 1.3);
+        vec2 sc = (si + 0.2 + 0.6 * sr) * 44.0;
+        float sdist = length(p - sc);
+        float tw = 0.45 + 0.55 * (0.5 + 0.5 * sin(t * (0.45 + 0.4 * sr.x) + sh * 50.0));
+        col += vec3(0.92, 0.94, 1.0) * exp(-sdist * sdist / 1.1) * (0.3 + 0.25 * sr.y) * tw * top;
+    }
+
+    vec3 light = vec3(0.0);
+    float dust = 0.0;
+    float on = 0.0;
+    for (int i = 0; i < 4; i++) {
+        float fi = float(i);
+        float x = i == 0 ? 0.12 : (i == 1 ? 0.37 : (i == 2 ? 0.63 : 0.88));
+        float deg = i == 0 ? -20.0 : (i == 1 ? -7.0 : (i == 2 ? 7.0 : 20.0));
+        float strength = i == 1 || i == 2 ? 0.13 : 0.16;
+        float delay = i == 0 ? 0.0 : (i == 1 ? 0.12 : (i == 2 ? 0.05 : 0.18));
+        float ang = radians(deg);
+
+        float breathe = 0.85 - 0.15 * cos(3.14159 * (t + fi * 2.3) / 6.0);
+        float lit = ignite(uIgnite - delay);
+        on = max(on, lit);
+        vec2 pivot = vec2(x * W, -80.0);
+        vec4 b = beam(p, pivot, ang, strength, fi + 1.0, t);
+        light += b.rgb * breathe * lit;
+        dust += b.a * lit;
+
+        vec2 dir = vec2(-sin(ang), cos(ang));
+        light += lamp(p, pivot + dir * (80.0 / cos(ang))) * (0.75 + 0.25 * breathe) * lit;
+    }
+    col += light;
+    col += vec3(0.95, 0.97, 1.0) * dust * 0.55;
+
+    float band = 930.0;
+    if (p.y > band) {
+        float f = (p.y - band) / 150.0;
+        vec3 dark = vec3(0.016, 0.024, 0.055);
+        col = mix(col, dark, smoothstep(0.0, 0.35, f) * 0.9 + smoothstep(0.35, 1.0, f) * 0.1);
+        float row = fract((p.y - band) / 18.0);
+        col += vec3(1.0) * 0.025 * (1.0 - smoothstep(0.0, 1.2 / 18.0, row));
+    }
+    float roof = exp(-(p.y - band) * (p.y - band) / 0.7);
+    float mid = 1.0 - abs(p.x / W - 0.5) * 2.0;
+    col += vec3(1.0) * 0.25 * roof * mid;
+
+    if (p.y > band - 40.0) {
+        vec2 cell = vec2(96.0, 46.0);
+        vec2 fg = (p - vec2(0.0, 944.0)) / cell;
+        vec2 fi0 = floor(fg);
+        for (int j = 0; j < 9; j++) {
+            vec2 ci = fi0 + vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
+            float fh = hash12(ci + 71.3);
+            if (ci.y >= 0.0 && ci.y <= 2.0 && fh < 0.34) {
+                vec2 fr = hash22(ci * 2.31 + 9.1);
+                vec2 fc0 = vec2((ci.x + 0.25 + 0.5 * fr.x) * cell.x, 944.0 + (ci.y + 0.3 + 0.4 * fr.y) * cell.y);
+                float period = 7.0 + 4.0 * fract(fh * 31.7);
+                float phase = fract(fh * 57.3 + fr.y) * period;
+                float bright = flashCurve(fract((t + phase) / period)) * on;
+                if (bright > 0.0) {
+                    float fd = length(p - fc0);
+                    float rad = 2.0 + 1.0 * fr.y;
+                    float core = 1.0 - smoothstep(rad - 0.6, rad + 0.8, fd);
+                    float glow = exp(-fd * fd / (7.0 * 7.0)) * 0.55;
+                    float halo = exp(-fd * fd / (24.0 * 24.0)) * 0.22;
+                    col += (vec3(1.0) * (core + glow) + vec3(0.78, 0.86, 1.0) * halo) * bright;
+                }
+            }
+        }
+    }
+
+    col += (hash12(fc + 0.37) - 0.5) / 255.0;
+    col = mix(vec3(0.008, 0.012, 0.031), col, clamp(uAmount, 0.0, 1.0));
+    return vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+
+half4 main(float2 fragCoord) {
+    return half4(mainImage(fragCoord));
+}
+"""
+
+    /** stadion.agsl för OpenGL ES (Shield). */
+    val STADION_GLSL: String = """
+#version 300 es
+precision highp float;
+precision highp int;
+
+uniform vec2 uRes;
+uniform float uTime;
+
+uniform float uIgnite;
+
+uniform float uAmount;
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float ignite(float t) {
+    if (t <= 0.0) return 0.0;
+    if (t < 0.30) return mix(0.0, 0.85, t / 0.30);
+    if (t < 0.50) return mix(0.85, 0.12, (t - 0.30) / 0.20);
+    if (t < 0.80) return mix(0.12, 1.0, (t - 0.50) / 0.30);
+    if (t < 1.00) return mix(1.0, 0.40, (t - 0.80) / 0.20);
+    if (t < 1.30) return mix(0.40, 1.0, (t - 1.00) / 0.30);
+    return 1.0;
+}
+
+float flashCurve(float f) {
+    if (f < 0.94) return 0.0;
+    if (f < 0.95) return (f - 0.94) / 0.01;
+    if (f < 0.965) return mix(1.0, 0.25, (f - 0.95) / 0.015);
+    if (f < 0.98) return mix(0.25, 0.85, (f - 0.965) / 0.015);
+    return mix(0.85, 0.0, (f - 0.98) / 0.02);
+}
+
+vec4 beam(vec2 p, vec2 pivot, float ang, float strength, float seed, float t) {
+    vec2 dir = vec2(-sin(ang), cos(ang));
+    vec2 nrm = vec2(cos(ang), sin(ang));
+    vec2 d = p - pivot;
+    float s = dot(d, dir);
+    float u = dot(d, nrm);
+
+    float hw = 78.0 + 0.075 * max(s, 0.0);
+    float edge = 1.0 - smoothstep(hw - 46.0, hw + 46.0, abs(u));
+    float core = exp(-u * u / (hw * hw * 0.28));
+    float across = edge * (0.62 + 0.38 * core);
+
+    float along = clamp(1.0 - s / 1100.0, 0.0, 1.0);
+    along = along * along * (3.0 - 2.0 * along) * smoothstep(-20.0, 90.0, s);
+    float light = across * along * strength;
+
+    float dust = 0.0;
+    float cs = 58.0;
+    float v = 14.0 + 4.0 * seed;
+    vec2 g = vec2(u, s + t * v) / cs;
+    vec2 gi = floor(g);
+    float h = hash12(gi + seed * 17.0);
+    if (h < 0.42) {
+        vec2 r = hash22(gi * 1.37 + seed * 5.0);
+        float sway = 6.0 * sin(t * (0.3 + 0.25 * r.y) + r.x * 6.2832);
+        vec2 c = vec2((gi.x + 0.18 + 0.64 * r.x) * cs + sway, (gi.y + 0.18 + 0.64 * r.y) * cs - t * v);
+        vec2 dd = vec2(u, s) - c;
+        float rad = 0.9 + 1.5 * fract(h * 13.7);
+        float dot1 = exp(-dot(dd, dd) / (rad * rad));
+        float tw = 0.55 + 0.45 * sin(t * (0.8 + 0.9 * r.x) + h * 40.0);
+
+        float mask = smoothstep(0.0, 160.0, s) * (1.0 - smoothstep(560.0, 980.0, s));
+        dust = dot1 * (0.35 + 0.3 * fract(h * 7.1)) * tw * mask * edge;
+    }
+    return vec4(vec3(0.88, 0.92, 1.0) * light, dust);
+}
+
+vec3 lamp(vec2 p, vec2 c) {
+    vec2 d = (p - c) / vec2(1.0, 0.72);
+    float r2 = dot(d, d);
+    float core = exp(-r2 / (16.0 * 16.0));
+    float halo = exp(-r2 / (58.0 * 58.0));
+    return vec3(1.0) * core * 0.55 + vec3(0.78, 0.86, 1.0) * halo * 0.22;
+}
+
+vec4 mainImage(vec2 fc) {
+    float k = 1080.0 / uRes.y;
+    vec2 p = fc * k;
+    float W = uRes.x * k;
+    float t = uTime;
+
+    vec2 sky = (p - vec2(0.58 * W, -0.18 * 1080.0)) / vec2(1400.0, 600.0);
+    float sd = length(sky);
+    vec3 col = mix(vec3(0.055, 0.086, 0.212), vec3(0.027, 0.043, 0.114), smoothstep(0.0, 0.45, sd));
+    col = mix(col, vec3(0.008, 0.012, 0.031), smoothstep(0.45, 0.82, sd));
+
+    vec2 sg = p / 44.0;
+    vec2 si = floor(sg);
+    float sh = hash12(si + 3.7);
+    float top = 1.0 - smoothstep(60.0, 330.0, p.y);
+    if (sh < 0.075 * top) {
+        vec2 sr = hash22(si * 1.9 + 1.3);
+        vec2 sc = (si + 0.2 + 0.6 * sr) * 44.0;
+        float sdist = length(p - sc);
+        float tw = 0.45 + 0.55 * (0.5 + 0.5 * sin(t * (0.45 + 0.4 * sr.x) + sh * 50.0));
+        col += vec3(0.92, 0.94, 1.0) * exp(-sdist * sdist / 1.1) * (0.3 + 0.25 * sr.y) * tw * top;
+    }
+
+    vec3 light = vec3(0.0);
+    float dust = 0.0;
+    float on = 0.0;
+    for (int i = 0; i < 4; i++) {
+        float fi = float(i);
+        float x = i == 0 ? 0.12 : (i == 1 ? 0.37 : (i == 2 ? 0.63 : 0.88));
+        float deg = i == 0 ? -20.0 : (i == 1 ? -7.0 : (i == 2 ? 7.0 : 20.0));
+        float strength = i == 1 || i == 2 ? 0.13 : 0.16;
+        float delay = i == 0 ? 0.0 : (i == 1 ? 0.12 : (i == 2 ? 0.05 : 0.18));
+        float ang = radians(deg);
+
+        float breathe = 0.85 - 0.15 * cos(3.14159 * (t + fi * 2.3) / 6.0);
+        float lit = ignite(uIgnite - delay);
+        on = max(on, lit);
+        vec2 pivot = vec2(x * W, -80.0);
+        vec4 b = beam(p, pivot, ang, strength, fi + 1.0, t);
+        light += b.rgb * breathe * lit;
+        dust += b.a * lit;
+
+        vec2 dir = vec2(-sin(ang), cos(ang));
+        light += lamp(p, pivot + dir * (80.0 / cos(ang))) * (0.75 + 0.25 * breathe) * lit;
+    }
+    col += light;
+    col += vec3(0.95, 0.97, 1.0) * dust * 0.55;
+
+    float band = 930.0;
+    if (p.y > band) {
+        float f = (p.y - band) / 150.0;
+        vec3 dark = vec3(0.016, 0.024, 0.055);
+        col = mix(col, dark, smoothstep(0.0, 0.35, f) * 0.9 + smoothstep(0.35, 1.0, f) * 0.1);
+        float row = fract((p.y - band) / 18.0);
+        col += vec3(1.0) * 0.025 * (1.0 - smoothstep(0.0, 1.2 / 18.0, row));
+    }
+    float roof = exp(-(p.y - band) * (p.y - band) / 0.7);
+    float mid = 1.0 - abs(p.x / W - 0.5) * 2.0;
+    col += vec3(1.0) * 0.25 * roof * mid;
+
+    if (p.y > band - 40.0) {
+        vec2 cell = vec2(96.0, 46.0);
+        vec2 fg = (p - vec2(0.0, 944.0)) / cell;
+        vec2 fi0 = floor(fg);
+        for (int j = 0; j < 9; j++) {
+            vec2 ci = fi0 + vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
+            float fh = hash12(ci + 71.3);
+            if (ci.y >= 0.0 && ci.y <= 2.0 && fh < 0.34) {
+                vec2 fr = hash22(ci * 2.31 + 9.1);
+                vec2 fc0 = vec2((ci.x + 0.25 + 0.5 * fr.x) * cell.x, 944.0 + (ci.y + 0.3 + 0.4 * fr.y) * cell.y);
+                float period = 7.0 + 4.0 * fract(fh * 31.7);
+                float phase = fract(fh * 57.3 + fr.y) * period;
+                float bright = flashCurve(fract((t + phase) / period)) * on;
+                if (bright > 0.0) {
+                    float fd = length(p - fc0);
+                    float rad = 2.0 + 1.0 * fr.y;
+                    float core = 1.0 - smoothstep(rad - 0.6, rad + 0.8, fd);
+                    float glow = exp(-fd * fd / (7.0 * 7.0)) * 0.55;
+                    float halo = exp(-fd * fd / (24.0 * 24.0)) * 0.22;
+                    col += (vec3(1.0) * (core + glow) + vec3(0.78, 0.86, 1.0) * halo) * bright;
+                }
+            }
+        }
+    }
+
+    col += (hash12(fc + 0.37) - 0.5) / 255.0;
+    col = mix(vec3(0.008, 0.012, 0.031), col, clamp(uAmount, 0.0, 1.0));
+    return vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+
+out vec4 fragColor;
+
+void main() {
+    // Bilden ritas uppifrån som i Skia: y nedåt, mitt i bildpunkten.
+    vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+    fragColor = clamp(mainImage(fc), 0.0, 1.0);
+}
+"""
 }

@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import se.norrsken.tv.desktop.ui.MatchNoticeOverlay
 import se.norrsken.tv.desktop.ui.PlayerLayers
 import se.norrsken.tv.desktop.ui.PlayerStill
+import se.norrsken.tv.desktop.ui.FootballLook
 import se.norrsken.tv.desktop.ui.TvNav
 import se.norrsken.tv.desktop.ui.TvDrawer
 import se.norrsken.tv.desktop.ui.TvTheme
@@ -221,6 +222,32 @@ private class Scene(
         } finally {
             scene.close()
         }
+    }
+}
+
+/**
+ * Fyra av matcherna, som om de pågick: Malmö FF:s först om laget finns med.
+ * För resultatraden i bilden.
+ */
+private fun previewLive(matches: List<FootballMatch>): List<FootballMatch> {
+    val picked = (matches.filter { it.isMalmoFF() }.take(1) + matches.filter { !it.isMalmoFF() }).distinctBy { it.id }.take(4)
+    val minutes = listOf("67'", "Halvtid", "23'", "88'")
+    val scores = listOf(2 to 1, 0 to 0, 1 to 0, 3 to 2)
+    return picked.mapIndexed { i, match ->
+        FootballMatch(
+            id = match.id,
+            league = match.league,
+            kickoff = System.currentTimeMillis() - 60 * 60_000L,
+            state = MatchState.LIVE,
+            status = minutes[i],
+            home = match.home,
+            away = match.away,
+            homeScore = scores[i].first,
+            awayScore = scores[i].second,
+            venue = match.venue,
+            goals = emptyList(),
+            slug = match.slug,
+        )
     }
 }
 
@@ -425,6 +452,42 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             settleMs = 7_000L,
             content = app,
+        ),
+        // Midnatt: ligorna i listan till vänster, med Översikt vald.
+        Scene(
+            "fotboll-ligor",
+            before = {
+                screen(Screen.FOOTBALL)()
+                state.closeMatch()
+                state.footballLeague = null
+            },
+            after = { TvNav.openCategories() },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        // Det gamla utseendet finns kvar som val (Inställningar → Fotboll).
+        Scene(
+            "fotboll-klassisk",
+            before = {
+                screen(Screen.FOOTBALL)()
+                state.closeMatch()
+                state.footballLeague = null
+                state.selectFootballLook(FootballLook.CLASSIC)
+            },
+            settleMs = 6_000L,
+            content = app,
+        ),
+        // Liveresultaten överst i bilden medan en kanal spelas: några av veckans matcher, som om de pågick.
+        Scene(
+            "spelare-liveresultat",
+            before = {
+                state.selectFootballLook(FootballLook.MIDNIGHT)
+                state.previewNotice(null)
+                state.previewPlayer(live)
+                state.previewLiveMatches(previewLive(state.footballMatches))
+            },
+            settleMs = 3_200L,
+            content = player(liveStatus),
         ),
         // Omslagsväggen bakom sidorna, och Filmsiden i sina färger. Väggen behöver
         // några sekunder på sig att tändas och tona fram omslagen.

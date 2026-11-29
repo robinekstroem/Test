@@ -64,6 +64,7 @@ import se.norrsken.tv.desktop.data.HistoryStore
 import se.norrsken.tv.desktop.data.WatchKind
 import se.norrsken.tv.desktop.data.WatchEntry
 import se.norrsken.tv.desktop.ui.AppTheme
+import se.norrsken.tv.desktop.ui.FootballLook
 import se.norrsken.tv.desktop.ui.MenuStyle
 import se.norrsken.tv.desktop.ui.WallStyle
 import se.norrsken.tv.desktop.ui.LiveScene
@@ -481,6 +482,12 @@ class AppState {
     /** Menyns utseende: Original, Minimal, Multiversum eller Stark. */
     var menuStyle by mutableStateOf(MenuStyle.ORIGINAL)
         private set
+    /** Fotbollssidans utseende: Midnatt (strålkastare i natten) eller Klassisk (planen i kvällsljus). */
+    var footballLook by mutableStateOf(FootballLook.MIDNIGHT)
+        private set
+    /** Liveresultaten överst i bilden medan en film eller kanal spelas, när matcher pågår. */
+    var liveScoreBar by mutableStateOf(true)
+        private set
 
     var selectedSeries by mutableStateOf<Series?>(null)
         private set
@@ -683,6 +690,8 @@ class AppState {
         theme = AppTheme.entries.firstOrNull { it.name == loaded.third.theme } ?: AppTheme.GRAPHITE
         wallStyle = WallStyle.entries.firstOrNull { it.name == loaded.third.wallStyle } ?: WallStyle.WALL
         menuStyle = MenuStyle.entries.firstOrNull { it.name == loaded.third.menuStyle } ?: MenuStyle.ORIGINAL
+        footballLook = FootballLook.entries.firstOrNull { it.name == loaded.third.footballLook } ?: FootballLook.MIDNIGHT
+        liveScoreBar = loaded.third.liveScoreBar
         tmdbKey = SecretBox.unsealText(loaded.third.tmdbKey)
         tmdbConnected = tmdbKey != null
         backgrounds = loaded.third.backgrounds.filter { File(it).isFile }
@@ -1276,7 +1285,14 @@ class AppState {
             val oursOn = footballMatches.any {
                 it.isOurs() && (it.state == MatchState.LIVE || (it.shouldHaveStarted(now) && it.state != MatchState.FINISHED))
             }
+            // Liveresultaten i bilden: dagens matcher varje minut medan något pågår, också under
+            // en film eller kanal, så att ställningen och minuten i raden stämmer.
+            val barOn = liveScoreBar && watching && footballMatches.any {
+                it.state == MatchState.LIVE || (it.shouldHaveStarted(now) && it.state != MatchState.FINISHED)
+            }
             if (oursOn && !footballVisible && appVisible && now - footballUpdatedAt >= OURS_LIVE_MS) {
+                safely { refreshFootball(full = false, foreground = false) }
+            } else if (barOn && !footballVisible && appVisible && now - footballUpdatedAt >= LIVE_BAR_MS) {
                 safely { refreshFootball(full = false, foreground = false) }
             } else if (!footballVisible && appVisible && !watching) {
                 val ongoing = footballMatches.any { it.state == MatchState.LIVE || it.shouldHaveStarted(now) }
@@ -1288,7 +1304,7 @@ class AppState {
                 }
             }
             remindKickoffs(System.currentTimeMillis())
-            delay(if (oursOn) 15_000L else 30_000L)
+            delay(if (oursOn || barOn) 15_000L else 30_000L)
         }
     }
 
@@ -1380,6 +1396,11 @@ class AppState {
     internal fun previewNotice(notice: MatchNotice?) {
         noticeJob?.cancel()
         matchNotice = notice
+    }
+
+    /** Förhandsbilder (windows/src/preview): matcher som pågår, för resultatraden i bilden. */
+    internal fun previewLiveMatches(live: List<FootballMatch>) {
+        footballMatches = footballMatches.filter { match -> live.none { it.id == match.id } } + live
     }
 
     /** Varför fotbollen inte gick att hämta, kort och på svenska. */
@@ -2794,6 +2815,16 @@ class AppState {
         saveSettings()
     }
 
+    fun selectFootballLook(option: FootballLook) {
+        footballLook = option
+        saveSettings()
+    }
+
+    fun selectLiveScoreBar(on: Boolean) {
+        liveScoreBar = on
+        saveSettings()
+    }
+
     private fun sortOrderOf(name: String?): SortOrder =
         SortOrder.entries.firstOrNull { it.name == name } ?: SortOrder.PROVIDER
 
@@ -3844,6 +3875,8 @@ class AppState {
         fire = fire,
         saver = saverStyle.name,
         livingBackgrounds = livingBackgrounds,
+        footballLook = footballLook.name,
+        liveScoreBar = liveScoreBar,
     )
 
     private fun saveSettings() {
@@ -4567,6 +4600,8 @@ private const val FOOTBALL_BACKGROUND_FULL_MS = 3 * 60 * 60_000L
 private const val FOOTBALL_BACKGROUND_LIVE_MS = 5 * 60_000L
 /** Malmö FF eller Sverige spelar: så ofta ställningen hämtas, också under en film. */
 private const val OURS_LIVE_MS = 55_000L
+/** Liveresultaten i bilden: så ofta dagens matcher hämtas medan något pågår. */
+private const val LIVE_BAR_MS = 60_000L
 /** Så långt före avspark rutan i hörnet påminner om matchen. */
 private const val KICKOFF_REMINDER_MS = 15 * 60_000L
 /** Så länge rutan i hörnet står kvar: ett mål, och en påminnelse som har en kanal att läsa. */

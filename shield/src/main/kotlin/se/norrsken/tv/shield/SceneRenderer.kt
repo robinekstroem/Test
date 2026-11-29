@@ -22,6 +22,7 @@ import se.norrsken.tv.desktop.ui.SceneClock
 import se.norrsken.tv.desktop.ui.SceneLook
 import se.norrsken.tv.desktop.ui.SceneShaders
 import se.norrsken.tv.desktop.ui.SkyKey
+import se.norrsken.tv.desktop.ui.StadiumFx
 import se.norrsken.tv.desktop.ui.sceneView
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -36,6 +37,9 @@ internal sealed class GlContent {
 
     /** En egen bild som lever. Bilden jämförs som samma objekt. */
     data class Picture(val bitmap: Bitmap, val sky: SkyKey, val look: SceneLook) : GlContent()
+
+    /** Fotbollssidans kväll i Midnatt: strålkastarna, dammet och blixtarna. */
+    data class Stadium(val fx: StadiumFx) : GlContent()
 }
 
 /**
@@ -88,6 +92,8 @@ internal object SceneRenderer {
     private val FX = listOf(Level(1f, 1), Level(1f, 2), Level(0.75f, 2))
     private val PICTURE_FULL = listOf(Level(1f, 1), Level(1f, 2), Level(0.85f, 2), Level(0.7f, 2))
     private val PICTURE_BACKDROP = listOf(Level(0.85f, 2), Level(0.7f, 2), Level(0.5f, 2))
+    /** Strålkastarna bakom fotbollen: 30 bilder i sekunden, i full upplösning så länge det går (dammet är fint). */
+    private val STADIUM = listOf(Level(1f, 2), Level(0.8f, 2), Level(0.65f, 2), Level(0.5f, 2))
 
     private fun levels(content: GlContent): List<Level> = when (content) {
         is GlContent.Scene -> when (content.look) {
@@ -101,6 +107,7 @@ internal object SceneRenderer {
             SceneLook.BACKDROP -> PICTURE_BACKDROP
             SceneLook.MINI -> SMALL
         }
+        is GlContent.Stadium -> STADIUM
     }
 
     /** Vilken sorts vy, för att komma ihåg vilken nivå som räckte. */
@@ -108,6 +115,7 @@ internal object SceneRenderer {
         is GlContent.Scene -> "scen-${content.look}"
         is GlContent.Fx -> "gnistor"
         is GlContent.Picture -> "bild-${content.look}"
+        is GlContent.Stadium -> "stadion"
     }
 
     /** Den nivå som senast räckte för varje sorts vy: nästa vy börjar där. */
@@ -386,6 +394,14 @@ internal object SceneRenderer {
                     GLES30.glUniform3f(p.loc("uSky"), content.sky.r, content.sky.g, content.sky.b)
                     GLES30.glUniform1f(p.loc("uSkyAmount"), content.sky.amount)
                     GLES30.glUniform1f(p.loc("uDim"), content.look.dim)
+                }
+                is GlContent.Stadium -> {
+                    val p = program("stadion", SceneShaders.STADION_GLSL) ?: return fail(target, "strålkastarna")
+                    GLES30.glUseProgram(p.id)
+                    GLES30.glUniform2f(p.loc("uRes"), w, h)
+                    GLES30.glUniform1f(p.loc("uTime"), content.fx.time(nanos))
+                    GLES30.glUniform1f(p.loc("uIgnite"), content.fx.ignite(nanos))
+                    GLES30.glUniform1f(p.loc("uAmount"), 1f)
                 }
             }
             GLES30.glViewport(0, 0, target.bufferWidth, target.bufferHeight)

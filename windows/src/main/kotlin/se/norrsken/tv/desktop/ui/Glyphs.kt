@@ -52,6 +52,8 @@ object Glyphs {
     )
     val Music = glyph("M12 3v10.55c-.59-.34-1.27-.55-2-.55-2.21 0-4 1.79-4 4s1.79 4 4 4 4-1.79 4-4V7h4V3h-6z")
     val Star = glyph("M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z")
+    /** En fyruddig stjärna, som ett glitter: den valda ligan i Fotbollens Midnatt. */
+    val Spark = glyph("M12 1.5l2.3 7.2 7.2 2.3-7.2 2.3L12 22.5l-2.3-9.2L2.5 11l7.2-2.3z")
     val StarOutline = glyph("M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z")
     val Home = glyph("M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z")
     /** Samlingar: en bunt kort. */

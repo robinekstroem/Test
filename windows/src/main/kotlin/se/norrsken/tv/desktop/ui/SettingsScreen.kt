@@ -162,6 +162,10 @@ fun SettingsScreen(state: AppState) {
                     MenuStyleChooser(state)
                 }
 
+                Section("Fotboll") {
+                    FootballSettingsCard(state)
+                }
+
                 Section("Egna bakgrundsbilder") {
                     BackgroundsCard(state)
                 }
@@ -866,6 +870,33 @@ private fun FireRow(label: String, content: @Composable () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = palette.textTertiary, modifier = Modifier.width(170.dp))
         content()
+    }
+}
+
+/**
+ * Fotbollen: sidans utseende (Midnatt eller Klassisk), och raden med
+ * liveresultat överst i bilden medan en film eller kanal spelas.
+ */
+@Composable
+private fun FootballSettingsCard(state: AppState) {
+    val palette = LocalPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        FireRow("Fotbollssidan") {
+            FootballLook.entries.forEach { look ->
+                Chip(look.title, selected = state.footballLook == look, onClick = { state.selectFootballLook(look) })
+            }
+        }
+        Text(state.footballLook.description, style = MaterialTheme.typography.bodySmall, color = palette.textTertiary)
+        FireRow("Liveresultat i bild") {
+            Chip("Av", selected = !state.liveScoreBar, onClick = { state.selectLiveScoreBar(false) })
+            Chip("På", selected = state.liveScoreBar, onClick = { state.selectLiveScoreBar(true) })
+        }
+        Text(
+            "Medan du tittar på en kanal eller film rullar ställningen i matcherna som pågår förbi överst i bilden — " +
+                "Malmö FF och Sverige först. Raden syns bara när något pågår, och går undan när knapparna eller kanallistan är framme.",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textTertiary,
+        )
     }
 }
 

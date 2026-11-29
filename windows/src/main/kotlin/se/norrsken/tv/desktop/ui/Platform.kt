@@ -375,6 +375,34 @@ internal fun FireFxView(fx: FireFx, modifier: Modifier, running: Boolean = true)
 }
 
 /**
+ * Fotbollssidans kväll i Midnatt ([fx]): Skia kör stadion.agsl på grafikkortet,
+ * 30 bilder i sekunden. Står still när [running] är falskt. Kan Skia inte bygga
+ * skuggaren syns kvällens mörker.
+ */
+@Composable
+internal fun StadiumView(fx: StadiumFx, modifier: Modifier, running: Boolean = true) {
+    val holder = remember { ShaderHolder.create("stadion", SceneShaders.STADION_SKSL) }
+    DisposableEffect(holder) {
+        onDispose { holder?.close() }
+    }
+    val frame = shaderFrames(running, BACKDROP_FRAME_NANOS)
+    Canvas(modifier.stadiumFallback()) {
+        val width = size.width
+        val height = size.height
+        val nanos = frame.longValue
+        val paint = holder?.paint { b ->
+            b.uniform("uRes", width, height)
+            b.uniform("uTime", fx.time(nanos))
+            b.uniform("uIgnite", fx.ignite(nanos))
+            b.uniform("uAmount", 1f)
+        } ?: return@Canvas
+        if (width > 0f && height > 0f) {
+            drawIntoCanvas { it.nativeCanvas.drawRect(SkRect.makeWH(width, height), paint) }
+        }
+    }
+}
+
+/**
  * En egen bild som lever ([image], med himlen [sky]): Skia kör skuggaren
  * levande.agsl på grafikkortet, med bilden som barnskuggare, i fönstrets egen
  * upplösning. Står still när [running] är falskt.

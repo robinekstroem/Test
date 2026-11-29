@@ -334,6 +334,7 @@ def nan_check(folder, name, times):
         gl.glUniform2f(loc("uImgSize"), 3840.0, 1267.0)
         gl.glUniform3f(loc("uSky"), 0.1, 0.55, 0.7)
         gl.glUniform1f(loc("uSkyAmount"), 1.0)
+        gl.glUniform1f(loc("uIgnite"), 0.2 + i * 0.4)
         image = draw(prog, target, colors, t, (2.6, 0.0, -0.06, 0.0))
         px = image.load()
         count = sum(1 for y in range(0, 270, 2) for x in range(0, 480, 2) if px[x, y] == (255, 0, 255))

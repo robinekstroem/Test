@@ -51,6 +51,10 @@ data class Settings(
     val saver: String? = null,
     /** De egna bakgrundsbilderna lever (moln, fåglar, vind, sol); annars glider de bara sakta. */
     val livingBackgrounds: Boolean = true,
+    /** Fotbollssidans utseende: namnet på en FootballLook. Null: Midnatt. */
+    val footballLook: String? = null,
+    /** Liveresultaten överst i bilden medan en film eller kanal spelas. */
+    val liveScoreBar: Boolean = true,
 )
 
 /** Brasan (se Fireplace.kt). Bakgrunden väljs bland omslagsväggarna (WallStyle.FIRE). */
@@ -157,6 +161,8 @@ class Storage {
             } ?: FireSettings(),
             saver = o.optString("saver", "").ifEmpty { null },
             livingBackgrounds = o.optBoolean("livingBackgrounds", true),
+            footballLook = o.optString("footballLook", "").ifEmpty { null },
+            liveScoreBar = o.optBoolean("liveScoreBar", true),
         )
     }.getOrDefault(Settings())
 
@@ -191,6 +197,8 @@ class Storage {
                 )
                 .put("saver", settings.saver)
                 .put("livingBackgrounds", settings.livingBackgrounds)
+                .put("footballLook", settings.footballLook)
+                .put("liveScoreBar", settings.liveScoreBar)
             writeAtomically(settingsFile, o.toString(2).toByteArray(Charsets.UTF_8))
         }
     }
