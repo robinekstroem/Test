@@ -2420,7 +2420,8 @@ private fun MatchPage(state: AppState, match: FootballMatch) {
                 .fillMaxWidth()
                 .height(560.dp)
                 .drawBehind {
-                    val radius = size.width * 0.55f
+                    // Skenet slutar inom rutan, så att ingen kant syns där den tar slut.
+                    val radius = minOf(size.width * 0.55f, size.height)
                     drawRect(
                         Brush.radialGradient(
                             listOf(homeColor.copy(alpha = 0.34f), Color.Transparent),
@@ -4243,7 +4244,7 @@ private val MN_ROW_ON = Color(0xF5101634)
 private val MN_PANEL = Color(0xFF05070F)
 /** Resultatraden över bilden: mörk nog att läsa över vad som helst. */
 private val BAR_BACK = Color(0xE6050812)
-private val BAR_MAX = 1180.dp
+private val BAR_MAX = 1000.dp
 private const val MN_CARD_SCALE = 1.02f
 private const val MN_ROW_SCALE = 1.02f
 

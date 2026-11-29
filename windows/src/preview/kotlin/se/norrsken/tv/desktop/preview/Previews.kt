@@ -405,11 +405,12 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             settleMs = 6_000L,
             content = app,
         ),
+        // Strålkastarna ritas av processorn i förhandsbilderna (långsamt): menyn får längre tid på sig.
         Scene(
             "meny-fotboll",
             before = screen(Screen.FOOTBALL),
             after = { TvNav.openMenu() },
-            settleMs = 3_500L,
+            settleMs = 8_000L,
             content = app,
         ),
         Scene(
