@@ -6,11 +6,13 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Brasan: riktiga filmer av brasor, närbilder från Pexels (fri licens), med
- * riktigt sprak. Varje film är en minut som går runt utan skarv. De ligger i
- * appens repo, i en egen gren (brasa) som inte följer med bygget, och hämtas
- * första gången brasan används — en gång, sedan spelas den från disken.
- * Bilden ([FireFilm.stillUrl]) visas medan filmen hämtas.
+ * Brasan: riktiga filmer av brasor, filmade i 4K (Pixabay, fri licens), med
+ * riktigt sprak. Varje film är nedsaktad med mellanbilder (lugna lågor utan
+ * hack), har en varm ton och går runt utan synlig skarv. De ligger i appens
+ * repo, i en egen gren (brasa) som inte följer med bygget, och hämtas första
+ * gången brasan används — en gång, sedan spelas den från disken. Bilden
+ * ([FireFilm.stillUrl]) visas medan filmen hämtas. Filmerna görs av
+ * .github/brasa/film.py.
  */
 enum class FireFilm(
     val title: String,
@@ -25,9 +27,10 @@ enum class FireFilm(
     /** Filmens fart (0.5 = halv fart): gnistorna rör sig lika lugnt som lågorna. */
     val slow: Float,
 ) {
-    CLOSE("Lågorna", "Lågorna på nära håll, över glödande vedträn.", "lagor-1", floatArrayOf(0.3f, 0.7f, 0.5f, 0.5f), 1f),
-    STONE("Stenspisen", "Vedträn i en kon i en gammal stenspis, med klara lågor.", "stenspis-2", floatArrayOf(0.38f, 0.62f, 0.45f, 0.45f), 1f),
-    BRICK("Tegelspisen", "Höga lågor mot glödande tegel. Extra mjuka rörelser.", "tegel-1", floatArrayOf(0.4f, 0.62f, 0.42f, 0.42f), 1f),
+    CLOSE("Lågorna", "Gyllene lågor över stora vedträn, i lugn slow motion.", "lagor-2", floatArrayOf(0.33f, 0.62f, 0.42f, 0.42f), 0.6f),
+    EMBERS("Glöden", "Stora vedträn över en djup bädd av glöd, med låga, stilla lågor.", "glod-1", floatArrayOf(0.35f, 0.65f, 0.45f, 0.45f), 0.75f),
+    STONE("Stenspisen", "Ett stående vedträ i en gammal stenspis, med glöd och lite rök.", "stenspis-3", floatArrayOf(0.38f, 0.66f, 0.45f, 0.45f), 0.5f),
+    BRICK("Tegelspisen", "Stora lågor mot tegelväggar, i långsam rörelse.", "tegel-2", floatArrayOf(0.36f, 0.66f, 0.4f, 0.4f), 0.4f),
     ;
 
     val videoUrl: String get() = "$BASE/$file.mp4"
@@ -38,7 +41,7 @@ enum class FireFilm(
 
     companion object {
         private const val BASE = "https://raw.githubusercontent.com/robinekstroem/Test/brasa"
-        private const val CREDIT = "Film: Pexels. Sprak: Mount Rainier National Park, CC BY 3.0, via Wikimedia Commons"
+        private const val CREDIT = "Film: Pixabay. Sprak: Mount Rainier National Park, CC BY 3.0, via Wikimedia Commons"
         val DEFAULT = CLOSE
     }
 }

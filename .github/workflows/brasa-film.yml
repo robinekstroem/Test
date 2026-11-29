@@ -1,9 +1,10 @@
 name: Brasa-film
 
-# Gör de brasor som är märkta "bygg" i .github/brasa/film.py och lägger dem
-# i grenen "brasa", som appen hämtar dem från, bredvid de som redan finns
-# där. Filmer som ingen brasa använder tas bort. Bilder till granskningen
-# hamnar i det dolda utkastet "brasa-kandidater". Körs när skriptet ändras.
+# Gör de brasor som är märkta "bygg" i .github/brasa/film.py, en film per
+# jobb (nedsaktningen tar en halvtimme eller mer per film), och lägger dem i
+# grenen "brasa", som appen hämtar dem från, bredvid de som redan finns där.
+# Filmer som ingen brasa använder tas bort. Bilder till granskningen hamnar i
+# det dolda utkastet "brasa-kandidater". Körs när skriptet ändras.
 on:
   workflow_dispatch:
   push:
@@ -20,9 +21,50 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  film:
+  lista:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    outputs:
+      films: ${{ steps.lista.outputs.films }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: lista
+        run: echo "films=$(python3 .github/brasa/film.py --lista)" >> "$GITHUB_OUTPUT"
+
+  film:
+    needs: lista
+    if: needs.lista.outputs.films != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        film: ${{ fromJson(needs.lista.outputs.films) }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Plats på disken
+        run: |
+          # Bilderna tar många GB: verktyg som inte behövs här får ge plats.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          df -h / | tail -1
+      - name: Verktyg
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libvulkan1 libgomp1 >/dev/null
+          pip install --quiet numpy opencv-python-headless
+          ffmpeg -version | head -1
+          nproc
+      - name: Gör filmen
+        run: python3 .github/brasa/film.py "$RUNNER_TEMP/ut" --film "${{ matrix.film }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: film-${{ matrix.film }}
+          path: ${{ runner.temp }}/ut/
+          retention-days: 3
+          compression-level: 0
+
+  gren:
+    needs: film
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
       - name: Hämta grenen brasa
@@ -31,17 +73,20 @@ jobs:
         run: |
           git clone -q --depth 1 --branch brasa "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "$RUNNER_TEMP/brasa"
           rm -rf "$RUNNER_TEMP/brasa/.git"
-          ls -la "$RUNNER_TEMP/brasa"
-      - name: Gör filmerna
-        run: |
-          command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
-          python3 .github/brasa/film.py "$RUNNER_TEMP/brasa"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: film-*
+          path: ${{ runner.temp }}/nya
+          merge-multiple: true
       - name: Till grenen brasa
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          mkdir -p "$RUNNER_TEMP/granska"
+          mv "$RUNNER_TEMP"/nya/granska-*.jpg "$RUNNER_TEMP/granska/" 2>/dev/null || true
+          cp "$RUNNER_TEMP"/nya/*.mp4 "$RUNNER_TEMP"/nya/*.jpg "$RUNNER_TEMP/brasa/"
+          python3 .github/brasa/film.py "$RUNNER_TEMP/brasa" --samla
           cd "$RUNNER_TEMP/brasa"
-          mkdir -p ../granska && (mv granska-*.jpg ../granska/ 2>/dev/null || true)
           ls -la
           git init -q -b brasa
           git add -A
@@ -53,4 +98,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           ls "$RUNNER_TEMP"/granska/*.jpg >/dev/null 2>&1 || exit 0
+          gh release view brasa-kandidater -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create brasa-kandidater -R "$GITHUB_REPOSITORY" --draft --title "Brasa-kandidater" --notes "Filmer av brasor med fri licens."
           gh release upload brasa-kandidater -R "$GITHUB_REPOSITORY" "$RUNNER_TEMP"/granska/*.jpg --clobber || true
