@@ -557,7 +557,7 @@ vec4 mainImage(vec2 fc) {
                     vec2 dv = p - bc;
                     float db = length(dv);
                     float inside = smoothstep(rb + px, rb - px, db);
-                    float rimb = exp(-pow((db - rb * 0.9) / (rb * 0.07 + px * 0.7), 2.0));
+                    float rimx = (db - rb * 0.9) / (rb * 0.07 + px * 0.7); float rimb = exp(-rimx * rimx);
                     vec2 hv = dv + vec2(0.32, 0.42) * rb;
                     float hl = exp(-dot(hv, hv) / (rb * rb * 0.03));
                     vec2 hv2 = dv - vec2(0.3, 0.35) * rb;
@@ -837,7 +837,7 @@ vec4 mainImage(vec2 fc) {
                     vec2 dv = p - bc;
                     float db = length(dv);
                     float inside = smoothstep(rb + px, rb - px, db);
-                    float rimb = exp(-pow((db - rb * 0.9) / (rb * 0.07 + px * 0.7), 2.0));
+                    float rimx = (db - rb * 0.9) / (rb * 0.07 + px * 0.7); float rimb = exp(-rimx * rimx);
                     vec2 hv = dv + vec2(0.32, 0.42) * rb;
                     float hl = exp(-dot(hv, hv) / (rb * rb * 0.03));
                     vec2 hv2 = dv - vec2(0.3, 0.35) * rb;
@@ -1492,7 +1492,8 @@ vec3 sparks(vec2 q, float t, float cs, float v, float size, float density, float
                 float d2 = dot(d, d);
                 float core = exp(-d2 / (size * size));
                 float halo = exp(-sqrt(d2) / (size * 3.6)) * 0.3;
-                col += ember(pow(rise / life, 1.6)) * (core * 2.4 + halo) * fade * tw;
+
+                col += ember(pow(max(rise, 0.0) / life, 1.6)) * (core * 2.4 + halo) * fade * tw;
             }
         }
     }
@@ -1516,24 +1517,26 @@ vec4 pops(vec2 q, float t, vec2 base, float halfW, float px) {
             for (int i = 0; i < 14; i++) {
                 vec2 h = hash22(vec2(k * 13.0 + float(i), 2.9));
                 float life = 0.9 + 1.6 * fract(h.x * 7.13 + h.y);
-                if (age < life) {
+
+                float a = age - 0.14 * fract(h.y * 5.31 + h.x);
+                if (a > 0.0 && a < life) {
 
                     float ang = (h.x - 0.5) * 2.2 * (0.4 + 0.6 * h.y);
                     float speed = 0.3 + 0.5 * fract(h.y * 3.7);
                     vec2 v = vec2(sin(ang), -cos(ang)) * speed;
-                    float e = (1.0 - exp(-2.2 * age)) / 2.2;
-                    vec2 p = p0 + v * e + vec2(0.04 * sin(age * 2.0 + h.x * 9.0), -0.07 * age * age);
-                    float cool = age / life;
-                    float fade = smoothstep(0.0, 0.05, age) * pow(1.0 - cool, 0.7);
+                    float e = (1.0 - exp(-2.2 * a)) / 2.2;
+                    vec2 p = p0 + (h - 0.5) * 0.014 + v * e + vec2(0.04 * sin(a * 2.0 + h.x * 9.0), -0.07 * a * a);
+                    float cool = a / life;
+                    float fade = smoothstep(0.0, 0.05, a) * pow(1.0 - cool, 0.7);
                     vec2 d = (q - p) / px;
 
-                    float fast = exp(-2.2 * age);
+                    float fast = exp(-2.2 * a);
                     d.y /= 1.0 + 6.0 * fast * speed;
                     float d2 = dot(d, d);
                     float size = 1.9 + 1.5 * h.y;
                     float core = exp(-d2 / (size * size));
-                    float halo = exp(-sqrt(d2) / (size * 4.0)) * 0.4;
-                    col += ember(pow(cool, 1.3)) * (core * 3.0 + halo) * fade;
+                    float halo = exp(-sqrt(d2) / (size * 4.0)) * 0.22;
+                    col += ember(pow(cool, 1.3)) * (core * 2.7 + halo) * fade;
                 }
             }
         }
@@ -1587,7 +1590,7 @@ vec4 mainImage(vec2 fc) {
     vec4 pop = pops(q, t, base, halfW, px);
     col += pop.rgb;
 
-    float breathe = 0.7 + 0.3 * (0.6 * vnoise(t * 0.9) + 0.4 * vnoise(t * 2.3 + 5.0)) + 1.2 * pop.a;
+    float breathe = 0.7 + 0.3 * (0.6 * vnoise(t * 0.9) + 0.4 * vnoise(t * 2.3 + 5.0)) + 0.8 * pop.a;
     vec2 dg = (q - vec2(base.x, base.y + 0.06)) / vec2(halfW * 2.4 + 0.25, 0.55);
     col += vec3(1.0, 0.42, 0.1) * 0.05 * exp(-dot(dg, dg)) * breathe;
 
@@ -1675,7 +1678,8 @@ vec3 sparks(vec2 q, float t, float cs, float v, float size, float density, float
                 float d2 = dot(d, d);
                 float core = exp(-d2 / (size * size));
                 float halo = exp(-sqrt(d2) / (size * 3.6)) * 0.3;
-                col += ember(pow(rise / life, 1.6)) * (core * 2.4 + halo) * fade * tw;
+
+                col += ember(pow(max(rise, 0.0) / life, 1.6)) * (core * 2.4 + halo) * fade * tw;
             }
         }
     }
@@ -1699,24 +1703,26 @@ vec4 pops(vec2 q, float t, vec2 base, float halfW, float px) {
             for (int i = 0; i < 14; i++) {
                 vec2 h = hash22(vec2(k * 13.0 + float(i), 2.9));
                 float life = 0.9 + 1.6 * fract(h.x * 7.13 + h.y);
-                if (age < life) {
+
+                float a = age - 0.14 * fract(h.y * 5.31 + h.x);
+                if (a > 0.0 && a < life) {
 
                     float ang = (h.x - 0.5) * 2.2 * (0.4 + 0.6 * h.y);
                     float speed = 0.3 + 0.5 * fract(h.y * 3.7);
                     vec2 v = vec2(sin(ang), -cos(ang)) * speed;
-                    float e = (1.0 - exp(-2.2 * age)) / 2.2;
-                    vec2 p = p0 + v * e + vec2(0.04 * sin(age * 2.0 + h.x * 9.0), -0.07 * age * age);
-                    float cool = age / life;
-                    float fade = smoothstep(0.0, 0.05, age) * pow(1.0 - cool, 0.7);
+                    float e = (1.0 - exp(-2.2 * a)) / 2.2;
+                    vec2 p = p0 + (h - 0.5) * 0.014 + v * e + vec2(0.04 * sin(a * 2.0 + h.x * 9.0), -0.07 * a * a);
+                    float cool = a / life;
+                    float fade = smoothstep(0.0, 0.05, a) * pow(1.0 - cool, 0.7);
                     vec2 d = (q - p) / px;
 
-                    float fast = exp(-2.2 * age);
+                    float fast = exp(-2.2 * a);
                     d.y /= 1.0 + 6.0 * fast * speed;
                     float d2 = dot(d, d);
                     float size = 1.9 + 1.5 * h.y;
                     float core = exp(-d2 / (size * size));
-                    float halo = exp(-sqrt(d2) / (size * 4.0)) * 0.4;
-                    col += ember(pow(cool, 1.3)) * (core * 3.0 + halo) * fade;
+                    float halo = exp(-sqrt(d2) / (size * 4.0)) * 0.22;
+                    col += ember(pow(cool, 1.3)) * (core * 2.7 + halo) * fade;
                 }
             }
         }
@@ -1770,7 +1776,7 @@ vec4 mainImage(vec2 fc) {
     vec4 pop = pops(q, t, base, halfW, px);
     col += pop.rgb;
 
-    float breathe = 0.7 + 0.3 * (0.6 * vnoise(t * 0.9) + 0.4 * vnoise(t * 2.3 + 5.0)) + 1.2 * pop.a;
+    float breathe = 0.7 + 0.3 * (0.6 * vnoise(t * 0.9) + 0.4 * vnoise(t * 2.3 + 5.0)) + 0.8 * pop.a;
     vec2 dg = (q - vec2(base.x, base.y + 0.06)) / vec2(halfW * 2.4 + 0.25, 0.55);
     col += vec3(1.0, 0.42, 0.1) * 0.05 * exp(-dot(dg, dg)) * breathe;
 

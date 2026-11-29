@@ -134,6 +134,12 @@ def tv(src, name):
         if re.search(r"\buY\b|\buTw\b", src):
             fail(name, "uY eller uTw finns kvar")
 
+    # pow av ett negativt tal är odefinierat (NaN på somliga grafikkort, och pixeln blir
+    # svart): bubblornas kant i Vatten kvadrerar ett tal som kan vara negativt.
+    rim = "float rimb = exp(-pow((db - rb * 0.9) / (rb * 0.07 + px * 0.7), 2.0));"
+    if rim in src:
+        src = replace_exact(src, rim, "float rimx = (db - rb * 0.9) / (rb * 0.07 + px * 0.7); float rimb = exp(-rimx * rimx);", name)
+
     # Utan laddare står fronten (tomt glas, kall sten) långt utanför bilden.
     if "float xf = mix(0.62," in src:
         src = replace_exact(src, "float xf = mix(0.62,", "float xf = mix(9.0,", name)

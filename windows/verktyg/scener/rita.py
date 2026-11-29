@@ -217,6 +217,8 @@ def main():
     parser.add_argument("--film", type=float, default=0.0, help="sekunder film per scen (30 bilder/s)")
     parser.add_argument("--filmstorlek", default="1280x720")
     parser.add_argument("--dim", type=float, default=0.0)
+    parser.add_argument("--nan", type=int, default=0,
+                        help="rita varje skuggare vid så många tider och leta efter NaN och oändligheter")
     args = parser.parse_args()
     os.makedirs(args.ut, exist_ok=True)
     context()
@@ -266,7 +268,78 @@ def main():
             with open(os.path.join(args.frag, name), "rb") as f:
                 program(f.read(), name)
             print(f"{name}: kompilerad", flush=True)
+    if args.nan > 0:
+        bad = [name for name in sorted(os.listdir(args.frag)) if name.endswith(".frag") and nan_check(args.frag, name, args.nan)]
+        if bad:
+            raise SystemExit(f"NaN eller oändligt i {', '.join(bad)}: något räknar utanför sitt område "
+                             "(till exempel pow av ett negativt tal), och pixlarna blir svarta eller fel.")
     print("klart")
+
+
+# Provet: pow, sqrt och log får omslag som noterar argument utanför sitt område (de
+# ger NaN, och en NaN syns sällan själv: max(NaN, 0) blir 0 och pixeln bara svart),
+# och main färgar pixeln om något sådant hänt, eller om svaret ändå är NaN eller oändligt.
+GUARD = """bool gBad = false;
+float pw_(float a, float b) { if (a < 0.0) gBad = true; return pow(a, b); }
+vec2 pw_(vec2 a, vec2 b) { if (any(lessThan(a, vec2(0.0)))) gBad = true; return pow(a, b); }
+vec3 pw_(vec3 a, vec3 b) { if (any(lessThan(a, vec3(0.0)))) gBad = true; return pow(a, b); }
+vec4 pw_(vec4 a, vec4 b) { if (any(lessThan(a, vec4(0.0)))) gBad = true; return pow(a, b); }
+float sq_(float a) { if (a < 0.0) gBad = true; return sqrt(a); }
+vec2 sq_(vec2 a) { if (any(lessThan(a, vec2(0.0)))) gBad = true; return sqrt(a); }
+vec3 sq_(vec3 a) { if (any(lessThan(a, vec3(0.0)))) gBad = true; return sqrt(a); }
+float lg_(float a) { if (a <= 0.0) gBad = true; return log(a); }
+#define pow pw_
+#define sqrt sq_
+#define log lg_
+"""
+# Exponentens bitar, inte isnan(): kompilatorn får anta att NaN inte finns och stryka isnan.
+PROBE = """    vec4 c = mainImage(fc);
+    uvec4 e = floatBitsToUint(c) & uvec4(0x7f800000u);
+    bool bad = gBad || any(equal(e, uvec4(0x7f800000u)));
+    fragColor = bad ? vec4(1.0, 0.0, 1.0, 1.0) : vec4(0.0, 0.0, 0.0, 1.0);"""
+
+
+def nan_check(folder, name, times):
+    """
+    Ritar skuggaren [name] vid [times] tider i liten storlek, med en main som
+    färgar varje pixel där mainImage ger NaN eller oändligt. Sant om någon gör det.
+    En enda NaN gör pixeln svart (eller vad drivrutinen nu väljer), och i
+    gnistorna blev det rutor av cellerna där en gnista räknade fel.
+    """
+    with open(os.path.join(folder, name), encoding="utf-8") as f:
+        source = f.read()
+    line = "    fragColor = clamp(mainImage(fc), 0.0, 1.0);"
+    if line not in source:
+        raise SystemExit(f"{name}: hittade inte main att byta ut")
+    head = "precision highp int;\n"
+    if head not in source:
+        raise SystemExit(f"{name}: hittade inte början att lägga provet i")
+    source = source.replace(head, head + GUARD, 1).replace(line, PROBE)
+    prog = program(source.encode(), f"{name} (NaN-prov)")
+    target = Target(480, 270)
+    stem = name[:-5]
+    colors = SCENES[stem][1] if stem in SCENES else ("#0B0E14", "#E8A33D", "#FFD58A", "#7FB3FF", "#C2462E")
+
+    def loc(uniform):
+        return gl.glGetUniformLocation(prog, uniform.encode())
+
+    flagged = 0
+    for i in range(times):
+        t = i * 3.7 + 0.31
+        gl.glUseProgram(prog)
+        # Det som skuggarna kan ha: värden som i appen (finns de inte gör anropen ingenting).
+        gl.glUniform4f(loc("uFire"), 0.38, 0.66, 0.45, 0.45)
+        gl.glUniform1f(loc("uSlow"), 0.5)
+        gl.glUniform1f(loc("uAmount"), 1.0)
+        gl.glUniform2f(loc("uImgSize"), 3840.0, 1267.0)
+        gl.glUniform3f(loc("uSky"), 0.1, 0.55, 0.7)
+        gl.glUniform1f(loc("uSkyAmount"), 1.0)
+        image = draw(prog, target, colors, t, (2.6, 0.0, -0.06, 0.0))
+        px = image.load()
+        count = sum(1 for y in range(0, 270, 2) for x in range(0, 480, 2) if px[x, y] == (255, 0, 255))
+        flagged += count
+    print(f"{name}: NaN-prov vid {times} tider, {flagged} felaktiga pixlar", flush=True)
+    return flagged > 0
 
 
 if __name__ == "__main__":

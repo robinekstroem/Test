@@ -2,7 +2,9 @@ name: Kontroll scener
 
 # Scenerna (Våg, Vatten, Lava): att SceneShaders.kt är gjord ur källorna
 # (windows/verktyg/scener), och att GLSL-versionen går att kompilera och rita
-# med samma stränga regler som Shield (OpenGL ES 3, Mesa utan skärm).
+# med samma stränga regler som Shield (OpenGL ES 3, Mesa utan skärm), och att
+# ingen av dem räknar utanför sitt område (pow av ett negativt tal ger NaN och
+# svarta pixlar, i gnistorna hela rutor).
 on:
   push:
     branches: [ main ]
@@ -33,5 +35,5 @@ jobs:
       - name: Kompilera och rita som på Shield
         run: |
           python3 windows/verktyg/scener/scener.py --ut "$RUNNER_TEMP/frag"
-          python3 windows/verktyg/scener/rita.py --frag "$RUNNER_TEMP/frag" --ut "$RUNNER_TEMP/bilder" --storlek 960x540
+          python3 windows/verktyg/scener/rita.py --frag "$RUNNER_TEMP/frag" --ut "$RUNNER_TEMP/bilder" --storlek 960x540 --nan 40
           ls -la "$RUNNER_TEMP/bilder"
