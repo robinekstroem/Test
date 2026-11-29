@@ -1413,13 +1413,15 @@ private fun previewPanorama(): File {
     val c = surface.canvas
     val paint = org.jetbrains.skia.Paint()
     c.clear(0xFF1687AC.toInt())
-    // Gräset: ljusare uppe, mörkare nedåt.
-    paint.shader = org.jetbrains.skia.Shader.makeLinearGradient(
-        0f, 700f, 0f, h.toFloat(),
-        intArrayOf(0xFF3E8F3A.toInt(), 0xFF2B6B33.toInt(), 0xFF173F2A.toInt()),
-    )
-    c.drawRect(org.jetbrains.skia.Rect.makeLTRB(0f, 700f, w.toFloat(), h.toFloat()), paint)
-    paint.shader = null
+    // Gräset: ljusare uppe, mörkare nedåt (en rad i taget).
+    for (y in 700 until h) {
+        val f = (y - 700f) / (h - 700f)
+        val r = (0x3E + (0x17 - 0x3E) * f).toInt()
+        val g = (0x8F + (0x3F - 0x8F) * f).toInt()
+        val b = (0x3A + (0x2A - 0x3A) * f).toInt()
+        paint.color = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+        c.drawRect(org.jetbrains.skia.Rect.makeLTRB(0f, y.toFloat(), w.toFloat(), y + 1f), paint)
+    }
     // En stenmur till vänster.
     paint.color = 0xFF5C6670.toInt()
     for (i in 0 until 9) {
