@@ -1,0 +1,35 @@
+name: Brasa-urval
+
+# Brasan, tredje omgången: hämtar många brasor (Pixabay i 4K, Pexels, Mixkit),
+# mäter lugn, ljus och skakning, gör kontaktkartor och lägger dem i det dolda
+# utkastet "brasa-urval". Körs när den här filen eller skriptet ändras.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/brasa-urval.yml'
+      - '.github/brasa/urval.py'
+
+permissions:
+  contents: write
+
+jobs:
+  urval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - name: Hämta, mät och granska
+        run: |
+          pip install --quiet pillow numpy
+          command -v ffmpeg >/dev/null 2>&1 || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg >/dev/null)
+          python3 .github/brasa/urval.py out
+          ls -la out
+      - name: Lägg i utkastet
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view brasa-urval >/dev/null 2>&1 || \
+            gh release create brasa-urval --draft --title "Brasa-urval" --notes "Brasor med fri licens, mätta och granskade."
+          gh release upload brasa-urval out/urval-*.jpg out/urval.json --clobber
