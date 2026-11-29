@@ -908,8 +908,10 @@ private fun BackgroundsCard(state: AppState) {
             style = MaterialTheme.typography.bodyMedium,
             color = palette.textSecondary,
         )
-        // Shield: bilderna skickas från telefonen eller datorn. Windows visar inget här.
+        // Shield: bilderna skickas från telefonen eller datorn, eller väljs bland bilderna
+        // på Shield (Send Files to TV). Windows visar inget här.
         BackgroundUploadHint(state)
+        DeviceImagePicker(state)
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Levande", style = MaterialTheme.typography.bodyMedium, color = palette.textTertiary, modifier = Modifier.width(170.dp))
             Chip("Av", selected = !state.livingBackgrounds, onClick = { state.selectLivingBackgrounds(false) })

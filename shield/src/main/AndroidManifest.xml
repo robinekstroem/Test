@@ -4,6 +4,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Håller wifi och processor vakna medan en film eller kanal spelas. -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Egna bakgrundsbilder som redan finns på Shield (till exempel från Send Files to TV).
+         Frågas först när man väljer en bild i inställningarna. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
 
     <!-- Musik i menyn: Spotify ska gå att hitta och öppna (Android 11 gömmer andra appar annars). -->
     <queries>

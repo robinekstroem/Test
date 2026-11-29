@@ -8,6 +8,11 @@ import se.norrsken.tv.shield.RemoteInputServer
 import se.norrsken.tv.shield.SceneLink
 import se.norrsken.tv.shield.GlContent
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.horizontalScroll
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.runtime.SideEffect
@@ -433,6 +438,111 @@ internal fun TmdbPhoneHint(state: AppState) {
             }
         } else {
             Text(server.problem ?: "Startar…", style = MaterialTheme.typography.bodyMedium, color = palette.textTertiary)
+        }
+    }
+}
+
+/**
+ * Egna bakgrundsbilder som redan finns på Shield, till exempel skickade med appen
+ * Send Files to TV (de hamnar i Download). Första gången frågar Android om appen
+ * får läsa bilderna. Den valda bilden kopieras in bland bakgrunderna.
+ */
+@Composable
+internal fun DeviceImagePicker(state: AppState) {
+    val palette = LocalPalette.current
+    val context = LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var images by remember { androidx.compose.runtime.mutableStateOf<List<se.norrsken.tv.shield.DeviceImages.Item>?>(null) }
+    var note by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    val permission = if (android.os.Build.VERSION.SDK_INT >= 33) {
+        android.Manifest.permission.READ_MEDIA_IMAGES
+    } else {
+        android.Manifest.permission.READ_EXTERNAL_STORAGE
+    }
+    fun load() {
+        note = "Letar efter bilder…"
+        scope.launch {
+            val found = withContext(Dispatchers.IO) { se.norrsken.tv.shield.DeviceImages.find(context) }
+            images = found
+            note = if (found.isEmpty()) {
+                "Inga bilder hittades på Shield. Skicka bilden med Send Files to TV och tryck igen."
+            } else {
+                "Välj bilden med fjärrkontrollen. Den läggs till bland bakgrunderna."
+            }
+        }
+    }
+    val ask = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) load() else note = "Tv fick inte läsa bilderna på Shield. Tryck igen och välj Tillåt."
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SecondaryButton(
+                "Välj bild på Shield",
+                onClick = {
+                    val granted = context.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                    if (granted) load() else ask.launch(permission)
+                },
+                icon = Glyphs.Add,
+            )
+            Text(
+                "Skickad med Send Files to TV? Den hamnar i Download på Shield och syns här.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textTertiary,
+            )
+        }
+        val list = images
+        if (!list.isNullOrEmpty()) {
+            Row(
+                Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                for (item in list) {
+                    DeviceImageThumb(item) {
+                        scope.launch {
+                            val file = withContext(Dispatchers.IO) { se.norrsken.tv.shield.DeviceImages.copy(context, item) }
+                            if (file == null) {
+                                note = "Bilden gick inte att läsa."
+                            } else {
+                                state.addBackgrounds(listOf(file))
+                                images = null
+                                note = "Bilden är tillagd."
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        note?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary) }
+    }
+}
+
+/** En bild på Shield, liten, att välja med fjärrkontrollen. */
+@Composable
+private fun DeviceImageThumb(item: se.norrsken.tv.shield.DeviceImages.Item, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    val context = LocalContext.current
+    val bitmap by androidx.compose.runtime.produceState<ImageBitmap?>(null, item.uri) {
+        value = withContext(Dispatchers.IO) {
+            se.norrsken.tv.shield.DeviceImages.thumbnail(context, item, 360)?.asImageBitmap()
+        }
+    }
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+    Pressable(
+        onClick = onClick,
+        modifier = Modifier.requiredSize(width = 176.dp, height = 99.dp),
+        shape = shape,
+    ) {
+        Box(Modifier.fillMaxSize().background(palette.surfaceRaised)) {
+            bitmap?.let {
+                androidx.compose.foundation.Image(
+                    bitmap = it,
+                    contentDescription = item.name,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
     }
 }

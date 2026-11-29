@@ -596,6 +596,10 @@ internal val separateFullscreenWindow: Boolean = !WindowsIntegration.isMac
 @Composable
 internal fun BackgroundUploadHint(state: AppState) = Unit
 
+/** Shield: bilder som redan finns på enheten. Windows väljer filer med knappen i stället. */
+@Composable
+internal fun DeviceImagePicker(state: AppState) = Unit
+
 /** TMDB-nyckeln skrivs med tangentbordet i Windows; på Shield kan den skickas från telefonen. */
 @Composable
 internal fun TmdbPhoneHint(state: AppState) = Unit
