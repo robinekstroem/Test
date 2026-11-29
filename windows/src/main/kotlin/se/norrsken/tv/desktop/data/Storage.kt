@@ -49,6 +49,8 @@ data class Settings(
      * scen). Null: som förr, brasan om fire.saver är på och annars väggen.
      */
     val saver: String? = null,
+    /** De egna bakgrundsbilderna lever (moln, fåglar, vind, sol); annars glider de bara sakta. */
+    val livingBackgrounds: Boolean = true,
 )
 
 /** Brasan (se Fireplace.kt). Bakgrunden väljs bland omslagsväggarna (WallStyle.FIRE). */
@@ -65,6 +67,8 @@ data class FireSettings(
     val clock: Boolean = true,
     /** Vilken brasa: namnet på en FireFilm. */
     val film: String? = null,
+    /** Gnistor, glöd och värme ovanpå filmen. */
+    val sparks: Boolean = true,
 )
 
 class Storage {
@@ -148,9 +152,11 @@ class Storage {
                     backdropSound = f.optBoolean("backdropSound", false),
                     clock = f.optBoolean("clock", true),
                     film = f.optString("film", "").ifEmpty { null },
+                    sparks = f.optBoolean("sparks", true),
                 )
             } ?: FireSettings(),
             saver = o.optString("saver", "").ifEmpty { null },
+            livingBackgrounds = o.optBoolean("livingBackgrounds", true),
         )
     }.getOrDefault(Settings())
 
@@ -180,9 +186,11 @@ class Storage {
                         .put("volume", settings.fire.volume)
                         .put("backdropSound", settings.fire.backdropSound)
                         .put("clock", settings.fire.clock)
+                        .put("sparks", settings.fire.sparks)
                         .put("film", settings.fire.film),
                 )
                 .put("saver", settings.saver)
+                .put("livingBackgrounds", settings.livingBackgrounds)
             writeAtomically(settingsFile, o.toString(2).toByteArray(Charsets.UTF_8))
         }
     }

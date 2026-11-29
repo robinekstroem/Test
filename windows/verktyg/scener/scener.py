@@ -32,6 +32,9 @@ KOTLIN = os.path.normpath(
 # Namnet i Kotlin och källfilen.
 SCENES = [("SIDEN", "siden"), ("VATTEN", "vatten"), ("LAVA", "lava")]
 
+# Tv:ns egna skuggare (inte ur launchern): bara kommentarerna tas bort och GLSL görs.
+OWN = [("GNISTOR", "gnistor"), ("LEVANDE", "levande")]
+
 # Det tv:n inte har: inget tryck (äldre än 2,4 s ritas inte), ingen lutning,
 # inget svep, och full laddning utan laddare.
 CONSTS = {
@@ -162,6 +165,9 @@ def glsl(sksl, name):
     if not m:
         fail(name, "hittade inte main")
     body = sksl[: m.start()] + GLSL_MAIN + sksl[m.end():]
+    # En bild som skuggaren läser (Skia: en barnskuggare i bildens mått; OpenGL: en textur, 0–1).
+    body = re.sub(r"uniform shader (\w+);", r"uniform sampler2D \1;", body)
+    body = re.sub(r"(\w+)\.eval\(([^()]*)\)", r"texture(\1, (\2) / uImgSize)", body)
     for a, b in (
         ("float2", "vec2"),
         ("float3", "vec3"),
@@ -175,12 +181,22 @@ def glsl(sksl, name):
     return GLSL_HEADER + body
 
 
+def own(src, name):
+    """En skuggare skriven för tv:n: som den är, utan kommentarer."""
+    src = strip_comments(src)
+    if re.search(r"[^\x00-\x7f]", src):
+        fail(name, "tecken utanför ASCII finns kvar")
+    if '"""' in src or "$" in src:
+        fail(name, "kan inte stå i en Kotlin-sträng")
+    return src
+
+
 def build():
     result = []
-    for key, name in SCENES:
+    for key, name in SCENES + OWN:
         with open(os.path.join(HERE, f"{name}.agsl"), encoding="utf-8") as f:
             src = f.read()
-        sksl = tv(src, name)
+        sksl = tv(src, name) if (key, name) in SCENES else own(src, name)
         result.append((key, name, sksl, glsl(sksl, name)))
     return result
 

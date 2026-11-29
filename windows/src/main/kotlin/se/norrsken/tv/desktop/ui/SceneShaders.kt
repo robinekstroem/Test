@@ -955,7 +955,7 @@ float fbm3(vec2 p) {
 vec3 glow(float T, vec3 c1, vec3 c2, vec3 lt) {
     float t2 = T * T;
     float t4 = t2 * t2;
-    return c1 * t2 * 2.2 + c2 * t4 * 3.0 + lt * t4 * t4 * 5.5;
+    return c1 * t2 * 1.9 + c2 * t4 * 2.0 + lt * t4 * t4 * 1.6;
 }
 
 vec4 plates(vec2 q, float t) {
@@ -969,7 +969,7 @@ vec4 plates(vec2 q, float t) {
     for (int j = 0; j < 9; j++) {
         vec2 o = vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
         vec2 h = hash22(g + o);
-        vec2 pt = o + 0.5 + 0.38 * sin(t * (0.25 + 0.2 * h) + h * 6.2832);
+        vec2 pt = o + 0.5 + 0.3 * sin(t * (0.1 + 0.08 * h) + h * 6.2832);
         vec2 r = pt - f;
         float d = dot(r, r);
         if (d < d1) {
@@ -1035,9 +1035,9 @@ vec4 mainImage(vec2 fc) {
 
     float heatHere = mix(0.32, 1.0, smoothstep(xf + 0.16, xf - 0.1, p.x));
 
-    vec3 col = bg + c4 * 0.25 * exp(-length(p - vec2(-0.3, hh * 0.9)) / 0.8);
-    float near = exp(-max(edge, 0.0) / 0.09);
-    col += c1 * 0.12 * near * heatHere + c4 * 0.35 * exp(-max(edge, 0.0) / 0.25) * heatHere;
+    vec3 col = bg + c4 * 0.12 * exp(-length(p - vec2(-0.3, hh * 0.9)) / 0.8);
+    float near = exp(-max(edge, 0.0) / 0.07);
+    col += c1 * 0.045 * near * heatHere + c4 * 0.16 * exp(-max(edge, 0.0) / 0.22) * heatHere;
 
     float above = -dc;
     if (above > -0.05 && above < 0.75) {
@@ -1045,7 +1045,7 @@ vec4 mainImage(vec2 fc) {
         float sm = fbm3(sp + vec2(fbm3(sp * 1.7 + t * 0.03) * 0.8, 0.0));
         float rise = smoothstep(-0.05, 0.08, above) * exp(-above / 0.32);
         float lit = exp(-max(above, 0.0) / 0.18);
-        col += mix(c4, c1, lit * 0.6) * pow(sm, 2.4) * rise * (0.5 + 0.9 * lit) * heatHere;
+        col += mix(c4, c1, lit * 0.4) * pow(sm, 2.6) * rise * (0.2 + 0.35 * lit) * heatHere;
     }
 
     float cover = smoothstep(1.3 * px, -1.3 * px, edge);
@@ -1067,21 +1067,29 @@ vec4 mainImage(vec2 fc) {
         float around = atan(lb / Td, la / Wd);
         float across = la / Wd;
 
-        vec2 uvl = vec2((p.x - flow) * 11.0, around * 1.25);
-        vec2 warp = vec2(fbm3(uvl * 0.55 + vec2(0.0, t * 0.05)), fbm3(uvl * 0.55 + vec2(5.2, -t * 0.04))) - 0.5;
+        vec2 uvl = vec2((p.x - flow) * 6.5, around * 0.85);
+        vec2 warp = vec2(fbm3(uvl * 0.55 + vec2(0.0, t * 0.025)), fbm3(uvl * 0.55 + vec2(5.2, -t * 0.02))) - 0.5;
         vec2 q = uvl + warp * 1.6;
         vec4 pl = plates(q, t);
         float crack = pl.x;
 
-        float melt = smoothstep(0.52, 0.78, fbm3(vec2((p.x - flow * 1.2) * 3.2, around * 0.6) + vec2(t * 0.03, 1.3)));
+        float melt = smoothstep(0.64, 0.86, fbm3(vec2((p.x - flow * 1.2) * 2.4, around * 0.5) + vec2(t * 0.015, 1.3)));
 
         float core = 1.0 - 0.45 * across * across;
-        float flick = 0.88 + 0.12 * vnoise(q * 1.7 + t * 1.3);
-        float hotCrack = exp(-crack / 0.045) * flick;
-        float warmEdge = exp(-crack / 0.16) * 0.35;
-        float plateT = 0.1 + 0.16 * pl.y * pl.y * pl.y;
-        float T = max(max(hotCrack * 1.08, warmEdge), plateT);
-        T = mix(T, 0.95 + 0.1 * vnoise(q * 0.8 - t * 0.4), melt * 0.85);
+        float flick = 0.9 + 0.1 * vnoise(q * 1.7 + t * 0.45);
+
+        float alive = smoothstep(0.3, 0.72, vnoise(q * 0.45 + vec2(t * 0.03, 2.7)));
+        float breathe = 0.88 + 0.12 * sin(t * 0.35 + q.x * 0.4);
+        float hotCrack = exp(-crack / 0.028) * flick * mix(0.3, 1.0, alive) * breathe;
+        float warmEdge = exp(-crack / 0.09) * 0.32 * mix(0.35, 1.0, alive);
+        float plateT = 0.06 + 0.1 * pl.y * pl.y * pl.y;
+        float T = max(max(hotCrack * 1.06, warmEdge), plateT);
+
+        float mx = (p.x - flow * 1.6) * 9.0;
+        float streak = fbm3(vec2(mx, around * 1.6 + sin(mx * 0.55) * 0.4) + vec2(0.0, t * 0.02));
+        float skin = smoothstep(0.55, 0.72, fbm3(vec2(mx * 1.8, around * 2.4) + vec2(4.0, -t * 0.01)));
+        float mT = 0.7 + 0.32 * streak - 0.22 * skin;
+        T = mix(T, mT, melt * 0.75);
         T *= core * mix(0.86, 1.06, smoothstep(0.2, 0.9, N.z));
 
         float xfl = xf + (vnoise(vec2(around * 2.6, t * 0.6)) - 0.5) * 0.035 + exp(-crack / 0.05) * 0.012;
@@ -1096,46 +1104,32 @@ vec4 mainImage(vec2 fc) {
 
         float crust = 1.0 - smoothstep(0.55, 0.95, T);
         float dome = smoothstep(0.0, 0.25, crack);
-        vec2 bump = pl.zw * dome * 0.55 + (vec2(vnoise(q * 6.0), vnoise(q * 6.0 + 9.1)) - 0.5) * 0.35;
+        vec2 bump = pl.zw * dome * 0.35 + (vec2(vnoise(q * 6.0), vnoise(q * 6.0 + 9.1)) - 0.5) * 0.12;
         vec3 Nb = normalize(N + vec3(bump.x * cosS, bump.y, 0.0) * crust);
         vec3 Lk = normalize(vec3(-0.35, -0.75, 0.56));
         float dif = max(dot(Nb, Lk), 0.0);
         vec3 Hk = normalize(Lk + vec3(0.0, 0.0, 1.0));
         float nh = max(dot(Nb, Hk), 0.0);
-        vec3 rock = vec3(0.022, 0.019, 0.018) * (0.25 + dif * 0.9);
+        vec3 rock = vec3(0.016, 0.015, 0.015) * (0.25 + dif * 0.9);
 
         rock += glow(min(T + 0.25, 1.0), c1, c2, lt) * 0.06 * warmEdge;
-        float sheen = pow(nh, 90.0) * 0.22 + pow(nh, 14.0) * 0.015;
+        float sheen = pow(nh, 120.0) * 0.08 + pow(nh, 18.0) * 0.006;
         float fres = pow(1.0 - clamp(Nb.z, 0.0, 1.0), 4.0);
-        vec3 surf = rock * crust + mix(vec3(0.45, 0.44, 0.46), c2 * 0.6, 0.3) * sheen * (0.25 + 0.75 * crust) + mix(c4, c1, 0.2) * fres * 0.3;
+        vec3 surf = rock * crust + mix(vec3(0.45, 0.44, 0.46), c2 * 0.6, 0.3) * sheen * (0.25 + 0.75 * crust) + mix(c4, c1, 0.2) * fres * 0.12;
 
-        surf += lt * pow(nh, 140.0) * 0.5 * (1.0 - crust);
+        surf += lt * pow(nh, 140.0) * 0.25 * (1.0 - crust);
         vec3 lava = surf + glow(T, c1, c2, lt);
 
-        lava += c1 * pow(1.0 - clamp(N.z, 0.0, 1.0), 3.0) * 0.25 * heatHere;
+        lava += c1 * pow(1.0 - clamp(N.z, 0.0, 1.0), 3.0) * 0.035 * heatHere;
         col = mix(col, lava, cover);
     }
 
-    col += c1 * exp(-max(edge, 0.0) / 0.018) * 0.12 * (1.0 - cover) * heatHere;
+    col += c1 * exp(-max(edge, 0.0) / 0.015) * 0.025 * (1.0 - cover) * heatHere;
 
     if (on * (1.0 - full) > 0.001) {
         vec2 hp = vec2(xf, cy);
         vec2 dh = p - hp;
         col += mix(c2, lt, 0.4) * exp(-dot(dh, dh) / 0.006) * 0.35 * on * (1.0 - full);
-    }
-
-    if (-dc > -0.02 && -dc < 0.42) {
-        vec2 gq = vec2(p.x * 30.0, p.y * 30.0 + t * 2.1);
-        vec2 gg = floor(gq);
-        float gh = hash12(gg);
-        if (gh < 0.035) {
-            vec2 gp = gg + vec2(0.5 + 0.3 * sin(t * 2.0 + gh * 140.0), hash12(gg + 2.0));
-            vec2 dv = gq - gp;
-            float spark = exp(-(dv.x * dv.x) / 0.0025 - (dv.y * dv.y) / (dv.y > 0.0 ? 0.09 : 0.006));
-            float life = smoothstep(-0.02, 0.04, -dc) * exp(-max(-dc, 0.0) / 0.13) * heatHere;
-            float tw = 0.55 + 0.45 * sin(t * (9.0 + gh * 300.0) + gh * 900.0);
-            col += mix(c2, lt, 0.45) * spark * life * tw * 2.6;
-        }
     }
 
     vec2 tp1 = vec2((uTouch.x - 0.5 * W) / W, (uTouch.y - 0.5 * H) / W);
@@ -1224,7 +1218,7 @@ float fbm3(vec2 p) {
 vec3 glow(float T, vec3 c1, vec3 c2, vec3 lt) {
     float t2 = T * T;
     float t4 = t2 * t2;
-    return c1 * t2 * 2.2 + c2 * t4 * 3.0 + lt * t4 * t4 * 5.5;
+    return c1 * t2 * 1.9 + c2 * t4 * 2.0 + lt * t4 * t4 * 1.6;
 }
 
 vec4 plates(vec2 q, float t) {
@@ -1238,7 +1232,7 @@ vec4 plates(vec2 q, float t) {
     for (int j = 0; j < 9; j++) {
         vec2 o = vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
         vec2 h = hash22(g + o);
-        vec2 pt = o + 0.5 + 0.38 * sin(t * (0.25 + 0.2 * h) + h * 6.2832);
+        vec2 pt = o + 0.5 + 0.3 * sin(t * (0.1 + 0.08 * h) + h * 6.2832);
         vec2 r = pt - f;
         float d = dot(r, r);
         if (d < d1) {
@@ -1304,9 +1298,9 @@ vec4 mainImage(vec2 fc) {
 
     float heatHere = mix(0.32, 1.0, smoothstep(xf + 0.16, xf - 0.1, p.x));
 
-    vec3 col = bg + c4 * 0.25 * exp(-length(p - vec2(-0.3, hh * 0.9)) / 0.8);
-    float near = exp(-max(edge, 0.0) / 0.09);
-    col += c1 * 0.12 * near * heatHere + c4 * 0.35 * exp(-max(edge, 0.0) / 0.25) * heatHere;
+    vec3 col = bg + c4 * 0.12 * exp(-length(p - vec2(-0.3, hh * 0.9)) / 0.8);
+    float near = exp(-max(edge, 0.0) / 0.07);
+    col += c1 * 0.045 * near * heatHere + c4 * 0.16 * exp(-max(edge, 0.0) / 0.22) * heatHere;
 
     float above = -dc;
     if (above > -0.05 && above < 0.75) {
@@ -1314,7 +1308,7 @@ vec4 mainImage(vec2 fc) {
         float sm = fbm3(sp + vec2(fbm3(sp * 1.7 + t * 0.03) * 0.8, 0.0));
         float rise = smoothstep(-0.05, 0.08, above) * exp(-above / 0.32);
         float lit = exp(-max(above, 0.0) / 0.18);
-        col += mix(c4, c1, lit * 0.6) * pow(sm, 2.4) * rise * (0.5 + 0.9 * lit) * heatHere;
+        col += mix(c4, c1, lit * 0.4) * pow(sm, 2.6) * rise * (0.2 + 0.35 * lit) * heatHere;
     }
 
     float cover = smoothstep(1.3 * px, -1.3 * px, edge);
@@ -1336,21 +1330,29 @@ vec4 mainImage(vec2 fc) {
         float around = atan(lb / Td, la / Wd);
         float across = la / Wd;
 
-        vec2 uvl = vec2((p.x - flow) * 11.0, around * 1.25);
-        vec2 warp = vec2(fbm3(uvl * 0.55 + vec2(0.0, t * 0.05)), fbm3(uvl * 0.55 + vec2(5.2, -t * 0.04))) - 0.5;
+        vec2 uvl = vec2((p.x - flow) * 6.5, around * 0.85);
+        vec2 warp = vec2(fbm3(uvl * 0.55 + vec2(0.0, t * 0.025)), fbm3(uvl * 0.55 + vec2(5.2, -t * 0.02))) - 0.5;
         vec2 q = uvl + warp * 1.6;
         vec4 pl = plates(q, t);
         float crack = pl.x;
 
-        float melt = smoothstep(0.52, 0.78, fbm3(vec2((p.x - flow * 1.2) * 3.2, around * 0.6) + vec2(t * 0.03, 1.3)));
+        float melt = smoothstep(0.64, 0.86, fbm3(vec2((p.x - flow * 1.2) * 2.4, around * 0.5) + vec2(t * 0.015, 1.3)));
 
         float core = 1.0 - 0.45 * across * across;
-        float flick = 0.88 + 0.12 * vnoise(q * 1.7 + t * 1.3);
-        float hotCrack = exp(-crack / 0.045) * flick;
-        float warmEdge = exp(-crack / 0.16) * 0.35;
-        float plateT = 0.1 + 0.16 * pl.y * pl.y * pl.y;
-        float T = max(max(hotCrack * 1.08, warmEdge), plateT);
-        T = mix(T, 0.95 + 0.1 * vnoise(q * 0.8 - t * 0.4), melt * 0.85);
+        float flick = 0.9 + 0.1 * vnoise(q * 1.7 + t * 0.45);
+
+        float alive = smoothstep(0.3, 0.72, vnoise(q * 0.45 + vec2(t * 0.03, 2.7)));
+        float breathe = 0.88 + 0.12 * sin(t * 0.35 + q.x * 0.4);
+        float hotCrack = exp(-crack / 0.028) * flick * mix(0.3, 1.0, alive) * breathe;
+        float warmEdge = exp(-crack / 0.09) * 0.32 * mix(0.35, 1.0, alive);
+        float plateT = 0.06 + 0.1 * pl.y * pl.y * pl.y;
+        float T = max(max(hotCrack * 1.06, warmEdge), plateT);
+
+        float mx = (p.x - flow * 1.6) * 9.0;
+        float streak = fbm3(vec2(mx, around * 1.6 + sin(mx * 0.55) * 0.4) + vec2(0.0, t * 0.02));
+        float skin = smoothstep(0.55, 0.72, fbm3(vec2(mx * 1.8, around * 2.4) + vec2(4.0, -t * 0.01)));
+        float mT = 0.7 + 0.32 * streak - 0.22 * skin;
+        T = mix(T, mT, melt * 0.75);
         T *= core * mix(0.86, 1.06, smoothstep(0.2, 0.9, N.z));
 
         float xfl = xf + (vnoise(vec2(around * 2.6, t * 0.6)) - 0.5) * 0.035 + exp(-crack / 0.05) * 0.012;
@@ -1365,46 +1367,32 @@ vec4 mainImage(vec2 fc) {
 
         float crust = 1.0 - smoothstep(0.55, 0.95, T);
         float dome = smoothstep(0.0, 0.25, crack);
-        vec2 bump = pl.zw * dome * 0.55 + (vec2(vnoise(q * 6.0), vnoise(q * 6.0 + 9.1)) - 0.5) * 0.35;
+        vec2 bump = pl.zw * dome * 0.35 + (vec2(vnoise(q * 6.0), vnoise(q * 6.0 + 9.1)) - 0.5) * 0.12;
         vec3 Nb = normalize(N + vec3(bump.x * cosS, bump.y, 0.0) * crust);
         vec3 Lk = normalize(vec3(-0.35, -0.75, 0.56));
         float dif = max(dot(Nb, Lk), 0.0);
         vec3 Hk = normalize(Lk + vec3(0.0, 0.0, 1.0));
         float nh = max(dot(Nb, Hk), 0.0);
-        vec3 rock = vec3(0.022, 0.019, 0.018) * (0.25 + dif * 0.9);
+        vec3 rock = vec3(0.016, 0.015, 0.015) * (0.25 + dif * 0.9);
 
         rock += glow(min(T + 0.25, 1.0), c1, c2, lt) * 0.06 * warmEdge;
-        float sheen = pow(nh, 90.0) * 0.22 + pow(nh, 14.0) * 0.015;
+        float sheen = pow(nh, 120.0) * 0.08 + pow(nh, 18.0) * 0.006;
         float fres = pow(1.0 - clamp(Nb.z, 0.0, 1.0), 4.0);
-        vec3 surf = rock * crust + mix(vec3(0.45, 0.44, 0.46), c2 * 0.6, 0.3) * sheen * (0.25 + 0.75 * crust) + mix(c4, c1, 0.2) * fres * 0.3;
+        vec3 surf = rock * crust + mix(vec3(0.45, 0.44, 0.46), c2 * 0.6, 0.3) * sheen * (0.25 + 0.75 * crust) + mix(c4, c1, 0.2) * fres * 0.12;
 
-        surf += lt * pow(nh, 140.0) * 0.5 * (1.0 - crust);
+        surf += lt * pow(nh, 140.0) * 0.25 * (1.0 - crust);
         vec3 lava = surf + glow(T, c1, c2, lt);
 
-        lava += c1 * pow(1.0 - clamp(N.z, 0.0, 1.0), 3.0) * 0.25 * heatHere;
+        lava += c1 * pow(1.0 - clamp(N.z, 0.0, 1.0), 3.0) * 0.035 * heatHere;
         col = mix(col, lava, cover);
     }
 
-    col += c1 * exp(-max(edge, 0.0) / 0.018) * 0.12 * (1.0 - cover) * heatHere;
+    col += c1 * exp(-max(edge, 0.0) / 0.015) * 0.025 * (1.0 - cover) * heatHere;
 
     if (on * (1.0 - full) > 0.001) {
         vec2 hp = vec2(xf, cy);
         vec2 dh = p - hp;
         col += mix(c2, lt, 0.4) * exp(-dot(dh, dh) / 0.006) * 0.35 * on * (1.0 - full);
-    }
-
-    if (-dc > -0.02 && -dc < 0.42) {
-        vec2 gq = vec2(p.x * 30.0, p.y * 30.0 + t * 2.1);
-        vec2 gg = floor(gq);
-        float gh = hash12(gg);
-        if (gh < 0.035) {
-            vec2 gp = gg + vec2(0.5 + 0.3 * sin(t * 2.0 + gh * 140.0), hash12(gg + 2.0));
-            vec2 dv = gq - gp;
-            float spark = exp(-(dv.x * dv.x) / 0.0025 - (dv.y * dv.y) / (dv.y > 0.0 ? 0.09 : 0.006));
-            float life = smoothstep(-0.02, 0.04, -dc) * exp(-max(-dc, 0.0) / 0.13) * heatHere;
-            float tw = 0.55 + 0.45 * sin(t * (9.0 + gh * 300.0) + gh * 900.0);
-            col += mix(c2, lt, 0.45) * spark * life * tw * 2.6;
-        }
     }
 
     vec2 tp1 = vec2((uTouch.x - 0.5 * W) / W, (uTouch.y - 0.5 * H) / W);
@@ -1423,6 +1411,644 @@ vec4 mainImage(vec2 fc) {
     cc = pow(cc, vec3(1.0 / 2.2));
     cc += (hash12(fc + fract(t * 7.0) * 61.0) - 0.5) / 255.0;
     return vec4(cc, 1.0);
+}
+
+out vec4 fragColor;
+
+void main() {
+    // Bilden ritas uppifrån som i Skia: y nedåt, mitt i bildpunkten.
+    vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+    fragColor = clamp(mainImage(fc), 0.0, 1.0);
+}
+"""
+
+    /** gnistor.agsl för Skia (Windows). */
+    val GNISTOR_SKSL: String = """
+uniform float2 uRes;
+uniform float uTime;
+
+uniform float4 uFire;
+
+uniform float uSlow;
+
+uniform float uAmount;
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float vnoise(float x) {
+    float i = floor(x);
+    float f = fract(x);
+    float u = f * f * (3.0 - 2.0 * f);
+    return mix(hash12(vec2(i, 1.7)), hash12(vec2(i + 1.0, 1.7)), u);
+}
+
+vec3 ember(float cool) {
+    vec3 hot = vec3(1.0, 0.86, 0.58);
+    vec3 warm = vec3(1.0, 0.48, 0.12);
+    vec3 red = vec3(0.75, 0.16, 0.03);
+    return cool < 0.5 ? mix(hot, warm, cool * 2.0) : mix(warm, red, cool * 2.0 - 1.0);
+}
+
+vec3 sparks(vec2 q, float t, float cs, float v, float size, float density, float seed, vec2 base, float halfW, float reach, float px) {
+    vec3 col = vec3(0.0);
+    vec2 g = vec2(q.x, q.y + t * v) / cs;
+    vec2 gi = floor(g);
+    for (int j = 0; j < 9; j++) {
+        vec2 cell = gi + vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
+        float h = hash12(cell + seed);
+        if (h < density) {
+            vec2 r = hash22(cell * 1.31 + seed);
+            float ph = r.x * 6.2832;
+
+            float sway = 0.32 * sin(t * (0.7 + 0.6 * r.y) + ph) + 0.08 * sin(t * (3.1 + 2.0 * r.x) + ph * 3.0);
+            vec2 pc = vec2(cell.x + 0.5 + sway, cell.y + 0.3 + 0.4 * r.y);
+            vec2 ps = vec2(pc.x * cs, pc.y * cs - t * v);
+
+            float rise = (base.y - ps.y) / reach;
+
+            ps.x += (r.x - 0.5) * 0.5 * max(rise, 0.0) * reach;
+            float life = 0.5 + 0.5 * fract(h * 17.3);
+
+            float side = abs(ps.x - base.x) / (halfW * (1.0 + max(rise, 0.0) * 1.4));
+
+            float born = t - rise * reach / v;
+            float burst = 0.3 + 0.7 * smoothstep(0.35, 0.7, vnoise(born * 0.55 + seed));
+            if (rise > -0.04 && rise < life && side < 1.0 && burst > 0.0) {
+                float fade = smoothstep(-0.04, 0.03, rise) * pow(1.0 - rise / life, 0.8) * smoothstep(1.0, 0.7, side) * burst;
+                float tw = 0.65 + 0.35 * sin(t * (11.0 + 9.0 * r.x) + ph * 5.0);
+                vec2 d = (q - ps) / px;
+
+                d.y /= 1.0 + v * 7.0;
+                float d2 = dot(d, d);
+                float core = exp(-d2 / (size * size));
+                float halo = exp(-sqrt(d2) / (size * 3.6)) * 0.3;
+                col += ember(pow(rise / life, 1.6)) * (core * 2.4 + halo) * fade * tw;
+            }
+        }
+    }
+    return col;
+}
+
+vec3 bokeh(vec2 q, float t, float aspect, float px) {
+    vec3 col = vec3(0.0);
+    float cs = 0.21;
+    vec2 g = vec2(q.x + t * 0.004, q.y + t * 0.018) / cs;
+    vec2 gi = floor(g);
+    for (int j = 0; j < 9; j++) {
+        vec2 cell = gi + vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
+        float h = hash12(cell + 91.7);
+        if (h < 0.16) {
+            vec2 r = hash22(cell * 1.7 + 4.2);
+            vec2 pc = cell + vec2(0.5 + 0.3 * sin(t * 0.21 + r.x * 6.2832), 0.5 + 0.3 * cos(t * 0.17 + r.y * 6.2832));
+            vec2 ps = vec2(pc.x * cs - t * 0.004, pc.y * cs - t * 0.018);
+            float rad = (10.0 + 18.0 * r.y) * px;
+            float d = length(q - ps);
+            float disc = smoothstep(rad, rad * 0.82, d);
+            float rim = smoothstep(rad * 0.55, rad * 0.95, d) * disc;
+
+            float where = smoothstep(1.0, 0.45, q.y) * (0.45 + 0.55 * smoothstep(0.08, 0.35, abs(q.x / aspect - 0.5)));
+            float pulse = 0.5 + 0.5 * sin(t * (0.25 + 0.2 * r.x) + h * 40.0);
+            col += vec3(1.0, 0.55, 0.2) * (disc * 0.05 + rim * 0.05) * where * pulse;
+        }
+    }
+    return col;
+}
+
+vec4 mainImage(vec2 fc) {
+    float W = uRes.x;
+    float H = uRes.y;
+    float aspect = W / H;
+    float px = 1.0 / H;
+
+    float t = uTime * uSlow;
+    vec2 q = fc / H;
+    vec2 base = vec2((uFire.x + uFire.y) * 0.5 * aspect, uFire.z);
+    float halfW = max((uFire.y - uFire.x) * 0.5 * aspect, 0.02);
+    float reach = max(uFire.w, 0.05);
+
+    vec3 col = vec3(0.0);
+
+    col += sparks(q, t, 0.05, 0.42, 1.5, 0.2, 3.1, base, halfW * 0.8, reach, px);
+    col += sparks(q, t + 7.0, 0.075, 0.31, 2.1, 0.16, 17.9, base, halfW * 0.9, reach * 0.85, px);
+    col += sparks(q, t + 13.0, 0.11, 0.22, 2.8, 0.12, 41.3, base, halfW, reach * 0.7, px) * 0.85;
+    col += bokeh(q, t, aspect, px);
+
+    float breathe = 0.7 + 0.3 * (0.6 * vnoise(t * 0.9) + 0.4 * vnoise(t * 2.3 + 5.0));
+    vec2 dg = (q - vec2(base.x, base.y + 0.06)) / vec2(halfW * 2.4 + 0.25, 0.55);
+    col += vec3(1.0, 0.42, 0.1) * 0.05 * exp(-dot(dg, dg)) * breathe;
+
+    float lift = max(col.r, max(col.g, col.b));
+    col += (hash12(fc + fract(uTime * 7.0) * 61.0) - 0.5) / 255.0 * min(lift * 40.0, 1.0);
+    return vec4(max(col * uAmount, vec3(0.0)), 0.0);
+}
+
+half4 main(float2 fragCoord) {
+    return half4(mainImage(fragCoord));
+}
+"""
+
+    /** gnistor.agsl för OpenGL ES (Shield). */
+    val GNISTOR_GLSL: String = """
+#version 300 es
+precision highp float;
+precision highp int;
+
+uniform vec2 uRes;
+uniform float uTime;
+
+uniform vec4 uFire;
+
+uniform float uSlow;
+
+uniform float uAmount;
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float vnoise(float x) {
+    float i = floor(x);
+    float f = fract(x);
+    float u = f * f * (3.0 - 2.0 * f);
+    return mix(hash12(vec2(i, 1.7)), hash12(vec2(i + 1.0, 1.7)), u);
+}
+
+vec3 ember(float cool) {
+    vec3 hot = vec3(1.0, 0.86, 0.58);
+    vec3 warm = vec3(1.0, 0.48, 0.12);
+    vec3 red = vec3(0.75, 0.16, 0.03);
+    return cool < 0.5 ? mix(hot, warm, cool * 2.0) : mix(warm, red, cool * 2.0 - 1.0);
+}
+
+vec3 sparks(vec2 q, float t, float cs, float v, float size, float density, float seed, vec2 base, float halfW, float reach, float px) {
+    vec3 col = vec3(0.0);
+    vec2 g = vec2(q.x, q.y + t * v) / cs;
+    vec2 gi = floor(g);
+    for (int j = 0; j < 9; j++) {
+        vec2 cell = gi + vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
+        float h = hash12(cell + seed);
+        if (h < density) {
+            vec2 r = hash22(cell * 1.31 + seed);
+            float ph = r.x * 6.2832;
+
+            float sway = 0.32 * sin(t * (0.7 + 0.6 * r.y) + ph) + 0.08 * sin(t * (3.1 + 2.0 * r.x) + ph * 3.0);
+            vec2 pc = vec2(cell.x + 0.5 + sway, cell.y + 0.3 + 0.4 * r.y);
+            vec2 ps = vec2(pc.x * cs, pc.y * cs - t * v);
+
+            float rise = (base.y - ps.y) / reach;
+
+            ps.x += (r.x - 0.5) * 0.5 * max(rise, 0.0) * reach;
+            float life = 0.5 + 0.5 * fract(h * 17.3);
+
+            float side = abs(ps.x - base.x) / (halfW * (1.0 + max(rise, 0.0) * 1.4));
+
+            float born = t - rise * reach / v;
+            float burst = 0.3 + 0.7 * smoothstep(0.35, 0.7, vnoise(born * 0.55 + seed));
+            if (rise > -0.04 && rise < life && side < 1.0 && burst > 0.0) {
+                float fade = smoothstep(-0.04, 0.03, rise) * pow(1.0 - rise / life, 0.8) * smoothstep(1.0, 0.7, side) * burst;
+                float tw = 0.65 + 0.35 * sin(t * (11.0 + 9.0 * r.x) + ph * 5.0);
+                vec2 d = (q - ps) / px;
+
+                d.y /= 1.0 + v * 7.0;
+                float d2 = dot(d, d);
+                float core = exp(-d2 / (size * size));
+                float halo = exp(-sqrt(d2) / (size * 3.6)) * 0.3;
+                col += ember(pow(rise / life, 1.6)) * (core * 2.4 + halo) * fade * tw;
+            }
+        }
+    }
+    return col;
+}
+
+vec3 bokeh(vec2 q, float t, float aspect, float px) {
+    vec3 col = vec3(0.0);
+    float cs = 0.21;
+    vec2 g = vec2(q.x + t * 0.004, q.y + t * 0.018) / cs;
+    vec2 gi = floor(g);
+    for (int j = 0; j < 9; j++) {
+        vec2 cell = gi + vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
+        float h = hash12(cell + 91.7);
+        if (h < 0.16) {
+            vec2 r = hash22(cell * 1.7 + 4.2);
+            vec2 pc = cell + vec2(0.5 + 0.3 * sin(t * 0.21 + r.x * 6.2832), 0.5 + 0.3 * cos(t * 0.17 + r.y * 6.2832));
+            vec2 ps = vec2(pc.x * cs - t * 0.004, pc.y * cs - t * 0.018);
+            float rad = (10.0 + 18.0 * r.y) * px;
+            float d = length(q - ps);
+            float disc = smoothstep(rad, rad * 0.82, d);
+            float rim = smoothstep(rad * 0.55, rad * 0.95, d) * disc;
+
+            float where = smoothstep(1.0, 0.45, q.y) * (0.45 + 0.55 * smoothstep(0.08, 0.35, abs(q.x / aspect - 0.5)));
+            float pulse = 0.5 + 0.5 * sin(t * (0.25 + 0.2 * r.x) + h * 40.0);
+            col += vec3(1.0, 0.55, 0.2) * (disc * 0.05 + rim * 0.05) * where * pulse;
+        }
+    }
+    return col;
+}
+
+vec4 mainImage(vec2 fc) {
+    float W = uRes.x;
+    float H = uRes.y;
+    float aspect = W / H;
+    float px = 1.0 / H;
+
+    float t = uTime * uSlow;
+    vec2 q = fc / H;
+    vec2 base = vec2((uFire.x + uFire.y) * 0.5 * aspect, uFire.z);
+    float halfW = max((uFire.y - uFire.x) * 0.5 * aspect, 0.02);
+    float reach = max(uFire.w, 0.05);
+
+    vec3 col = vec3(0.0);
+
+    col += sparks(q, t, 0.05, 0.42, 1.5, 0.2, 3.1, base, halfW * 0.8, reach, px);
+    col += sparks(q, t + 7.0, 0.075, 0.31, 2.1, 0.16, 17.9, base, halfW * 0.9, reach * 0.85, px);
+    col += sparks(q, t + 13.0, 0.11, 0.22, 2.8, 0.12, 41.3, base, halfW, reach * 0.7, px) * 0.85;
+    col += bokeh(q, t, aspect, px);
+
+    float breathe = 0.7 + 0.3 * (0.6 * vnoise(t * 0.9) + 0.4 * vnoise(t * 2.3 + 5.0));
+    vec2 dg = (q - vec2(base.x, base.y + 0.06)) / vec2(halfW * 2.4 + 0.25, 0.55);
+    col += vec3(1.0, 0.42, 0.1) * 0.05 * exp(-dot(dg, dg)) * breathe;
+
+    float lift = max(col.r, max(col.g, col.b));
+    col += (hash12(fc + fract(uTime * 7.0) * 61.0) - 0.5) / 255.0 * min(lift * 40.0, 1.0);
+    return vec4(max(col * uAmount, vec3(0.0)), 0.0);
+}
+
+out vec4 fragColor;
+
+void main() {
+    // Bilden ritas uppifrån som i Skia: y nedåt, mitt i bildpunkten.
+    vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+    fragColor = clamp(mainImage(fc), 0.0, 1.0);
+}
+"""
+
+    /** levande.agsl för Skia (Windows). */
+    val LEVANDE_SKSL: String = """
+uniform float2 uRes;
+uniform float uTime;
+uniform float2 uImgSize;
+
+uniform float3 uSky;
+uniform float uSkyAmount;
+uniform float uDim;
+uniform shader uImage;
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 5; i++) {
+        v += vnoise(p) * a;
+        p = p * 2.03 + vec2(1.7, 9.2);
+        a *= 0.5;
+    }
+    return v;
+}
+
+vec3 img(vec2 p) {
+    return uImage.eval(p).rgb;
+}
+
+float segment(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
+float birds(vec2 fc, float t, float W, float H) {
+    float ink = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        float period = 38.0 + 17.0 * fi;
+        float ph = fract(t / period + fi * 0.37);
+
+        float run = ph * 2.0;
+        if (run < 1.0) {
+            float y = H * (0.1 + 0.17 * hash12(vec2(fi, floor(t / period + fi * 0.37)))) + sin(t * 0.9 + fi) * H * 0.012;
+            vec2 c = vec2(mix(-0.06, 1.06, run) * W, y);
+            float span = H * (0.0085 + 0.003 * fi);
+            float flap = sin(t * (5.5 + fi) + fi * 2.0);
+            vec2 d = (fc - c) / span;
+            vec2 tipL = vec2(-1.0, -0.15 - 0.55 * flap);
+            vec2 tipR = vec2(1.0, -0.15 - 0.55 * flap);
+            vec2 mid = vec2(0.0, 0.18);
+            float dist = min(segment(d, mid, tipL), segment(d, mid, tipR)) * span;
+            ink = max(ink, smoothstep(1.4, 0.4, dist));
+        }
+    }
+    return ink;
+}
+
+vec3 motes(vec2 fc, float t, float H) {
+    vec3 col = vec3(0.0);
+    vec2 q = fc / H;
+    float cs = 0.09;
+    vec2 g = vec2(q.x - t * 0.006, q.y + t * 0.004) / cs;
+    vec2 gi = floor(g);
+    for (int j = 0; j < 9; j++) {
+        vec2 cell = gi + vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
+        float h = hash12(cell + 5.3);
+        if (h < 0.22) {
+            vec2 r = hash22(cell * 1.9 + 2.1);
+            vec2 pc = cell + vec2(0.5 + 0.35 * sin(t * 0.31 + r.x * 6.2832), 0.5 + 0.35 * cos(t * 0.23 + r.y * 6.2832));
+            vec2 ps = vec2(pc.x * cs + t * 0.006, pc.y * cs - t * 0.004);
+            float d = length(q - ps) * H;
+            float tw = 0.5 + 0.5 * sin(t * (0.8 + r.y) + h * 50.0);
+            col += vec3(1.0, 0.95, 0.82) * exp(-d * d / 2.2) * 0.22 * tw * tw;
+        }
+    }
+    return col;
+}
+
+vec4 mainImage(vec2 fc) {
+    float t = uTime;
+    float W = uRes.x;
+    float H = uRes.y;
+    vec2 off = vec2(0.0);
+    vec2 ip;
+    float outside = 0.0;
+    float sc = 1.0;
+    if (uImgSize.x / uImgSize.y > W / H * 1.02) {
+
+        float s = W / uImgSize.x;
+        sc = s;
+        float hImg = uImgSize.y * s;
+        float y0 = uSkyAmount > 0.5 ? H - hImg : (H - hImg) * 0.5;
+        ip = vec2(fc.x / s, (fc.y - y0) / s);
+        outside = max(-ip.y, ip.y - uImgSize.y) * s;
+    } else {
+
+        float s = max(W / uImgSize.x, H / uImgSize.y) * 1.035;
+        sc = s;
+        vec2 slack = max(uImgSize - uRes / s, vec2(0.0));
+        float period = max(80.0, max(slack.x, slack.y) / 9.0);
+        float ph = 0.5 - 0.5 * cos(t * 6.2832 / period);
+        float phy = 0.5 + 0.5 * sin(t * 6.2832 / (period * 1.37) + 1.1);
+        off = slack * vec2(ph, phy);
+        ip = off + fc / s;
+    }
+    vec2 uv = ip / uImgSize;
+
+    vec3 col = img(ip);
+
+    col *= exp(-max(outside, 0.0) / H * 9.0 * (1.0 - uSkyAmount));
+    float sky = (1.0 - smoothstep(0.035, 0.11, length(col - uSky))) * uSkyAmount;
+
+    float green = smoothstep(0.015, 0.07, col.g - max(col.r, col.b) * 0.95) * smoothstep(0.5, 0.7, uv.y) * (1.0 - sky);
+    if (green > 0.001) {
+        float gust = vnoise(vec2(ip.x * 0.0012 - t * 0.12, 3.1));
+        float wave = sin(ip.x * 0.009 - t * 1.1 + 2.5 * vnoise(ip * 0.003 + vec2(t * 0.05, 0.0)));
+        col *= 1.0 + (0.05 + 0.07 * gust) * wave * green;
+        col += vec3(0.03, 0.035, 0.0) * max(wave, 0.0) * gust * green;
+    }
+
+    if (sky > 0.001) {
+
+        float h = uv.y;
+        vec3 sk = uSky * mix(0.84, 1.07, smoothstep(0.0, 0.75, h)) + vec3(0.05, 0.055, 0.045) * smoothstep(0.3, 0.8, h);
+
+        vec2 cp = (fc + off * sc * 0.4) / H + vec2(-t * 0.004, 0.0);
+        vec2 cq = cp * vec2(1.25, 2.6);
+        float c = fbm(cq + vec2(0.0, 2.3));
+        float high = smoothstep(0.85, 0.1, fc.y / H);
+        float cover = smoothstep(0.61 - 0.06 * high, 0.7 - 0.05 * high, c) * smoothstep(0.78, 0.18, h) * (0.35 + 0.65 * high);
+
+        float top = fbm(cq + vec2(0.0, 2.3) - vec2(0.0, 0.07));
+        vec3 cloud = mix(vec3(0.7, 0.77, 0.85), vec3(1.0, 0.995, 0.98), smoothstep(0.42, 0.72, top));
+        sk = mix(sk, cloud, cover * 0.86);
+        float ink = birds(fc, t, W, H);
+        sk = mix(sk, vec3(0.08, 0.1, 0.13), ink * 0.85);
+        col = mix(col, sk, sky);
+    }
+
+    vec2 sp = vec2(fc.x - W * 0.88, fc.y + H * 0.14) / H;
+    col += vec3(1.0, 0.92, 0.75) * exp(-dot(sp, sp) / 0.2) * (0.13 + 0.02 * sin(t * 0.37));
+    col += motes(fc, t, H);
+
+    col *= 1.0 - 0.55 * uDim;
+    col += (hash12(fc + fract(t * 7.0) * 61.0) - 0.5) / 255.0;
+    return vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+
+half4 main(float2 fragCoord) {
+    return half4(mainImage(fragCoord));
+}
+"""
+
+    /** levande.agsl för OpenGL ES (Shield). */
+    val LEVANDE_GLSL: String = """
+#version 300 es
+precision highp float;
+precision highp int;
+
+uniform vec2 uRes;
+uniform float uTime;
+uniform vec2 uImgSize;
+
+uniform vec3 uSky;
+uniform float uSkyAmount;
+uniform float uDim;
+uniform sampler2D uImage;
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 5; i++) {
+        v += vnoise(p) * a;
+        p = p * 2.03 + vec2(1.7, 9.2);
+        a *= 0.5;
+    }
+    return v;
+}
+
+vec3 img(vec2 p) {
+    return texture(uImage, (p) / uImgSize).rgb;
+}
+
+float segment(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
+float birds(vec2 fc, float t, float W, float H) {
+    float ink = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        float period = 38.0 + 17.0 * fi;
+        float ph = fract(t / period + fi * 0.37);
+
+        float run = ph * 2.0;
+        if (run < 1.0) {
+            float y = H * (0.1 + 0.17 * hash12(vec2(fi, floor(t / period + fi * 0.37)))) + sin(t * 0.9 + fi) * H * 0.012;
+            vec2 c = vec2(mix(-0.06, 1.06, run) * W, y);
+            float span = H * (0.0085 + 0.003 * fi);
+            float flap = sin(t * (5.5 + fi) + fi * 2.0);
+            vec2 d = (fc - c) / span;
+            vec2 tipL = vec2(-1.0, -0.15 - 0.55 * flap);
+            vec2 tipR = vec2(1.0, -0.15 - 0.55 * flap);
+            vec2 mid = vec2(0.0, 0.18);
+            float dist = min(segment(d, mid, tipL), segment(d, mid, tipR)) * span;
+            ink = max(ink, smoothstep(1.4, 0.4, dist));
+        }
+    }
+    return ink;
+}
+
+vec3 motes(vec2 fc, float t, float H) {
+    vec3 col = vec3(0.0);
+    vec2 q = fc / H;
+    float cs = 0.09;
+    vec2 g = vec2(q.x - t * 0.006, q.y + t * 0.004) / cs;
+    vec2 gi = floor(g);
+    for (int j = 0; j < 9; j++) {
+        vec2 cell = gi + vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
+        float h = hash12(cell + 5.3);
+        if (h < 0.22) {
+            vec2 r = hash22(cell * 1.9 + 2.1);
+            vec2 pc = cell + vec2(0.5 + 0.35 * sin(t * 0.31 + r.x * 6.2832), 0.5 + 0.35 * cos(t * 0.23 + r.y * 6.2832));
+            vec2 ps = vec2(pc.x * cs + t * 0.006, pc.y * cs - t * 0.004);
+            float d = length(q - ps) * H;
+            float tw = 0.5 + 0.5 * sin(t * (0.8 + r.y) + h * 50.0);
+            col += vec3(1.0, 0.95, 0.82) * exp(-d * d / 2.2) * 0.22 * tw * tw;
+        }
+    }
+    return col;
+}
+
+vec4 mainImage(vec2 fc) {
+    float t = uTime;
+    float W = uRes.x;
+    float H = uRes.y;
+    vec2 off = vec2(0.0);
+    vec2 ip;
+    float outside = 0.0;
+    float sc = 1.0;
+    if (uImgSize.x / uImgSize.y > W / H * 1.02) {
+
+        float s = W / uImgSize.x;
+        sc = s;
+        float hImg = uImgSize.y * s;
+        float y0 = uSkyAmount > 0.5 ? H - hImg : (H - hImg) * 0.5;
+        ip = vec2(fc.x / s, (fc.y - y0) / s);
+        outside = max(-ip.y, ip.y - uImgSize.y) * s;
+    } else {
+
+        float s = max(W / uImgSize.x, H / uImgSize.y) * 1.035;
+        sc = s;
+        vec2 slack = max(uImgSize - uRes / s, vec2(0.0));
+        float period = max(80.0, max(slack.x, slack.y) / 9.0);
+        float ph = 0.5 - 0.5 * cos(t * 6.2832 / period);
+        float phy = 0.5 + 0.5 * sin(t * 6.2832 / (period * 1.37) + 1.1);
+        off = slack * vec2(ph, phy);
+        ip = off + fc / s;
+    }
+    vec2 uv = ip / uImgSize;
+
+    vec3 col = img(ip);
+
+    col *= exp(-max(outside, 0.0) / H * 9.0 * (1.0 - uSkyAmount));
+    float sky = (1.0 - smoothstep(0.035, 0.11, length(col - uSky))) * uSkyAmount;
+
+    float green = smoothstep(0.015, 0.07, col.g - max(col.r, col.b) * 0.95) * smoothstep(0.5, 0.7, uv.y) * (1.0 - sky);
+    if (green > 0.001) {
+        float gust = vnoise(vec2(ip.x * 0.0012 - t * 0.12, 3.1));
+        float wave = sin(ip.x * 0.009 - t * 1.1 + 2.5 * vnoise(ip * 0.003 + vec2(t * 0.05, 0.0)));
+        col *= 1.0 + (0.05 + 0.07 * gust) * wave * green;
+        col += vec3(0.03, 0.035, 0.0) * max(wave, 0.0) * gust * green;
+    }
+
+    if (sky > 0.001) {
+
+        float h = uv.y;
+        vec3 sk = uSky * mix(0.84, 1.07, smoothstep(0.0, 0.75, h)) + vec3(0.05, 0.055, 0.045) * smoothstep(0.3, 0.8, h);
+
+        vec2 cp = (fc + off * sc * 0.4) / H + vec2(-t * 0.004, 0.0);
+        vec2 cq = cp * vec2(1.25, 2.6);
+        float c = fbm(cq + vec2(0.0, 2.3));
+        float high = smoothstep(0.85, 0.1, fc.y / H);
+        float cover = smoothstep(0.61 - 0.06 * high, 0.7 - 0.05 * high, c) * smoothstep(0.78, 0.18, h) * (0.35 + 0.65 * high);
+
+        float top = fbm(cq + vec2(0.0, 2.3) - vec2(0.0, 0.07));
+        vec3 cloud = mix(vec3(0.7, 0.77, 0.85), vec3(1.0, 0.995, 0.98), smoothstep(0.42, 0.72, top));
+        sk = mix(sk, cloud, cover * 0.86);
+        float ink = birds(fc, t, W, H);
+        sk = mix(sk, vec3(0.08, 0.1, 0.13), ink * 0.85);
+        col = mix(col, sk, sky);
+    }
+
+    vec2 sp = vec2(fc.x - W * 0.88, fc.y + H * 0.14) / H;
+    col += vec3(1.0, 0.92, 0.75) * exp(-dot(sp, sp) / 0.2) * (0.13 + 0.02 * sin(t * 0.37));
+    col += motes(fc, t, H);
+
+    col *= 1.0 - 0.55 * uDim;
+    col += (hash12(fc + fract(t * 7.0) * 61.0) - 0.5) / 255.0;
+    return vec4(clamp(col, 0.0, 1.0), 1.0);
 }
 
 out vec4 fragColor;

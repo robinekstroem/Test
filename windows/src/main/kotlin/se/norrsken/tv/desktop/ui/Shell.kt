@@ -299,7 +299,7 @@ fun AppRoot(state: AppState) {
             while (true) {
                 delay(1_000)
                 // Brasan eller en scen som skärmsläckare behöver ingen omslagsvägg: den kan komma fram ändå.
-                val needsWall = !state.fireSaver && state.saverScene == null
+                val needsWall = !state.fireSaver && state.saverScene == null && !state.saverPictures
                 if (!state.appVisible || saver.shown || state.fireShown || !state.introDone || state.nowPlaying != null || (!wall.lit && needsWall)) {
                     calmSince = nowMs()
                     continue
@@ -361,7 +361,16 @@ fun AppRoot(state: AppState) {
         val decorated = (state.nowPlaying == null || state.miniPlayer) && !saver.covering
         // Egna lager: det som rör sig i bakgrunden ritas om för sig, inte hela skärmen
         // med listor och text varje gång snön faller en bit.
-        CustomBackdrop(state.backgrounds, running = decorated, modifier = Modifier.fillMaxSize().graphicsLayer())
+        if (state.livingBackgrounds) {
+            // Levande: ritas av grafikkortet, så bara när den syns och ingen film spelas.
+            LivingBackdrop(
+                state.backgrounds,
+                running = decorated && state.nowPlaying == null && state.appVisible,
+                modifier = Modifier.fillMaxSize().graphicsLayer(),
+            )
+        } else {
+            CustomBackdrop(state.backgrounds, running = decorated, modifier = Modifier.fillMaxSize().graphicsLayer())
+        }
         // Filmväggen täcker temats bakgrund helt när den väl tänts: då ritas den inte alls,
         // i stället för att röra sig osynligt bakom väggen och ta kraft från resten.
         val wallCovers = state.backgrounds.isEmpty() && (state.introDone || state.introRevealing) && wall.litObserved
@@ -514,6 +523,7 @@ fun AppRoot(state: AppState) {
             when {
                 state.fireSaver -> FireSaver(state, saver)
                 scene != null -> SceneSaver(state, scene, saver)
+                state.saverPictures -> PictureSaver(state, saver)
                 else -> ScreenSaver(state, wall, morph, saver)
             }
         }

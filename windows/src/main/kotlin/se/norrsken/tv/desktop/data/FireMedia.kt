@@ -17,10 +17,17 @@ enum class FireFilm(
     val description: String,
     /** Filnamnet i grenen, utan ändelse: .mp4 för filmen, .jpg för bilden. */
     val file: String,
+    /**
+     * Var elden är i bilden, för gnistorna: vänster och höger kant (del av
+     * bredden), lågornas topp och hur högt gnistorna når (delar av höjden).
+     */
+    internal val fireArea: FloatArray,
+    /** Filmens fart (0.5 = halv fart): gnistorna rör sig lika lugnt som lågorna. */
+    val slow: Float,
 ) {
-    CLOSE("Lågorna", "Lågorna på nära håll, över glödande vedträn.", "lagor-1"),
-    STONE("Stenspisen", "Vedträn i en kon i en gammal stenspis, med klara lågor.", "stenspis-2"),
-    BRICK("Tegelspisen", "Höga lågor mot glödande tegel. Extra mjuka rörelser.", "tegel-1"),
+    CLOSE("Lågorna", "Lågorna på nära håll, över glödande vedträn.", "lagor-1", floatArrayOf(0.3f, 0.7f, 0.5f, 0.5f), 1f),
+    STONE("Stenspisen", "Vedträn i en kon i en gammal stenspis, med klara lågor.", "stenspis-2", floatArrayOf(0.38f, 0.62f, 0.45f, 0.45f), 1f),
+    BRICK("Tegelspisen", "Höga lågor mot glödande tegel. Extra mjuka rörelser.", "tegel-1", floatArrayOf(0.4f, 0.62f, 0.42f, 0.42f), 1f),
     ;
 
     val videoUrl: String get() = "$BASE/$file.mp4"

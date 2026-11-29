@@ -37,6 +37,8 @@ import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeImageBitmap
+import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerIcon
@@ -309,7 +311,7 @@ internal fun FireVideo(file: File, volume: Float, modifier: Modifier) {
  */
 @Composable
 internal fun LiveSceneView(scene: LiveScene, look: SceneLook, modifier: Modifier, running: Boolean = true) {
-    val holder = remember(scene) { SceneHolder.create(scene) }
+    val holder = remember(scene) { ShaderHolder.create(scene.name, scene.sksl) }
     DisposableEffect(holder) {
         onDispose { holder?.close() }
     }
@@ -317,50 +319,144 @@ internal fun LiveSceneView(scene: LiveScene, look: SceneLook, modifier: Modifier
         SceneClock.acquire()
         onDispose { SceneClock.release() }
     }
-    var frame by remember { mutableLongStateOf(System.nanoTime()) }
-    LaunchedEffect(running, look) {
+    val frame = shaderFrames(running, if (look == SceneLook.BACKDROP) BACKDROP_FRAME_NANOS else 0L)
+    val view = remember { FloatArray(4) }
+    Canvas(modifier.sceneFallback(scene)) {
+        val width = size.width
+        val height = size.height
+        val nanos = frame.longValue
+        val paint = holder?.paint { b ->
+            val t = SceneClock.time(scene, nanos)
+            sceneView(t, view)
+            val c = scene.uniformColors
+            b.uniform("uRes", width, height)
+            b.uniform("uTime", t)
+            b.uniform("uBg", c[0], c[1], c[2])
+            b.uniform("uC1", c[3], c[4], c[5])
+            b.uniform("uC2", c[6], c[7], c[8])
+            b.uniform("uC3", c[9], c[10], c[11])
+            b.uniform("uC4", c[12], c[13], c[14])
+            b.uniform("uDim", look.dim)
+            b.uniform("uView", view[0], view[1], view[2], view[3])
+        } ?: return@Canvas
+        if (width > 0f && height > 0f) {
+            drawIntoCanvas { it.nativeCanvas.drawRect(SkRect.makeWH(width, height), paint) }
+        }
+    }
+}
+
+/**
+ * Gnistor, glöd och värme ovanpå brasans film ([fx]): Skia ritar dem för varje
+ * bildruta, genomskinligt, så att filmen syns under. Står still när [running]
+ * är falskt.
+ */
+@Composable
+internal fun FireFxView(fx: FireFx, modifier: Modifier, running: Boolean = true) {
+    val holder = remember { ShaderHolder.create("gnistor", SceneShaders.GNISTOR_SKSL) }
+    DisposableEffect(holder) {
+        onDispose { holder?.close() }
+    }
+    val frame = shaderFrames(running, 0L)
+    Canvas(modifier) {
+        val width = size.width
+        val height = size.height
+        val nanos = frame.longValue
+        val paint = holder?.paint { b ->
+            b.uniform("uRes", width, height)
+            b.uniform("uTime", if (SceneClock.frozen) FX_PREVIEW_SECONDS else fx.time(nanos))
+            b.uniform("uFire", fx.x0, fx.x1, fx.top, fx.reach)
+            b.uniform("uSlow", fx.slow)
+            b.uniform("uAmount", fx.amount)
+        } ?: return@Canvas
+        if (width > 0f && height > 0f) {
+            drawIntoCanvas { it.nativeCanvas.drawRect(SkRect.makeWH(width, height), paint) }
+        }
+    }
+}
+
+/**
+ * En egen bild som lever ([image], med himlen [sky]): Skia kör skuggaren
+ * levande.agsl på grafikkortet, med bilden som barnskuggare, i fönstrets egen
+ * upplösning. Står still när [running] är falskt.
+ */
+@Composable
+internal fun LivingPictureView(image: ImageBitmap, sky: SkyKey, look: SceneLook, modifier: Modifier, running: Boolean = true) {
+    val holder = remember { ShaderHolder.create("levande", SceneShaders.LEVANDE_SKSL) }
+    DisposableEffect(holder) {
+        onDispose { holder?.close() }
+    }
+    val imageShader = remember(image) {
+        runCatching {
+            org.jetbrains.skia.Image.makeFromBitmap(image.asSkiaBitmap()).makeShader(
+                org.jetbrains.skia.FilterTileMode.CLAMP,
+                org.jetbrains.skia.FilterTileMode.CLAMP,
+                org.jetbrains.skia.FilterMipmap(org.jetbrains.skia.FilterMode.LINEAR, org.jetbrains.skia.MipmapMode.LINEAR),
+                null,
+            )
+        }.getOrNull()
+    }
+    DisposableEffect(imageShader) {
+        onDispose { imageShader?.close() }
+    }
+    DisposableEffect(Unit) {
+        SceneClock.acquire()
+        onDispose { SceneClock.release() }
+    }
+    val frame = shaderFrames(running, if (look == SceneLook.BACKDROP) BACKDROP_FRAME_NANOS else 0L)
+    Canvas(modifier.background(Color(sky.r, sky.g, sky.b))) {
+        val width = size.width
+        val height = size.height
+        val nanos = frame.longValue
+        val child = imageShader ?: return@Canvas
+        val paint = holder?.paint { b ->
+            b.uniform("uRes", width, height)
+            b.uniform("uTime", SceneClock.seconds(nanos))
+            b.uniform("uImgSize", image.width.toFloat(), image.height.toFloat())
+            b.uniform("uSky", sky.r, sky.g, sky.b)
+            b.uniform("uSkyAmount", sky.amount)
+            b.uniform("uDim", look.pictureDim)
+            b.child("uImage", child)
+        } ?: return@Canvas
+        if (width > 0f && height > 0f) {
+            drawIntoCanvas { it.nativeCanvas.drawRect(SkRect.makeWH(width, height), paint) }
+        }
+    }
+}
+
+/**
+ * Bildrutans tid (System.nanoTime) för en skuggare som rör sig: uppdateras varje
+ * bildruta medan [running], högst var [gap]:e nanosekund. Står still i förhandsbilderna.
+ */
+@Composable
+private fun shaderFrames(running: Boolean, gap: Long): androidx.compose.runtime.MutableLongState {
+    val frame = remember { mutableLongStateOf(System.nanoTime()) }
+    LaunchedEffect(running, gap) {
         if (running && !SceneClock.frozen) {
-            // Bakom sidorna räcker 30 bilder i sekunden: den är mörkare och rör sig sakta,
-            // och grafikkortet behövs till sidorna ovanpå.
-            val gap = if (look == SceneLook.BACKDROP) BACKDROP_FRAME_NANOS else 0L
             while (true) {
                 withFrameNanos {
                     val now = System.nanoTime()
-                    if (now - frame >= gap) frame = now
+                    if (now - frame.longValue >= gap) frame.longValue = now
                 }
             }
         }
     }
-    Canvas(modifier.sceneFallback(scene)) {
-        val paint = holder?.paint(scene, look, size.width, size.height, frame) ?: return@Canvas
-        drawIntoCanvas { it.nativeCanvas.drawRect(SkRect.makeWH(size.width, size.height), paint) }
-    }
+    return frame
 }
 
 /** Scenen bakom sidorna ritas om högst så här ofta (30 bilder i sekunden). */
 private const val BACKDROP_FRAME_NANOS = 30_000_000L
 
-/** Skuggaren för en scen, med sina värden. Varje bildruta får en ny Skia-skuggare; den förra stängs. */
-private class SceneHolder private constructor(private val builder: RuntimeShaderBuilder) : AutoCloseable {
+/** Gnistornas tid i förhandsbilderna. */
+private const val FX_PREVIEW_SECONDS = 9f
+
+/** En Skia-skuggare med sina värden. Varje bildruta får en ny; den förra stängs. */
+private class ShaderHolder private constructor(private val builder: RuntimeShaderBuilder) : AutoCloseable {
     private val paint = SkPaint()
     private var shader: Shader? = null
-    private val view = FloatArray(4)
 
-    fun paint(scene: LiveScene, look: SceneLook, width: Float, height: Float, nanos: Long): SkPaint? {
-        if (width <= 0f || height <= 0f) return null
-        val t = SceneClock.time(scene, nanos)
-        sceneView(t, view)
-        val c = scene.uniformColors
+    fun paint(set: (RuntimeShaderBuilder) -> Unit): SkPaint? {
         val next = try {
-            builder.uniform("uRes", width, height)
-            builder.uniform("uTime", t)
-            builder.uniform("uBg", c[0], c[1], c[2])
-            builder.uniform("uC1", c[3], c[4], c[5])
-            builder.uniform("uC2", c[6], c[7], c[8])
-            builder.uniform("uC3", c[9], c[10], c[11])
-            builder.uniform("uC4", c[12], c[13], c[14])
-            builder.uniform("uDim", look.dim)
-            builder.uniform("uView", view[0], view[1], view[2], view[3])
+            set(builder)
             builder.makeShader()
         } catch (e: RuntimeException) {
             return null
@@ -379,18 +475,18 @@ private class SceneHolder private constructor(private val builder: RuntimeShader
     }
 
     companion object {
-        /** Skuggarna byggs en gång per scen och delas; null om Skia inte kunde bygga den. */
-        private val effects = HashMap<LiveScene, RuntimeEffect?>()
+        /** Skuggarna byggs en gång och delas; null om Skia inte kunde bygga den. */
+        private val effects = HashMap<String, RuntimeEffect?>()
 
-        fun create(scene: LiveScene): SceneHolder? {
+        fun create(key: String, sksl: String): ShaderHolder? {
             val effect = synchronized(effects) {
-                effects.getOrPut(scene) {
-                    runCatching { RuntimeEffect.makeForShader(scene.sksl) }
-                        .onFailure { System.err.println("Scenen ${scene.label} gick inte att bygga: ${it.message}") }
+                effects.getOrPut(key) {
+                    runCatching { RuntimeEffect.makeForShader(sksl) }
+                        .onFailure { System.err.println("Skuggaren $key gick inte att bygga: ${it.message}") }
                         .getOrNull()
                 }
             } ?: return null
-            return runCatching { SceneHolder(RuntimeShaderBuilder(effect)) }.getOrNull()
+            return runCatching { ShaderHolder(RuntimeShaderBuilder(effect)) }.getOrNull()
         }
     }
 }

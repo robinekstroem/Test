@@ -64,6 +64,13 @@ internal fun FireScene(state: AppState, look: FireLook, modifier: Modifier = Mod
             val volume = if (look == FireLook.BACKDROP && !settings.backdropSound) 0f else settings.volume / 100f
             // Eget lager: en ny bild i filmen ritar inte om resten av brasan.
             FireVideo(file, volume, Modifier.fillMaxSize().graphicsLayer())
+            // Gnistor, glöd och värme ovanpå filmen, i filmens fart; svagare bakom sidorna.
+            if (settings.sparks) {
+                val start = remember { System.nanoTime() }
+                val area = film.fireArea
+                val fx = FireFx(area[0], area[1], area[2], area[3], film.slow, if (look == FireLook.FULL) 1f else FX_BACKDROP, start)
+                FireFxView(fx, Modifier.fillMaxSize(), running = state.nowPlaying == null)
+            }
         }
         if (look == FireLook.BACKDROP) {
             // Sidorna ovanpå behöver lugn bakgrund: mörkare, mest upptill där rubrikerna står.
@@ -227,6 +234,9 @@ private val CLOCK_WARM = Color(0xFFFFF1E2)
 private val SWEDISH_LOCALE: Locale = Locale.forLanguageTag("sv-SE")
 private val CLOCK_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", SWEDISH_LOCALE)
 private val DAY_FORMAT: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", SWEDISH_LOCALE)
+
+/** Gnistornas styrka bakom sidorna (1 i helskärm). */
+private const val FX_BACKDROP = 0.55f
 
 /** Skärmsläckaren: tonas fram långsamt, bort fort. */
 private const val SAVER_FIRE_IN_MS = 1_600

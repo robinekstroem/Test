@@ -1,0 +1,186 @@
+// Tv: en egen bild som lever, som bakgrund eller skärmsläckare. Ett panorama (bredare än skärmen)
+// syns i sin helhet: hela bredden, och har det en himmel står det längst ner och himlen fortsätter
+// uppåt. En smalare bild fyller skärmen och glider sakta fram och tillbaka. Har bilden en enfärgad himmel (uSky, uSkyAmount) blir den en levande himmel: djupare blå
+// upptill och ljusare mot horisonten, med moln som driver långsammare än bilden (de är längre bort)
+// och några fåglar som flyger förbi — bakom allt som står framför himlen, eftersom bara det som har
+// himlens färg byts. Grönt gräs längst ner får vind som drar förbi i vågor. Solen lyser varmt uppe i
+// hörnet och pollen svävar i ljuset. uDim gör allt mörkare bakom sidorna.
+uniform float2 uRes;
+uniform float uTime;
+uniform float2 uImgSize;
+// Himlens färg i bilden (0–1) och hur säker den är (0: ingen enfärgad himmel, inga moln eller fåglar).
+uniform float3 uSky;
+uniform float uSkyAmount;
+uniform float uDim;
+uniform shader uImage;
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(vec2 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 5; i++) {
+        v += vnoise(p) * a;
+        p = p * 2.03 + vec2(1.7, 9.2);
+        a *= 0.5;
+    }
+    return v;
+}
+
+vec3 img(vec2 p) {
+    return uImage.eval(p).rgb;
+}
+
+// Avståndet från punkten p till sträckan a–b.
+float segment(vec2 p, vec2 a, vec2 b) {
+    vec2 pa = p - a;
+    vec2 ba = b - a;
+    float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+    return length(pa - ba * h);
+}
+
+// Tre fåglar som flyger över himlen då och då, med vingslag. fc: bildpunkten, H: skärmens höjd.
+float birds(vec2 fc, float t, float W, float H) {
+    float ink = 0.0;
+    for (int i = 0; i < 3; i++) {
+        float fi = float(i);
+        float period = 38.0 + 17.0 * fi;
+        float ph = fract(t / period + fi * 0.37);
+        // Flyger in från vänster och ut till höger under halva varvet, sedan syns den inte.
+        float run = ph * 2.0;
+        if (run < 1.0) {
+            float y = H * (0.1 + 0.17 * hash12(vec2(fi, floor(t / period + fi * 0.37)))) + sin(t * 0.9 + fi) * H * 0.012;
+            vec2 c = vec2(mix(-0.06, 1.06, run) * W, y);
+            float span = H * (0.0085 + 0.003 * fi);
+            float flap = sin(t * (5.5 + fi) + fi * 2.0);
+            vec2 d = (fc - c) / span;
+            vec2 tipL = vec2(-1.0, -0.15 - 0.55 * flap);
+            vec2 tipR = vec2(1.0, -0.15 - 0.55 * flap);
+            vec2 mid = vec2(0.0, 0.18);
+            float dist = min(segment(d, mid, tipL), segment(d, mid, tipR)) * span;
+            ink = max(ink, smoothstep(1.4, 0.4, dist));
+        }
+    }
+    return ink;
+}
+
+// Pollen och damm som svävar i solljuset: små, varma prickar som tindrar.
+vec3 motes(vec2 fc, float t, float H) {
+    vec3 col = vec3(0.0);
+    vec2 q = fc / H;
+    float cs = 0.09;
+    vec2 g = vec2(q.x - t * 0.006, q.y + t * 0.004) / cs;
+    vec2 gi = floor(g);
+    for (int j = 0; j < 9; j++) {
+        vec2 cell = gi + vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
+        float h = hash12(cell + 5.3);
+        if (h < 0.22) {
+            vec2 r = hash22(cell * 1.9 + 2.1);
+            vec2 pc = cell + vec2(0.5 + 0.35 * sin(t * 0.31 + r.x * 6.2832), 0.5 + 0.35 * cos(t * 0.23 + r.y * 6.2832));
+            vec2 ps = vec2(pc.x * cs + t * 0.006, pc.y * cs - t * 0.004);
+            float d = length(q - ps) * H;
+            float tw = 0.5 + 0.5 * sin(t * (0.8 + r.y) + h * 50.0);
+            col += vec3(1.0, 0.95, 0.82) * exp(-d * d / 2.2) * 0.22 * tw * tw;
+        }
+    }
+    return col;
+}
+
+vec4 mainImage(vec2 fc) {
+    float t = uTime;
+    float W = uRes.x;
+    float H = uRes.y;
+    vec2 off = vec2(0.0);
+    vec2 ip;
+    float outside = 0.0;
+    float sc = 1.0;
+    if (uImgSize.x / uImgSize.y > W / H * 1.02) {
+        // Ett panorama: hela bredden syns. Med himmel står bilden längst ner och himlen fortsätter
+        // uppåt; utan står den i mitten och kanterna tonar mot mörker.
+        float s = W / uImgSize.x;
+        sc = s;
+        float hImg = uImgSize.y * s;
+        float y0 = uSkyAmount > 0.5 ? H - hImg : (H - hImg) * 0.5;
+        ip = vec2(fc.x / s, (fc.y - y0) / s);
+        outside = max(-ip.y, ip.y - uImgSize.y) * s;
+    } else {
+        // Smalare än skärmen: fyller den (lite större, så att den kan röra sig) och glider sakta.
+        float s = max(W / uImgSize.x, H / uImgSize.y) * 1.035;
+        sc = s;
+        vec2 slack = max(uImgSize - uRes / s, vec2(0.0));
+        float period = max(80.0, max(slack.x, slack.y) / 9.0);
+        float ph = 0.5 - 0.5 * cos(t * 6.2832 / period);
+        float phy = 0.5 + 0.5 * sin(t * 6.2832 / (period * 1.37) + 1.1);
+        off = slack * vec2(ph, phy);
+        ip = off + fc / s;
+    }
+    vec2 uv = ip / uImgSize;
+
+    vec3 col = img(ip);
+    // Utanför bilden (utan himmel att fortsätta): kanten tonar mot mörker.
+    col *= exp(-max(outside, 0.0) / H * 9.0 * (1.0 - uSkyAmount));
+    float sky = (1.0 - smoothstep(0.035, 0.11, length(col - uSky))) * uSkyAmount;
+
+    // Gräset: grönt och i bildens nedre del. Vinden drar förbi i vågor som ljusnar strån.
+    float green = smoothstep(0.015, 0.07, col.g - max(col.r, col.b) * 0.95) * smoothstep(0.5, 0.7, uv.y) * (1.0 - sky);
+    if (green > 0.001) {
+        float gust = vnoise(vec2(ip.x * 0.0012 - t * 0.12, 3.1));
+        float wave = sin(ip.x * 0.009 - t * 1.1 + 2.5 * vnoise(ip * 0.003 + vec2(t * 0.05, 0.0)));
+        col *= 1.0 + (0.05 + 0.07 * gust) * wave * green;
+        col += vec3(0.03, 0.035, 0.0) * max(wave, 0.0) * gust * green;
+    }
+
+    if (sky > 0.001) {
+        // Himlen: djupare blå upptill, ljusare mot horisonten.
+        float h = uv.y;
+        vec3 sk = uSky * mix(0.84, 1.07, smoothstep(0.0, 0.75, h)) + vec3(0.05, 0.055, 0.045) * smoothstep(0.3, 0.8, h);
+        // Molnen är längre bort: de följer bara med en del när bilden glider, och vinden för dem.
+        // Stora, glesa och mest högt upp på skärmen.
+        vec2 cp = (fc + off * sc * 0.4) / H + vec2(-t * 0.004, 0.0);
+        vec2 cq = cp * vec2(1.25, 2.6);
+        float c = fbm(cq + vec2(0.0, 2.3));
+        float high = smoothstep(0.85, 0.1, fc.y / H);
+        float cover = smoothstep(0.61 - 0.06 * high, 0.7 - 0.05 * high, c) * smoothstep(0.78, 0.18, h) * (0.35 + 0.65 * high);
+        // Ljusare ovansida, gråare undersida.
+        float top = fbm(cq + vec2(0.0, 2.3) - vec2(0.0, 0.07));
+        vec3 cloud = mix(vec3(0.7, 0.77, 0.85), vec3(1.0, 0.995, 0.98), smoothstep(0.42, 0.72, top));
+        sk = mix(sk, cloud, cover * 0.86);
+        float ink = birds(fc, t, W, H);
+        sk = mix(sk, vec3(0.08, 0.1, 0.13), ink * 0.85);
+        col = mix(col, sk, sky);
+    }
+
+    // Solen: ett varmt sken uppe till höger som andas sakta.
+    vec2 sp = vec2(fc.x - W * 0.88, fc.y + H * 0.14) / H;
+    col += vec3(1.0, 0.92, 0.75) * exp(-dot(sp, sp) / 0.2) * (0.13 + 0.02 * sin(t * 0.37));
+    col += motes(fc, t, H);
+
+    col *= 1.0 - 0.55 * uDim;
+    col += (hash12(fc + fract(t * 7.0) * 61.0) - 0.5) / 255.0;
+    return vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+
+half4 main(float2 fragCoord) {
+    return half4(mainImage(fragCoord));
+}

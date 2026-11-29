@@ -1,0 +1,144 @@
+// Tv: gnistor, glöd och värme ovanpå brasans film. Ritas varje bildruta ovanpå filmen och läggs
+// till ljuset i den (inget täcks över): utdata är förmultiplicerad färg med alfa 0, alltså ren
+// addition. Tre lager gnistor som stiger ur elden i olika fart och storlek, svajar, tindrar och
+// svalnar från gulvitt till orange och mörkrött innan de slocknar; några mjuka, oskarpa glödkorn
+// som svävar närmare kameran; och ett varmt sken från elden som andas sakta. Allt rör sig i
+// filmens fart (uSlow), så att gnistorna är lika lugna som lågorna.
+uniform float2 uRes;
+uniform float uTime;
+// Elden i bilden: vänster och höger kant (del av bredden), lågornas topp (del av höjden, uppifrån)
+// och hur högt gnistorna når (del av höjden).
+uniform float4 uFire;
+// Filmens fart: 0.5 = halv fart.
+uniform float uSlow;
+// Hur mycket som syns: 1 i helskärm, mindre bakom sidorna.
+uniform float uAmount;
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+}
+
+float vnoise(float x) {
+    float i = floor(x);
+    float f = fract(x);
+    float u = f * f * (3.0 - 2.0 * f);
+    return mix(hash12(vec2(i, 1.7)), hash12(vec2(i + 1.0, 1.7)), u);
+}
+
+// Gnistans färg när den svalnar (0 = nyfödd och het, 1 = nästan slocknad).
+vec3 ember(float cool) {
+    vec3 hot = vec3(1.0, 0.86, 0.58);
+    vec3 warm = vec3(1.0, 0.48, 0.12);
+    vec3 red = vec3(0.75, 0.16, 0.03);
+    return cool < 0.5 ? mix(hot, warm, cool * 2.0) : mix(warm, red, cool * 2.0 - 1.0);
+}
+
+// Ett lager gnistor. q: punkten i höjdenheter (y nedåt). Rutor om cs som stiger med farten v
+// (höjder per sekund); i var tionde ruta ungefär bor en gnista. px: en bildpunkt i höjdenheter.
+vec3 sparks(vec2 q, float t, float cs, float v, float size, float density, float seed, vec2 base, float halfW, float reach, float px) {
+    vec3 col = vec3(0.0);
+    vec2 g = vec2(q.x, q.y + t * v) / cs;
+    vec2 gi = floor(g);
+    for (int j = 0; j < 9; j++) {
+        vec2 cell = gi + vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
+        float h = hash12(cell + seed);
+        if (h < density) {
+            vec2 r = hash22(cell * 1.31 + seed);
+            float ph = r.x * 6.2832;
+            // Svajet: långsamt åt sidan, och ett snabbare darr.
+            float sway = 0.32 * sin(t * (0.7 + 0.6 * r.y) + ph) + 0.08 * sin(t * (3.1 + 2.0 * r.x) + ph * 3.0);
+            vec2 pc = vec2(cell.x + 0.5 + sway, cell.y + 0.3 + 0.4 * r.y);
+            vec2 ps = vec2(pc.x * cs, pc.y * cs - t * v);
+            // Hur högt över lågorna (0) mot taket (1) den kommit, och hur långt den hinner.
+            float rise = (base.y - ps.y) / reach;
+            // Driver åt sidan ju högre den kommer, åt sitt eget håll.
+            ps.x += (r.x - 0.5) * 0.5 * max(rise, 0.0) * reach;
+            float life = 0.5 + 0.5 * fract(h * 17.3);
+            // Föds över elden, och sprids lite åt sidorna ju högre den kommer.
+            float side = abs(ps.x - base.x) / (halfW * (1.0 + max(rise, 0.0) * 1.4));
+            // Elden sprakar i omgångar: ibland flera gnistor, ibland ingen.
+            float born = t - rise * reach / v;
+            float burst = 0.3 + 0.7 * smoothstep(0.35, 0.7, vnoise(born * 0.55 + seed));
+            if (rise > -0.04 && rise < life && side < 1.0 && burst > 0.0) {
+                float fade = smoothstep(-0.04, 0.03, rise) * pow(1.0 - rise / life, 0.8) * smoothstep(1.0, 0.7, side) * burst;
+                float tw = 0.65 + 0.35 * sin(t * (11.0 + 9.0 * r.x) + ph * 5.0);
+                vec2 d = (q - ps) / px;
+                // Rörelseoskärpa: utdragen på höjden.
+                d.y /= 1.0 + v * 7.0;
+                float d2 = dot(d, d);
+                float core = exp(-d2 / (size * size));
+                float halo = exp(-sqrt(d2) / (size * 3.6)) * 0.3;
+                col += ember(pow(rise / life, 1.6)) * (core * 2.4 + halo) * fade * tw;
+            }
+        }
+    }
+    return col;
+}
+
+// Oskarpa glödkorn närmare kameran: stora, mjuka och svaga, med en ljusare kant.
+vec3 bokeh(vec2 q, float t, float aspect, float px) {
+    vec3 col = vec3(0.0);
+    float cs = 0.21;
+    vec2 g = vec2(q.x + t * 0.004, q.y + t * 0.018) / cs;
+    vec2 gi = floor(g);
+    for (int j = 0; j < 9; j++) {
+        vec2 cell = gi + vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
+        float h = hash12(cell + 91.7);
+        if (h < 0.16) {
+            vec2 r = hash22(cell * 1.7 + 4.2);
+            vec2 pc = cell + vec2(0.5 + 0.3 * sin(t * 0.21 + r.x * 6.2832), 0.5 + 0.3 * cos(t * 0.17 + r.y * 6.2832));
+            vec2 ps = vec2(pc.x * cs - t * 0.004, pc.y * cs - t * 0.018);
+            float rad = (10.0 + 18.0 * r.y) * px;
+            float d = length(q - ps);
+            float disc = smoothstep(rad, rad * 0.82, d);
+            float rim = smoothstep(rad * 0.55, rad * 0.95, d) * disc;
+            // Mest upptill och åt sidorna, aldrig mitt i elden; tänds och slocknar sakta.
+            float where = smoothstep(1.0, 0.45, q.y) * (0.45 + 0.55 * smoothstep(0.08, 0.35, abs(q.x / aspect - 0.5)));
+            float pulse = 0.5 + 0.5 * sin(t * (0.25 + 0.2 * r.x) + h * 40.0);
+            col += vec3(1.0, 0.55, 0.2) * (disc * 0.05 + rim * 0.05) * where * pulse;
+        }
+    }
+    return col;
+}
+
+vec4 mainImage(vec2 fc) {
+    float W = uRes.x;
+    float H = uRes.y;
+    float aspect = W / H;
+    float px = 1.0 / H;
+    // Filmens fart: en lugn brasa har lugna gnistor.
+    float t = uTime * uSlow;
+    vec2 q = fc / H;
+    vec2 base = vec2((uFire.x + uFire.y) * 0.5 * aspect, uFire.z);
+    float halfW = max((uFire.y - uFire.x) * 0.5 * aspect, 0.02);
+    float reach = max(uFire.w, 0.05);
+
+    vec3 col = vec3(0.0);
+    // Tre lager: små och snabba, mellan, och några större och långsammare.
+    col += sparks(q, t, 0.05, 0.42, 1.5, 0.2, 3.1, base, halfW * 0.8, reach, px);
+    col += sparks(q, t + 7.0, 0.075, 0.31, 2.1, 0.16, 17.9, base, halfW * 0.9, reach * 0.85, px);
+    col += sparks(q, t + 13.0, 0.11, 0.22, 2.8, 0.12, 41.3, base, halfW, reach * 0.7, px) * 0.85;
+    col += bokeh(q, t, aspect, px);
+
+    // Skenet från elden: andas sakta, som när lågorna växer och sjunker.
+    float breathe = 0.7 + 0.3 * (0.6 * vnoise(t * 0.9) + 0.4 * vnoise(t * 2.3 + 5.0));
+    vec2 dg = (q - vec2(base.x, base.y + 0.06)) / vec2(halfW * 2.4 + 0.25, 0.55);
+    col += vec3(1.0, 0.42, 0.1) * 0.05 * exp(-dot(dg, dg)) * breathe;
+
+    // En aning brus där skenet är, så att det inte blir trappsteg i mörkret (OLED).
+    float lift = max(col.r, max(col.g, col.b));
+    col += (hash12(fc + fract(uTime * 7.0) * 61.0) - 0.5) / 255.0 * min(lift * 40.0, 1.0);
+    return vec4(max(col * uAmount, vec3(0.0)), 0.0);
+}
+
+half4 main(float2 fragCoord) {
+    return half4(mainImage(fragCoord));
+}

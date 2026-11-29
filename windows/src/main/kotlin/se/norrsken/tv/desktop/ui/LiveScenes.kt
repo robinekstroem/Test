@@ -1,20 +1,36 @@
 package se.norrsken.tv.desktop.ui
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import se.norrsken.tv.desktop.AppState
+import java.io.File
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Levande scener från Polarnatt (launchern): Våg, Vatten och Lava. Grafikkortet
@@ -53,7 +69,7 @@ enum class LiveScene(
     ),
     LAVA(
         "Lava",
-        "Sidenbandet fyllt med glödande lava. Skorpan spricker och gnistor flyger.",
+        "Ett band av svart, stelnad lava med tunna, glödande sprickor som sakta andas.",
         0x070201, 0xFF4A0D, 0xFFB02E, 0xFFF1C9, 0x2A0A04,
         6f,
         Color(0xFFFFF1E2),
@@ -89,13 +105,160 @@ enum class LiveScene(
 
 private fun channel(rgb: Int, shift: Int): Float = ((rgb shr shift) and 0xFF) / 255f
 
-/** Tv:ns skärmsläckare: omslagsväggen, brasan eller en av scenerna ([scene]). */
+/**
+ * Gnistorna ovanpå brasan (gnistor.agsl): var elden är i bilden (vänster och
+ * höger kant som del av bredden, lågornas topp och hur högt gnistorna når som
+ * del av höjden), filmens fart, hur mycket som syns, och när de började
+ * (System.nanoTime), så att de inte börjar om när ytan byggs om.
+ */
+internal data class FireFx(
+    val x0: Float,
+    val x1: Float,
+    val top: Float,
+    val reach: Float,
+    val slow: Float,
+    val amount: Float,
+    val start: Long,
+) {
+    /** Sekunder sedan gnistorna började, vid [nanos]. */
+    fun time(nanos: Long): Float = ((nanos - start).coerceAtLeast(0L) / 1e9).toFloat()
+}
+
+/** Tv:ns skärmsläckare: omslagsväggen, brasan, en av scenerna ([scene]) eller de egna bilderna. */
 enum class SaverStyle(val label: String, val scene: LiveScene? = null) {
     WALL("Omslagsväggen"),
     FIRE("Brasan"),
     WAVE("Våg", LiveScene.WAVE),
     WATER("Vatten", LiveScene.WATER),
     LAVA("Lava", LiveScene.LAVA),
+    PICTURES("Egna bilder"),
+}
+
+/**
+ * Himlen i en egen bild: färgen (0–1) och hur säker den är, 0–1. Räknas på
+ * bildens översta rader: är de nästan lika är det en enfärgad himmel, och då
+ * blir den levande (moln, fåglar) och ett panorama ställs längst ner med
+ * himlen fortsatt uppåt. Annars 0, och bilden lever ändå (sol, pollen, vind).
+ */
+data class SkyKey(val r: Float, val g: Float, val b: Float, val amount: Float) {
+    companion object {
+        val NONE = SkyKey(0f, 0f, 0f, 0f)
+
+        fun of(image: ImageBitmap): SkyKey = runCatching {
+            val rows = (image.height * 0.08f).toInt().coerceIn(1, image.height)
+            val map = image.toPixelMap(0, 0, image.width, rows)
+            val stepX = maxOf(1, image.width / 480)
+            val stepY = maxOf(1, rows / 24)
+            var n = 0
+            val sum = DoubleArray(3)
+            val squares = DoubleArray(3)
+            var y = 0
+            while (y < rows) {
+                var x = 0
+                while (x < image.width) {
+                    val c = map[x, y]
+                    val v = doubleArrayOf(c.red * 255.0, c.green * 255.0, c.blue * 255.0)
+                    for (i in 0..2) {
+                        sum[i] += v[i]
+                        squares[i] += v[i] * v[i]
+                    }
+                    n++
+                    x += stepX
+                }
+                y += stepY
+            }
+            if (n == 0) return NONE
+            val mean = DoubleArray(3) { sum[it] / n }
+            val spread = (0..2).maxOf { sqrt((squares[it] / n - mean[it] * mean[it]).coerceAtLeast(0.0)) }
+            val amount = (1.0 - (spread - 4.0) / 10.0).coerceIn(0.0, 1.0).toFloat()
+            SkyKey((mean[0] / 255.0).toFloat(), (mean[1] / 255.0).toFloat(), (mean[2] / 255.0).toFloat(), amount)
+        }.getOrDefault(NONE)
+    }
+}
+
+/** En egen bild, inläst för att leva: bilden och dess himmel. */
+internal class LivingPicture(val path: String, val image: ImageBitmap, val sky: SkyKey)
+
+/** Hur mycket mörkare en levande bild är (skuggarens uDim): bakom sidorna en del, annars inte. */
+internal val SceneLook.pictureDim: Float get() = if (this == SceneLook.BACKDROP) PICTURE_BACKDROP_DIM else 0f
+
+/** De egna bilderna, inlästa i full storlek (för tv:n) med sina himlar. Laddas i bakgrunden. */
+@Composable
+internal fun rememberLivingPictures(paths: List<String>): List<LivingPicture> {
+    var pictures by remember(paths) { mutableStateOf<List<LivingPicture>>(emptyList()) }
+    LaunchedEffect(paths) {
+        pictures = withContext(Dispatchers.IO) {
+            paths.mapNotNull { path ->
+                runCatching {
+                    val image = Images.decodeFile(File(path).readBytes(), PICTURE_MAX_SIDE)
+                    LivingPicture(path, image, SkyKey.of(image))
+                }.getOrNull()
+            }
+        }
+    }
+    return pictures
+}
+
+/**
+ * De egna bilderna, levande ([LivingPictureView]), en i taget: byter till nästa
+ * med en långsam övertoning var tredje minut. [running] falskt: står still.
+ */
+@Composable
+internal fun LivingPictures(paths: List<String>, look: SceneLook, running: Boolean, modifier: Modifier = Modifier) {
+    val pictures = rememberLivingPictures(paths)
+    if (pictures.isEmpty()) return
+    var index by remember(pictures) { mutableIntStateOf(0) }
+    LaunchedEffect(pictures, running) {
+        if (pictures.size > 1 && running) {
+            while (true) {
+                delay(PICTURE_SWITCH_MS)
+                index = (index + 1) % pictures.size
+            }
+        }
+    }
+    Crossfade(
+        targetState = pictures[index.coerceIn(0, pictures.lastIndex)],
+        animationSpec = tween(PICTURE_FADE_MS),
+        modifier = modifier,
+        label = "bild",
+    ) { picture ->
+        LivingPictureView(picture.image, picture.sky, look, Modifier.fillMaxSize(), running)
+    }
+}
+
+/**
+ * De egna bilderna bakom sidorna, levande, med temats färger ovanpå — lättare
+ * än för stillbilderna, så att livet syns, men så att texten går att läsa.
+ */
+@Composable
+internal fun LivingBackdrop(paths: List<String>, running: Boolean, modifier: Modifier = Modifier) {
+    if (paths.isEmpty()) return
+    val palette = LocalPalette.current
+    Box(modifier.fillMaxSize()) {
+        LivingPictures(paths, SceneLook.BACKDROP, running, Modifier.fillMaxSize())
+        Spacer(
+            Modifier.fillMaxSize().drawBehind {
+                drawRect(Brush.verticalGradient(listOf(palette.background.copy(alpha = 0.3f), palette.background.copy(alpha = 0.62f))))
+            },
+        )
+    }
+}
+
+/**
+ * Skärmsläckaren med de egna bilderna, levande och i full ljusstyrka, med
+ * klockan uppe till höger (i ett panorama är det himmel där).
+ */
+@Composable
+internal fun PictureSaver(state: AppState, saver: SaverControl) {
+    KeepTvAwake(state)
+    SaverFade(state, saver) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            LivingPictures(state.backgrounds, SceneLook.FULL, running = state.appVisible, modifier = Modifier.fillMaxSize())
+            if (state.fire.clock) {
+                SaverClock(Color(0xFFF7FAFF), Modifier.align(Alignment.TopEnd).padding(top = 40.dp, end = 52.dp))
+            }
+        }
+    }
 }
 
 /** Hur en scen visas: i helskärm, bakom sidorna (mörkare) eller som en liten bild i Inställningar. */
@@ -131,6 +294,12 @@ internal object SceneClock {
     @Synchronized
     fun release() {
         users = (users - 1).coerceAtLeast(0)
+    }
+
+    /** Sekunder sedan klockan började, vid [nanos] (de levande bilderna). */
+    fun seconds(nanos: Long): Float {
+        frozenAt?.let { return it + PICTURE_PREVIEW_SECONDS }
+        return ((nanos - start).coerceAtLeast(0L) / 1e9).toFloat()
     }
 
     /** Scenens tid i sekunder vid [nanos] (System.nanoTime). */
@@ -210,6 +379,19 @@ internal fun SceneSaver(state: AppState, scene: LiveScene, saver: SaverControl) 
 }
 
 private const val TWO_PI = (2.0 * PI).toFloat()
+
+/** De egna bilderna läses in i högst den här storleken: skarpt på en 4K-tv. */
+private const val PICTURE_MAX_SIDE = 3840
+
+/** Så ofta nästa egna bild tar över, och hur länge övertoningen tar. */
+private const val PICTURE_SWITCH_MS = 3 * 60_000L
+private const val PICTURE_FADE_MS = 2_500
+
+/** Hur mycket mörkare en levande bild är bakom sidorna. */
+private const val PICTURE_BACKDROP_DIM = 0.55f
+
+/** De levande bildernas tid i förhandsbilderna. */
+private const val PICTURE_PREVIEW_SECONDS = 25f
 
 /** Så många skärmbredder av scenen syns på tv:n (telefonen visar en). */
 private const val SCENE_ZOOM = 2.6f

@@ -6,6 +6,10 @@
 // glasig basalt som lyses upp av glöden under. Mitten av bandet är hetare än kanterna. Runt bandet
 // glöder luften, rök stiger och lyses underifrån och gnistor flyger upp. Laddar telefonen är bandet
 // kallnad sten bortom batterinivån – lavan smälter fram genom den, med en vitglödande front.
+//
+// Tv-versionen är lugnare och mer verklig: större plattor av svart basalt, tunna sprickor som
+// glöder djupt orange och röd (somliga har svalnat), sällsynta smälta partier, en svag värme
+// i luften och ingen gnistregn. Allt rör sig långsammare.
 uniform float2 uRes;
 uniform float uTime;
 uniform vec3 uBg;
@@ -67,7 +71,7 @@ float fbm3(vec2 p) {
 vec3 glow(float T, vec3 c1, vec3 c2, vec3 lt) {
     float t2 = T * T;
     float t4 = t2 * t2;
-    return c1 * t2 * 2.2 + c2 * t4 * 3.0 + lt * t4 * t4 * 5.5;
+    return c1 * t2 * 1.9 + c2 * t4 * 2.0 + lt * t4 * t4 * 1.6;
 }
 
 // Skorpans plattor: sprickans bredd (F2 − F1), plattans eget slumptal (för dess temperatur) och
@@ -83,7 +87,7 @@ vec4 plates(vec2 q, float t) {
     for (int j = 0; j < 9; j++) {
         vec2 o = vec2(float(j - (j / 3) * 3) - 1.0, float(j / 3) - 1.0);
         vec2 h = hash22(g + o);
-        vec2 pt = o + 0.5 + 0.38 * sin(t * (0.25 + 0.2 * h) + h * 6.2832);
+        vec2 pt = o + 0.5 + 0.3 * sin(t * (0.1 + 0.08 * h) + h * 6.2832);
         vec2 r = pt - f;
         float d = dot(r, r);
         if (d < d1) {
@@ -174,9 +178,9 @@ vec4 mainImage(vec2 fc) {
     float heatHere = mix(0.32, 1.0, smoothstep(xf + 0.16, xf - 0.1, p.x));
 
     // Rummet: nästan svart, med luft som glöder nära bandet och mest under det (värmen stiger).
-    vec3 col = bg + c4 * 0.25 * exp(-length(p - vec2(-0.3, hh * 0.9)) / 0.8);
-    float near = exp(-max(edge, 0.0) / 0.09);
-    col += c1 * 0.12 * near * heatHere + c4 * 0.35 * exp(-max(edge, 0.0) / 0.25) * heatHere;
+    vec3 col = bg + c4 * 0.12 * exp(-length(p - vec2(-0.3, hh * 0.9)) / 0.8);
+    float near = exp(-max(edge, 0.0) / 0.07);
+    col += c1 * 0.045 * near * heatHere + c4 * 0.16 * exp(-max(edge, 0.0) / 0.22) * heatHere;
     // Röken som stiger över bandet, lyst underifrån av glöden.
     float above = -dc;
     if (above > -0.05 && above < 0.75) {
@@ -184,7 +188,7 @@ vec4 mainImage(vec2 fc) {
         float sm = fbm3(sp + vec2(fbm3(sp * 1.7 + t * 0.03) * 0.8, 0.0));
         float rise = smoothstep(-0.05, 0.08, above) * exp(-above / 0.32);
         float lit = exp(-max(above, 0.0) / 0.18);
-        col += mix(c4, c1, lit * 0.6) * pow(sm, 2.4) * rise * (0.5 + 0.9 * lit) * heatHere;
+        col += mix(c4, c1, lit * 0.4) * pow(sm, 2.6) * rise * (0.2 + 0.35 * lit) * heatHere;
     }
 
     float cover = smoothstep(1.3 * px, -1.3 * px, edge);
@@ -207,21 +211,29 @@ vec4 mainImage(vec2 fc) {
         float across = la / Wd;
 
         // Skorpan: plattor som driver med flödet, vridna av brus.
-        vec2 uvl = vec2((p.x - flow) * 11.0, around * 1.25);
-        vec2 warp = vec2(fbm3(uvl * 0.55 + vec2(0.0, t * 0.05)), fbm3(uvl * 0.55 + vec2(5.2, -t * 0.04))) - 0.5;
+        vec2 uvl = vec2((p.x - flow) * 6.5, around * 0.85);
+        vec2 warp = vec2(fbm3(uvl * 0.55 + vec2(0.0, t * 0.025)), fbm3(uvl * 0.55 + vec2(5.2, -t * 0.02))) - 0.5;
         vec2 q = uvl + warp * 1.6;
         vec4 pl = plates(q, t);
         float crack = pl.x;
         // Var lavan är helt smält (inga plattor): stora strömmar som sakta byter plats.
-        float melt = smoothstep(0.52, 0.78, fbm3(vec2((p.x - flow * 1.2) * 3.2, around * 0.6) + vec2(t * 0.03, 1.3)));
+        float melt = smoothstep(0.64, 0.86, fbm3(vec2((p.x - flow * 1.2) * 2.4, around * 0.5) + vec2(t * 0.015, 1.3)));
         // Temperaturen: sprickorna heta, plattorna svala, mitten och det tjocka hetare än kanterna.
         float core = 1.0 - 0.45 * across * across;
-        float flick = 0.88 + 0.12 * vnoise(q * 1.7 + t * 1.3);
-        float hotCrack = exp(-crack / 0.045) * flick;
-        float warmEdge = exp(-crack / 0.16) * 0.35;
-        float plateT = 0.1 + 0.16 * pl.y * pl.y * pl.y;
-        float T = max(max(hotCrack * 1.08, warmEdge), plateT);
-        T = mix(T, 0.95 + 0.1 * vnoise(q * 0.8 - t * 0.4), melt * 0.85);
+        float flick = 0.9 + 0.1 * vnoise(q * 1.7 + t * 0.45);
+        // Somliga sprickor har svalnat: de glöder knappt. Andra andas sakta.
+        float alive = smoothstep(0.3, 0.72, vnoise(q * 0.45 + vec2(t * 0.03, 2.7)));
+        float breathe = 0.88 + 0.12 * sin(t * 0.35 + q.x * 0.4);
+        float hotCrack = exp(-crack / 0.028) * flick * mix(0.3, 1.0, alive) * breathe;
+        float warmEdge = exp(-crack / 0.09) * 0.32 * mix(0.35, 1.0, alive);
+        float plateT = 0.06 + 0.1 * pl.y * pl.y * pl.y;
+        float T = max(max(hotCrack * 1.06, warmEdge), plateT);
+        // Smält lava är inte jämn: den flyter i strimmor, med tunna mörkare hinnor som driver med.
+        float mx = (p.x - flow * 1.6) * 9.0;
+        float streak = fbm3(vec2(mx, around * 1.6 + sin(mx * 0.55) * 0.4) + vec2(0.0, t * 0.02));
+        float skin = smoothstep(0.55, 0.72, fbm3(vec2(mx * 1.8, around * 2.4) + vec2(4.0, -t * 0.01)));
+        float mT = 0.7 + 0.32 * streak - 0.22 * skin;
+        T = mix(T, mT, melt * 0.75);
         T *= core * mix(0.86, 1.06, smoothstep(0.2, 0.9, N.z));
         // Kallnad sten bortom fronten (laddningen): sprickorna slocknar nästan, plattorna svarta.
         // Fronten är ojämn – lavan smälter fram snabbast längs sprickorna.
@@ -238,47 +250,32 @@ vec4 mainImage(vec2 fc) {
         // Skorpans yta: buckig (högre mot plattans mitt), lite skrovlig och glasig.
         float crust = 1.0 - smoothstep(0.55, 0.95, T);
         float dome = smoothstep(0.0, 0.25, crack);
-        vec2 bump = pl.zw * dome * 0.55 + (vec2(vnoise(q * 6.0), vnoise(q * 6.0 + 9.1)) - 0.5) * 0.35;
+        vec2 bump = pl.zw * dome * 0.35 + (vec2(vnoise(q * 6.0), vnoise(q * 6.0 + 9.1)) - 0.5) * 0.12;
         vec3 Nb = normalize(N + vec3(bump.x * cosS, bump.y, 0.0) * crust);
         vec3 Lk = normalize(vec3(-0.35, -0.75, 0.56));
         float dif = max(dot(Nb, Lk), 0.0);
         vec3 Hk = normalize(Lk + vec3(0.0, 0.0, 1.0));
         float nh = max(dot(Nb, Hk), 0.0);
-        vec3 rock = vec3(0.022, 0.019, 0.018) * (0.25 + dif * 0.9);
+        vec3 rock = vec3(0.016, 0.015, 0.015) * (0.25 + dif * 0.9);
         // Glöden underifrån lyser upp skorpan nära sprickorna.
         rock += glow(min(T + 0.25, 1.0), c1, c2, lt) * 0.06 * warmEdge;
-        float sheen = pow(nh, 90.0) * 0.22 + pow(nh, 14.0) * 0.015;
+        float sheen = pow(nh, 120.0) * 0.08 + pow(nh, 18.0) * 0.006;
         float fres = pow(1.0 - clamp(Nb.z, 0.0, 1.0), 4.0);
-        vec3 surf = rock * crust + mix(vec3(0.45, 0.44, 0.46), c2 * 0.6, 0.3) * sheen * (0.25 + 0.75 * crust) + mix(c4, c1, 0.2) * fres * 0.3;
+        vec3 surf = rock * crust + mix(vec3(0.45, 0.44, 0.46), c2 * 0.6, 0.3) * sheen * (0.25 + 0.75 * crust) + mix(c4, c1, 0.2) * fres * 0.12;
         // Den smälta lavan är blank: en våt glans där den inte har stelnat.
-        surf += lt * pow(nh, 140.0) * 0.5 * (1.0 - crust);
+        surf += lt * pow(nh, 140.0) * 0.25 * (1.0 - crust);
         vec3 lava = surf + glow(T, c1, c2, lt);
         // Kanten mot rummet: tunn glöd där ytan vänder sig bort.
-        lava += c1 * pow(1.0 - clamp(N.z, 0.0, 1.0), 3.0) * 0.25 * heatHere;
+        lava += c1 * pow(1.0 - clamp(N.z, 0.0, 1.0), 3.0) * 0.035 * heatHere;
         col = mix(col, lava, cover);
     }
     // Ett varmt sken precis kring bandet (ljuset som lavan sprider i luften).
-    col += c1 * exp(-max(edge, 0.0) / 0.018) * 0.12 * (1.0 - cover) * heatHere;
+    col += c1 * exp(-max(edge, 0.0) / 0.015) * 0.025 * (1.0 - cover) * heatHere;
     // Frontens sken när telefonen laddar.
     if (on * (1.0 - full) > 0.001) {
         vec2 hp = vec2(xf, cy);
         vec2 dh = p - hp;
         col += mix(c2, lt, 0.4) * exp(-dot(dh, dh) / 0.006) * 0.35 * on * (1.0 - full);
-    }
-
-    // Gnistor som flyger upp från bandet och slocknar.
-    if (-dc > -0.02 && -dc < 0.42) {
-        vec2 gq = vec2(p.x * 30.0, p.y * 30.0 + t * 2.1);
-        vec2 gg = floor(gq);
-        float gh = hash12(gg);
-        if (gh < 0.035) {
-            vec2 gp = gg + vec2(0.5 + 0.3 * sin(t * 2.0 + gh * 140.0), hash12(gg + 2.0));
-            vec2 dv = gq - gp;
-            float spark = exp(-(dv.x * dv.x) / 0.0025 - (dv.y * dv.y) / (dv.y > 0.0 ? 0.09 : 0.006));
-            float life = smoothstep(-0.02, 0.04, -dc) * exp(-max(-dc, 0.0) / 0.13) * heatHere;
-            float tw = 0.55 + 0.45 * sin(t * (9.0 + gh * 300.0) + gh * 900.0);
-            col += mix(c2, lt, 0.45) * spark * life * tw * 2.6;
-        }
     }
 
     // Där fingret håller i bandet glöder det till, och en avisering slår gnistor vid ikonen.

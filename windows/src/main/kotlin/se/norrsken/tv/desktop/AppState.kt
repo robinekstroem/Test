@@ -693,6 +693,7 @@ class AppState {
         // Äldre versioner hade bara brasans eget val: brasan, eller annars väggen.
         saverStyle = SaverStyle.entries.firstOrNull { it.name == loaded.third.saver }
             ?: if (fire.saver) SaverStyle.FIRE else SaverStyle.WALL
+        livingBackgrounds = loaded.third.livingBackgrounds
         lastVisitUtc = loaded.third.lastVisitUtc
         val visitStart = System.currentTimeMillis()
         newSinceUtc = if (lastVisitUtc > 0L) lastVisitUtc.coerceAtLeast(visitStart - NEW_MAX_AGE_MS) else visitStart - NEW_FIRST_RUN_MS
@@ -2685,6 +2686,23 @@ class AppState {
     /** Skärmsläckaren visar en scen (Våg, Vatten, Lava), och inte brasan. */
     val saverScene: LiveScene? get() = if (fireSaver) null else saverStyle.scene
 
+    /** Skärmsläckaren visar de egna bilderna, levande (och det finns några). */
+    val saverPictures: Boolean get() = !fireSaver && saverStyle == SaverStyle.PICTURES && backgrounds.isNotEmpty()
+
+    /** De egna bakgrundsbilderna lever (moln, fåglar, vind, sol). */
+    var livingBackgrounds by mutableStateOf(true)
+        private set
+
+    fun selectLivingBackgrounds(on: Boolean) {
+        livingBackgrounds = on
+        saveSettings()
+    }
+
+    /** Förhandsbilderna: visar de här bilderna som egna bakgrunder, direkt. */
+    internal fun previewBackgrounds(paths: List<String>) {
+        backgrounds = paths
+    }
+
     /** Ökar varje gång skärmsläckaren ska visas med en gång (knappen Visa nu); Shell visar den. */
     var saverRequest by mutableStateOf(0)
         private set
@@ -3825,6 +3843,7 @@ class AppState {
         disneyChoices = disneyChoices,
         fire = fire,
         saver = saverStyle.name,
+        livingBackgrounds = livingBackgrounds,
     )
 
     private fun saveSettings() {

@@ -51,6 +51,9 @@ import se.norrsken.tv.desktop.ui.SaverSettingsCard
 import se.norrsken.tv.desktop.ui.SaverStyle
 import se.norrsken.tv.desktop.ui.SceneClock
 import se.norrsken.tv.desktop.ui.SceneSaver
+import se.norrsken.tv.desktop.ui.PictureSaver
+import se.norrsken.tv.desktop.ui.FireFx
+import se.norrsken.tv.desktop.ui.FireFxView
 import se.norrsken.tv.desktop.ui.MenuStyle
 import se.norrsken.tv.desktop.ui.MenuStyleChooser
 import se.norrsken.tv.desktop.data.IntroReelItem
@@ -659,11 +662,36 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             settleMs = 4_000L,
             content = app,
         ),
+        // Gnistorna över mörker (Skia bygger skuggaren), och en levande egen bild — ett ritat
+        // panorama med enfärgad himmel och gräs — som bakgrund och som skärmsläckare.
+        Scene(
+            "gnistor",
+            settleMs = 1_500L,
+            content = {
+                Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF120806))) {
+                    FireFxView(FireFx(0.38f, 0.62f, 0.62f, 0.55f, 0.5f, 1f, 0L), Modifier.fillMaxSize())
+                }
+            },
+        ),
+        Scene(
+            "levande-bakgrund",
+            before = {
+                state.previewBackgrounds(listOf(previewPanorama().absolutePath))
+                screen(Screen.HOME)()
+            },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "levande-skarmslackare",
+            settleMs = 4_000L,
+            content = { TvTheme(state.theme) { PictureSaver(state, remember { SaverControl().also { it.start() } }) } },
+        ),
         Scene(
             "installningar-skarmslackare",
             before = {
                 screen(Screen.HOME)()
-                state.selectSaver(SaverStyle.WATER)
+                state.selectSaver(SaverStyle.PICTURES)
             },
             settleMs = 1_500L,
             content = {
@@ -677,6 +705,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
         Scene(
             "installningar-vagg",
             before = {
+                state.previewBackgrounds(emptyList())
                 state.selectSaver(SaverStyle.WALL)
                 state.selectWallStyle(WallStyle.SCENE_WATER)
             },
@@ -1369,4 +1398,50 @@ private class PreviewImages(private val server: HttpServer) {
         /** Bilden bakom spelaren. */
         fun still(): BufferedImage = landscape(WIDTH, HEIGHT, 0)
     }
+}
+
+/**
+ * Ett ritat panorama för förhandsbilderna (inga riktiga bilder i förrådet): enfärgad
+ * blå himmel, en stenmur, gräs och några figurer i färg, en av dem i luften.
+ */
+private fun previewPanorama(): File {
+    val file = File(System.getProperty("java.io.tmpdir"), "tv-panorama.png")
+    if (file.isFile) return file
+    val w = 3000
+    val h = 990
+    val surface = org.jetbrains.skia.Surface.makeRasterN32Premul(w, h)
+    val c = surface.canvas
+    val paint = org.jetbrains.skia.Paint()
+    c.clear(0xFF1687AC.toInt())
+    // Gräset: ljusare uppe, mörkare nedåt.
+    paint.shader = org.jetbrains.skia.Shader.makeLinearGradient(
+        0f, 700f, 0f, h.toFloat(),
+        intArrayOf(0xFF3E8F3A.toInt(), 0xFF2B6B33.toInt(), 0xFF173F2A.toInt()),
+    )
+    c.drawRect(org.jetbrains.skia.Rect.makeLTRB(0f, 700f, w.toFloat(), h.toFloat()), paint)
+    paint.shader = null
+    // En stenmur till vänster.
+    paint.color = 0xFF5C6670.toInt()
+    for (i in 0 until 9) {
+        val x = 40f + i * 95f
+        c.drawRRect(org.jetbrains.skia.RRect.makeLTRB(x, 590f + (i % 3) * 14f, x + 110f, 740f, 18f), paint)
+    }
+    // Figurer: kroppar och huvuden i olika färger, en av dem flygande.
+    val colors = intArrayOf(0xFFB8463C.toInt(), 0xFFE6D3A1.toInt(), 0xFF3B5A8C.toInt(), 0xFFD9D4CC.toInt(), 0xFF7A4E2D.toInt(), 0xFFC97BA0.toInt())
+    for (i in 0 until 12) {
+        val x = 120f + i * 235f + (i % 2) * 40f
+        val top = 470f + (i % 3) * 30f
+        paint.color = colors[i % colors.size]
+        c.drawRRect(org.jetbrains.skia.RRect.makeLTRB(x, top, x + 70f, top + 230f, 22f), paint)
+        paint.color = 0xFFF0C9A8.toInt()
+        c.drawCircle(x + 35f, top - 28f, 30f, paint)
+    }
+    paint.color = 0xFF9C5B2E.toInt()
+    c.drawRRect(org.jetbrains.skia.RRect.makeLTRB(1900f, 300f, 2080f, 360f, 26f), paint)
+    paint.color = 0xFFF0C9A8.toInt()
+    c.drawCircle(1880f, 320f, 30f, paint)
+    val data = surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)
+        ?: error("panoramat gick inte att koda")
+    file.writeBytes(data.bytes)
+    return file
 }

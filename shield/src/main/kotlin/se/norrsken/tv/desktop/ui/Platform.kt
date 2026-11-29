@@ -6,6 +6,10 @@ import se.norrsken.tv.shield.TvResolution
 import se.norrsken.tv.shield.TvDisplay
 import se.norrsken.tv.shield.RemoteInputServer
 import se.norrsken.tv.shield.SceneLink
+import se.norrsken.tv.shield.GlContent
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.foundation.background
 import androidx.compose.runtime.SideEffect
 import androidx.compose.foundation.layout.fillMaxSize
 import se.norrsken.tv.desktop.AppState
@@ -235,12 +239,60 @@ internal fun LiveSceneView(scene: LiveScene, look: SceneLook, modifier: Modifier
     )
     val link = remember { SceneLink() }
     link.onStarted = { started = true }
-    SideEffect { link.update(scene, look, running) }
+    SideEffect { link.update(GlContent.Scene(scene, look), running) }
     DisposableEffect(Unit) {
         SceneClock.acquire()
         onDispose { SceneClock.release() }
     }
     Box(modifier.sceneFallback(scene)) {
+        AndroidView(
+            factory = { context -> android.view.TextureView(context).also { link.bind(it) } },
+            modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown },
+        )
+    }
+}
+
+/**
+ * Gnistor, glöd och värme ovanpå brasans film ([fx]): OpenGL ES ritar dem i en
+ * genomskinlig TextureView ovanpå filmen. Står still när [running] är falskt.
+ */
+@Composable
+internal fun FireFxView(fx: FireFx, modifier: Modifier, running: Boolean = true) {
+    val link = remember { SceneLink() }
+    SideEffect { link.update(GlContent.Fx(fx), running) }
+    AndroidView(
+        factory = { context ->
+            android.view.TextureView(context).also {
+                it.isOpaque = false
+                link.bind(it)
+            }
+        },
+        modifier = modifier,
+    )
+}
+
+/**
+ * En egen bild som lever ([image], med himlen [sky]): OpenGL ES ritar skuggaren
+ * levande.agsl med bilden som textur, i en TextureView som tonas fram när första
+ * bilden är klar. Står still när [running] är falskt.
+ */
+@Composable
+internal fun LivingPictureView(image: ImageBitmap, sky: SkyKey, look: SceneLook, modifier: Modifier, running: Boolean = true) {
+    var started by remember(image) { androidx.compose.runtime.mutableStateOf(false) }
+    val shown by androidx.compose.animation.core.animateFloatAsState(
+        if (started) 1f else 0f,
+        androidx.compose.animation.core.tween(SCENE_FADE_MS),
+        label = "bild",
+    )
+    val link = remember { SceneLink() }
+    link.onStarted = { started = true }
+    val bitmap = remember(image) { image.asAndroidBitmap() }
+    SideEffect { link.update(GlContent.Picture(bitmap, sky, look), running) }
+    DisposableEffect(Unit) {
+        SceneClock.acquire()
+        onDispose { SceneClock.release() }
+    }
+    Box(modifier.background(androidx.compose.ui.graphics.Color(sky.r, sky.g, sky.b))) {
         AndroidView(
             factory = { context -> android.view.TextureView(context).also { link.bind(it) } },
             modifier = Modifier.fillMaxSize().graphicsLayer { alpha = shown },

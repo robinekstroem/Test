@@ -260,6 +260,12 @@ def main():
             enc.stdin.close()
             enc.wait()
             print(f"  {path}: {frames} bilder på {time.time() - start:.0f} s", flush=True)
+    # Tv:ns egna skuggare (gnistorna, den levande bilden): de ska åtminstone gå att kompilera.
+    for name in sorted(os.listdir(args.frag)):
+        if name.endswith(".frag") and name[:-5] not in SCENES:
+            with open(os.path.join(args.frag, name), "rb") as f:
+                program(f.read(), name)
+            print(f"{name}: kompilerad", flush=True)
     print("klart")
 
 

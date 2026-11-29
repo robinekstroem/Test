@@ -786,6 +786,10 @@ internal fun FireSettingsCard(state: AppState) {
             Chip("Tyst", selected = !fire.backdropSound, onClick = { set { it.copy(backdropSound = false) } })
             Chip("Med sprak", selected = fire.backdropSound, onClick = { set { it.copy(backdropSound = true) } })
         }
+        FireRow("Gnistor och glöd") {
+            Chip("Av", selected = !fire.sparks, onClick = { set { it.copy(sparks = false) } })
+            Chip("På", selected = fire.sparks, onClick = { set { it.copy(sparks = true) } })
+        }
         // Tv: klockan väljs under Skärmsläckare, och gäller också brasan.
         if (!tvLayout) {
             FireRow("Klocka") {
@@ -817,7 +821,8 @@ internal fun SaverSettingsCard(state: AppState) {
     val fire = state.fire
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         FireRow("Visar") {
-            SaverStyle.entries.forEach { option ->
+            // De egna bilderna går att välja när det finns några (Egna bakgrundsbilder nedan).
+            SaverStyle.entries.filter { it != SaverStyle.PICTURES || state.backgrounds.isNotEmpty() }.forEach { option ->
                 Chip(option.label, selected = state.saverStyle == option, onClick = { state.selectSaver(option) })
             }
         }
@@ -843,6 +848,11 @@ private fun saverDescription(state: AppState): String {
     val base = when (style) {
         SaverStyle.WALL -> "Filmerna på väggen i djupet, som i starten."
         SaverStyle.FIRE -> "Brasan i helskärm, med sprak om du vill (se Brasan)."
+        SaverStyle.PICTURES -> if (state.backgrounds.isEmpty()) {
+            "Lägg till egna bilder under Egna bakgrundsbilder först. Tills dess visas omslagsväggen."
+        } else {
+            "Dina egna bilder, levande. Ett panorama syns i sin helhet, och har bilden en himmel driver moln och fåglar förbi."
+        }
         else -> style.scene?.description.orEmpty()
     }
     // Julbrasan går före allt annat i december.
@@ -900,6 +910,17 @@ private fun BackgroundsCard(state: AppState) {
         )
         // Shield: bilderna skickas från telefonen eller datorn. Windows visar inget här.
         BackgroundUploadHint(state)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Levande", style = MaterialTheme.typography.bodyMedium, color = palette.textTertiary, modifier = Modifier.width(170.dp))
+            Chip("Av", selected = !state.livingBackgrounds, onClick = { state.selectLivingBackgrounds(false) })
+            Chip("På", selected = state.livingBackgrounds, onClick = { state.selectLivingBackgrounds(true) })
+        }
+        Text(
+            "Levande: bilden glider eller står i sin helhet, med sol och pollen i luften. Har den en enfärgad himmel " +
+                "driver moln och fåglar förbi bakom det som står framför den, och grönt gräs vajar i vinden.",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textTertiary,
+        )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             for (path in state.backgrounds) {
                 Box(
