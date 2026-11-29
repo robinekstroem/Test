@@ -1,0 +1,44 @@
+name: Brasa-källor
+
+# Brasan, fjärde omgången: hämtar de bästa brasorna ur urvalet i full storlek
+# (4K) och lägger dem i det dolda utkastet "brasa-kallor", så att tonen och
+# nedsaktningen kan provas på riktiga bilder. Körs när den här filen ändras.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/brasa-kallor.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  kallor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Hämta
+        run: |
+          mkdir -p out && cd out
+          UA="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          while read -r name url; do
+            curl -sSL --fail --retry 3 -A "$UA" -o "$name.mp4" "$url"
+          done <<'LIST'
+          px-234515 https://cdn.pixabay.com/video/2024/10/03/234515_large.mp4
+          px-234516 https://cdn.pixabay.com/video/2024/10/03/234516_large.mp4
+          px-262032 https://cdn.pixabay.com/video/2025/03/02/262032_large.mp4
+          px-239511 https://cdn.pixabay.com/video/2024/11/02/239511_large.mp4
+          px-239514 https://cdn.pixabay.com/video/2024/11/02/239514_large.mp4
+          px-239515 https://cdn.pixabay.com/video/2024/11/02/239515_large.mp4
+          px-306771 https://cdn.pixabay.com/video/2025/09/27/306771_large.mp4
+          pe-11353677 https://videos.pexels.com/video-files/11353677/11353677-uhd_3840_2160_30fps.mp4
+          LIST
+          ls -la
+      - name: Lägg i utkastet
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view brasa-kallor -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
+            gh release create brasa-kallor -R "$GITHUB_REPOSITORY" --draft --title "Brasa-källor" --notes "Brasor i full storlek, för att prova ton och nedsaktning."
+          gh release upload brasa-kallor -R "$GITHUB_REPOSITORY" out/*.mp4 --clobber
