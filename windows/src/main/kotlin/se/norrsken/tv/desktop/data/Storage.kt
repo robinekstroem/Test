@@ -55,6 +55,8 @@ data class Settings(
     val footballLook: String? = null,
     /** Liveresultaten överst i bilden medan en film eller kanal spelas. */
     val liveScoreBar: Boolean = true,
+    /** Undertexternas storlek: namnet på en SubtitleSize. Null: Normal. */
+    val subtitleSize: String? = null,
 )
 
 /** Brasan (se Fireplace.kt). Bakgrunden väljs bland omslagsväggarna (WallStyle.FIRE). */
@@ -163,6 +165,7 @@ class Storage {
             livingBackgrounds = o.optBoolean("livingBackgrounds", true),
             footballLook = o.optString("footballLook", "").ifEmpty { null },
             liveScoreBar = o.optBoolean("liveScoreBar", true),
+            subtitleSize = o.optString("subtitleSize", "").ifEmpty { null },
         )
     }.getOrDefault(Settings())
 
@@ -199,6 +202,7 @@ class Storage {
                 .put("livingBackgrounds", settings.livingBackgrounds)
                 .put("footballLook", settings.footballLook)
                 .put("liveScoreBar", settings.liveScoreBar)
+                .put("subtitleSize", settings.subtitleSize)
             writeAtomically(settingsFile, o.toString(2).toByteArray(Charsets.UTF_8))
         }
     }

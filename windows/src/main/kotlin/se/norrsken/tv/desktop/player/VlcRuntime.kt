@@ -70,6 +70,20 @@ object VlcRuntime {
     private var factory: MediaPlayerFactory? = null
 
     /**
+     * Undertexternas storlek i procent (VLC:s sub-text-scale), från inställningarna.
+     * VLC läser den när den startar: ändras den efter det gäller den nästa gång appen startar.
+     */
+    @Volatile
+    var subtitleScale: Int = 100
+
+    /** Storleken VLC startades med. Null: inte startad än. */
+    @Volatile
+    private var startedScale: Int? = null
+
+    /** Gäller storleken [scale] först efter en omstart? */
+    fun needsRestartFor(scale: Int): Boolean = startedScale.let { it != null && it != scale }
+
+    /**
      * Anropas först av allt i main(). JNA läser jna.library.path en enda gång,
      * när biblioteket används första gången — efter det är det för sent.
      */
@@ -99,15 +113,15 @@ object VlcRuntime {
                     NativeLibrary.getInstance("vlccore")
                     // Ingen sökning: en installerad VLC i /Applications får inte
                     // blandas ihop med den som följer med appen.
-                    MediaPlayerFactory(null as NativeDiscovery?, *ARGUMENTS)
+                    create { MediaPlayerFactory(null as NativeDiscovery?, *it) }
                 }
                 dir != null -> {
                     // Före den installerade, om det finns en sådan också.
                     NativeLibrary.addSearchPath("libvlc", dir.absolutePath)
                     NativeLibrary.addSearchPath("libvlccore", dir.absolutePath)
-                    MediaPlayerFactory(*ARGUMENTS)
+                    create { MediaPlayerFactory(*it) }
                 }
-                else -> MediaPlayerFactory(*ARGUMENTS)
+                else -> create { MediaPlayerFactory(*it) }
             }
             factory = created
             description = if (dir != null) "VLC som följer med appen" else "VLC installerad på datorn"
@@ -123,6 +137,22 @@ object VlcRuntime {
     fun release() {
         runCatching { factory?.release() }
         factory = null
+        startedScale = null
+    }
+
+    /**
+     * Startar VLC med undertexternas storlek. Vägrar VLC den (en äldre VLC på
+     * datorn) startas den utan: hellre vanliga undertexter än ingen bild.
+     */
+    private fun create(make: (Array<String>) -> MediaPlayerFactory): MediaPlayerFactory {
+        val scale = subtitleScale.coerceIn(10, 500)
+        if (scale != 100) {
+            runCatching { make(ARGUMENTS + "--sub-text-scale=$scale") }.getOrNull()?.let {
+                startedScale = scale
+                return it
+            }
+        }
+        return make(ARGUMENTS).also { startedScale = 100 }
     }
 
     /** setenv i C-biblioteket: libvlc läser miljön där, inte i Java. */

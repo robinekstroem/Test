@@ -151,10 +151,16 @@ internal fun PlayerLayers(state: AppState, collapse: Float, highlighted: Boolean
     }
 
     // En film eller ett avsnitt som spelats klart stänger spelaren. Finns ett nästa
-    // avsnitt spelas det i stället, om man inte valt att titta klart.
+    // avsnitt spelas det i stället, om man inte valt att titta klart. Ett avbrott
+    // (se interrupted) startas i stället om där det var, utan att felet visas.
     LaunchedEffect(status.phase, playing) {
-        if (status.phase == Phase.ENDED && !playing.live) {
-            if (!state.miniPlayer && state.nextUp != null && !state.nextUpDismissed) state.playNextUp() else state.closePlayer()
+        when {
+            interrupted(state, playing, status) -> {
+                if (status.phase == Phase.ENDED && !playing.live) state.noteEarlyEnd(playing, status.timeMs)
+                state.autoRetry()
+            }
+            status.phase == Phase.ENDED && !playing.live && !endedEarly(state, playing, status) ->
+                if (!state.miniPlayer && state.nextUp != null && !state.nextUpDismissed) state.playNextUp() else state.closePlayer()
         }
     }
 
@@ -241,6 +247,13 @@ internal fun PlayerLayers(state: AppState, collapse: Float, highlighted: Boolean
                 player = player,
                 sampleAspect = status.sampleAspect,
                 sharp = state.sharpScaling,
+                subtitleScale = state.subtitleSize.scale,
+                // Knapparna nedtill syns: undertexterna lyfts över dem i stället för att gömmas bakom.
+                subtitleLift = when {
+                    mini || !controlsVisible -> 0.dp
+                    !playing.live && status.lengthMs > 0L -> SUBTITLE_LIFT_TIMELINE
+                    else -> SUBTITLE_LIFT_BUTTONS
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(player) {
@@ -630,6 +643,9 @@ private fun TracksPanel(state: AppState, status: VideoPlayer.Status, modifier: M
             closedLeft = true,
             closedRight = false,
         )
+        // Tv: storleken går att ändra här och syns direkt. På datorn ritar VLC undertexterna
+        // och tar storleken när den startar, så där finns den bara i Inställningar.
+        val sizes = tvLayout && subtitles.isNotEmpty()
         TrackList(
             title = "Undertext",
             tracks = listOf(VideoPlayer.Track(-1, "Av", null)) + subtitles,
@@ -640,7 +656,31 @@ private fun TracksPanel(state: AppState, status: VideoPlayer.Status, modifier: M
             focus = if (audio.isEmpty()) entry else null,
             closedLeft = audio.isEmpty(),
             closedRight = true,
-        )
+            openBelow = sizes,
+        ) {
+            if (sizes) {
+                Text(
+                    "STORLEK",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textTertiary,
+                    modifier = Modifier.padding(start = 10.dp, top = 14.dp, bottom = 6.dp),
+                )
+                Row(Modifier.padding(start = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SubtitleSize.entries.forEachIndexed { index, size ->
+                        Chip(
+                            size.title,
+                            selected = state.subtitleSize == size,
+                            onClick = { state.selectSubtitleSize(size) },
+                            modifier = Modifier.tvEdges(
+                                blockDown = true,
+                                blockLeft = index == 0 && audio.isEmpty(),
+                                blockRight = index == SubtitleSize.entries.lastIndex,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -657,6 +697,9 @@ private fun TrackList(
     /** Tv: panelens kanter. Markeringen stannar i panelen i stället för att gå till bilden bakom. */
     closedLeft: Boolean = false,
     closedRight: Boolean = false,
+    /** Något mer står under listan ([below]): pil ner från sista raden går dit. */
+    openBelow: Boolean = false,
+    below: @Composable () -> Unit = {},
 ) {
     val palette = LocalPalette.current
     val focusIndex = tracks.indexOfFirst { it.id == selected }.takeIf { it >= 0 } ?: 0
@@ -673,7 +716,7 @@ private fun TrackList(
                 val target = (if (focus != null && index == focusIndex) Modifier.focusRequester(focus) else Modifier)
                     .tvEdges(
                         blockUp = index == 0,
-                        blockDown = index == tracks.lastIndex,
+                        blockDown = index == tracks.lastIndex && !openBelow,
                         blockLeft = closedLeft,
                         blockRight = closedRight,
                     )
@@ -707,6 +750,7 @@ private fun TrackList(
                 modifier = Modifier.padding(start = 10.dp, top = 6.dp),
             )
         }
+        below()
     }
 }
 
@@ -756,7 +800,35 @@ private class Problem(
     val showVlcLink: Boolean = false,
 )
 
+/**
+ * Ett avbrott som appen tar hand om själv (AppState.autoRetry): en kanal som
+ * visat bild och sedan slutar skicka eller tappar anslutningen, och en film
+ * som "tar slut" minuter före slutet — då bröts anslutningen. En ström som
+ * aldrig kom igång räknas inte: då visas felet direkt.
+ */
+private fun interrupted(state: AppState, playing: NowPlaying, status: VideoPlayer.Status): Boolean {
+    if (state.playerError != null || !state.canAutoRetry()) return false
+    return when (status.phase) {
+        Phase.ERROR -> status.hasVideo
+        Phase.ENDED -> if (playing.live) status.hasVideo else endedEarly(state, playing, status)
+        else -> false
+    }
+}
+
+/**
+ * En film som slutade minuter före sin längd: anslutningen bröts. Slutar den
+ * igen på samma ställe är det filmens riktiga slut — längden var fel räknad.
+ */
+private fun endedEarly(state: AppState, playing: NowPlaying, status: VideoPlayer.Status): Boolean =
+    !playing.live && status.phase == Phase.ENDED && status.lengthMs > EARLY_END_MS * 2 &&
+        status.timeMs in 1 until status.lengthMs - EARLY_END_MS && !state.isRepeatedEnd(playing, status.timeMs)
+
+/** En film som slutar mer än så här före sin längd har avbrutits, inte tagit slut. */
+private const val EARLY_END_MS = 4 * 60_000L
+
 private fun problemFor(state: AppState, playing: NowPlaying, status: VideoPlayer.Status): Problem? {
+    // Startas om strax: som när bilden laddar, inget fel.
+    if (interrupted(state, playing, status)) return null
     state.playerError?.let { message ->
         val vlcMissing = state.videoPlayer == null && message.contains("VLC")
         return Problem(
@@ -777,14 +849,18 @@ private fun problemFor(state: AppState, playing: NowPlaying, status: VideoPlayer
             },
             canRetry = true,
         )
-        Phase.ENDED -> if (playing.live) {
-            Problem(
+        Phase.ENDED -> when {
+            playing.live -> Problem(
                 title = "Sändningen avbröts",
                 message = "Servern slutade skicka. Det brukar gå att starta om.",
                 canRetry = true,
             )
-        } else {
-            null
+            endedEarly(state, playing, status) -> Problem(
+                title = "Filmen avbröts",
+                message = "Anslutningen till servern bröts. Försök igen fortsätter där den var.",
+                canRetry = true,
+            )
+            else -> null
         }
         else -> null
     }
@@ -1089,8 +1165,11 @@ private fun TvMiniOverlay(
     val progress = miniProgress(state, playing, status, now)
     val preview = state.footballPreview != null
     val fresh = now - state.miniSince < MINI_HINT_MS
+    // Menyn framme: Tillbaka stänger bilden direkt (se MainActivity), och det står här.
+    val menu = TvNav.drawer == TvDrawer.MENU
     val onAir = playing.channel?.let { state.guide.current(it, now) }
     val line = when {
+        menu -> "Tillbaka: stäng rutan"
         preview -> "Utan ljud · Play: titta med ljud"
         fresh -> "Play: helskärm"
         onAir != null -> onAir.title
@@ -1137,7 +1216,7 @@ private fun TvMiniOverlay(
                 Text(
                     line,
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (preview || fresh) Color.White else Color.White.copy(alpha = 0.78f),
+                    color = if (menu || preview || fresh) Color.White else Color.White.copy(alpha = 0.78f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1263,6 +1342,17 @@ private fun remainingText(ms: Long): String {
 /** Tv: knapparna tonar fram fort och bort lite långsammare. */
 private const val CONTROLS_IN_MS = 160
 private const val CONTROLS_OUT_MS = 280
+/** Undertexternas storlek (Inställningar → Bild och ljud, och i spelaren under Ljud och undertext). */
+enum class SubtitleSize(val title: String, val scale: Float, val vlcScale: Int) {
+    NORMAL("Normal", 1f, 100),
+    LARGE("Stor", 1.25f, 125),
+    XLARGE("Extra stor", 1.5f, 150),
+}
+
+/** Tv: så högt undertexterna lyfts när knapparna syns — över tidslinjen i en film, över knapparna i direktsänt. */
+private val SUBTITLE_LIFT_TIMELINE = 176.dp
+private val SUBTITLE_LIFT_BUTTONS = 116.dp
+
 /** Liveresultaten glider in lugnt uppifrån när de kommer tillbaka. */
 private const val LIVE_BAR_IN_MS = 420
 

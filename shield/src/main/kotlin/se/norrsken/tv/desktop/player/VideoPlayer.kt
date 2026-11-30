@@ -2,6 +2,7 @@ package se.norrsken.tv.desktop.player
 
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.SurfaceView
 import androidx.annotation.OptIn
 import androidx.media3.common.C
@@ -12,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackGroup
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -96,9 +98,12 @@ class VideoPlayer(@Suppress("UNUSED_PARAMETER") engine: PlayerEngine) {
     private val _status = MutableStateFlow(Status())
     val status: StateFlow<Status> = _status.asStateFlow()
 
-    private val _cues = MutableStateFlow<List<String>>(emptyList())
-    /** Undertexten just nu, rad för rad. Ritas av videoytan. */
-    val cues: StateFlow<List<String>> = _cues.asStateFlow()
+    private val _cues = MutableStateFlow<List<Cue>>(emptyList())
+    /**
+     * Undertexten just nu: text (med kursivt och fetstil) eller bilder — Blu-ray
+     * (PGS), DVB och DVD (VobSub) har undertexterna som bilder. Ritas av videoytan.
+     */
+    val cues: StateFlow<List<Cue>> = _cues.asStateFlow()
 
     private var exo: ExoPlayer? = null
     private val sessions = AtomicLong(0)
@@ -115,6 +120,12 @@ class VideoPlayer(@Suppress("UNUSED_PARAMETER") engine: PlayerEngine) {
     private var audioTrack = -1
     private var subtitleTrack = -1
     private val trackRefs = HashMap<Int, Pair<TrackGroup, Int>>()
+    /** Direktsänt: [play] fick live. Avgör hur ett avbrott tas om hand. */
+    private var currentLive = false
+    /** Ett avbrott håller på att tas om hand: bilden räknas som att den laddar, inte som fel. */
+    private var recovering = false
+    private var recoveries = 0
+    private var recoveryWindow = 0L
 
     private val listener = object : Player.Listener {
         override fun onTracksChanged(tracks: Tracks) {
@@ -123,14 +134,26 @@ class VideoPlayer(@Suppress("UNUSED_PARAMETER") engine: PlayerEngine) {
         }
 
         override fun onCues(cueGroup: CueGroup) {
-            _cues.value = cueGroup.cues.mapNotNull { cue -> cue.text?.toString()?.trim()?.takeIf { it.isNotEmpty() } }
+            // Avstängda undertexter: inget ritas, även om en sista rad hinner komma.
+            if (subtitleTrack < 0 && subtitleChosen) {
+                if (_cues.value.isNotEmpty()) _cues.value = emptyList()
+                return
+            }
+            _cues.value = cueGroup.cues.filter { cue -> cue.bitmap != null || !cue.text.isNullOrBlank() }
         }
 
         override fun onRenderedFirstFrame() {
             firstFrame = true
+            recovering = false
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) recovering = false
         }
 
         override fun onPlayerError(error: PlaybackException) {
+            if (recover(error)) return
+            recovering = false
             failed = true
         }
     }
@@ -188,6 +211,10 @@ class VideoPlayer(@Suppress("UNUSED_PARAMETER") engine: PlayerEngine) {
             val p = player()
             poller?.cancel()
             currentSession = session
+            currentLive = live
+            recovering = false
+            recoveries = 0
+            recoveryWindow = 0L
             firstFrame = false
             failed = false
             audioChosen = false
@@ -303,10 +330,43 @@ class VideoPlayer(@Suppress("UNUSED_PARAMETER") engine: PlayerEngine) {
         exo?.volume = if (desiredMute) 0f else desiredVolume / 100f
     }
 
+    /**
+     * Ett avbrott i en ström som redan spelade: servern svarade inte, anslutningen
+     * bröts, ett trasigt stycke i strömmen — eller direktsändningen hann före (HLS).
+     * Spelaren laddar om själv, direktsänt från där sändningen är nu och en film där
+     * den var, högst tre gånger i minuten. En ström som aldrig kom igång räknas som
+     * fel direkt: då är det kanalen eller filen. Falskt: felet ska visas.
+     */
+    private fun recover(error: PlaybackException): Boolean {
+        val p = exo ?: return false
+        val behind = error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
+        if (!behind && (error.errorCode !in RECOVERABLE || !firstFrame)) return false
+        val now = SystemClock.elapsedRealtime()
+        if (now - recoveryWindow > RECOVERY_WINDOW_MS) {
+            recoveryWindow = now
+            recoveries = 0
+        }
+        if (recoveries >= MAX_RECOVERIES) return false
+        recoveries++
+        recovering = true
+        val session = currentSession
+        val wait = if (behind) 0L else RECOVERY_DELAY_MS * recoveries
+        scope.launch {
+            delay(wait)
+            if (session != currentSession || exo !== p) return@launch
+            if (behind || currentLive) p.seekToDefaultPosition()
+            p.prepare()
+            p.playWhenReady = true
+        }
+        return true
+    }
+
     private fun publish() {
         val p = exo ?: return
         val state = p.playbackState
         val phase = when {
+            // Ett avbrott som spelaren tar sig förbi: som när bilden laddar, inget fel visas.
+            recovering -> if (!firstFrame) Phase.OPENING else if (p.playWhenReady) Phase.PLAYING else Phase.PAUSED
             failed || p.playerError != null -> Phase.ERROR
             state == Player.STATE_ENDED -> Phase.ENDED
             state == Player.STATE_READY -> if (p.playWhenReady) Phase.PLAYING else Phase.PAUSED
@@ -322,7 +382,7 @@ class VideoPlayer(@Suppress("UNUSED_PARAMETER") engine: PlayerEngine) {
             seekable = p.isCurrentMediaItemSeekable,
             sampleAspect = p.videoFormat?.pixelWidthHeightRatio?.takeIf { it > 0f } ?: 1f,
             hasVideo = firstFrame,
-            stalled = firstFrame && state == Player.STATE_BUFFERING && p.playWhenReady,
+            stalled = firstFrame && p.playWhenReady && (state == Player.STATE_BUFFERING || recovering),
             session = currentSession,
             audioTracks = audioTracks,
             audioTrack = audioTrack,
@@ -404,16 +464,27 @@ class VideoPlayer(@Suppress("UNUSED_PARAMETER") engine: PlayerEngine) {
             .setTrackTypeDisabled(type, false)
             .setOverrideForType(TrackSelectionOverride(group, index))
             .build()
-        if (type == C.TRACK_TYPE_AUDIO) audioTrack = id else subtitleTrack = id
+        if (type == C.TRACK_TYPE_AUDIO) {
+            audioTrack = id
+        } else {
+            subtitleTrack = id
+            subtitleChosen = true
+            // Raden från förra spåret ska inte stå kvar tills nästa kommer.
+            _cues.value = emptyList()
+        }
+        publish()
     }
 
     private fun disableText() {
         val p = exo ?: return
         p.trackSelectionParameters = p.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
         subtitleTrack = -1
+        subtitleChosen = true
         _cues.value = emptyList()
+        publish()
     }
 }
 
@@ -432,6 +503,21 @@ private fun codecName(mime: String?): String? = when (mime) {
 }
 
 private const val BUFFER_FOR_PLAYBACK_MS = 1_500
+
+/** Avbrott som brukar gå över: nätet, servern, ett trasigt stycke i strömmen. */
+@OptIn(UnstableApi::class)
+private val RECOVERABLE = setOf(
+    PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+    PlaybackException.ERROR_CODE_TIMEOUT,
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+)
+private const val MAX_RECOVERIES = 3
+private const val RECOVERY_WINDOW_MS = 60_000L
+private const val RECOVERY_DELAY_MS = 1_200L
 
 /** Tv-strömmar (MPEG-TS): bilden börjar på första hela bildrutan, inte bara på en IDR-bild. */
 @OptIn(UnstableApi::class)

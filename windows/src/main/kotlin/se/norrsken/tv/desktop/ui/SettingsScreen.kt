@@ -245,6 +245,23 @@ fun SettingsScreen(state: AppState) {
                     if (state.preferredAudio != null || state.preferredSubtitle != null) {
                         SecondaryButton("Glöm språkval", onClick = { state.forgetLanguages() })
                     }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Undertexter",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textTertiary,
+                            modifier = Modifier.width(140.dp),
+                        )
+                        SubtitleSize.entries.forEach { size ->
+                            Chip(size.title, selected = state.subtitleSize == size, onClick = { state.selectSubtitleSize(size) })
+                        }
+                    }
+                    Text(
+                        "Storleken på undertexterna i filmer, serier och kanaler. Går också att ändra medan du tittar, under Ljud och undertext." +
+                            if (VlcRuntime.needsRestartFor(state.subtitleSize.vlcScale)) " Den nya storleken gäller när appen startats om." else "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textTertiary,
+                    )
                 }
 
                 Section("Uppspelning") {

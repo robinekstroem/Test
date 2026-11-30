@@ -206,7 +206,16 @@ internal val hiddenCursor: PointerIcon by lazy {
  * läses i ritsteget, så Compose ritar om just den här ytan och inget annat.
  */
 @Composable
-internal fun VideoSurface(player: VideoPlayer, sampleAspect: Float, sharp: Boolean, modifier: Modifier, crop: Boolean = false) {
+internal fun VideoSurface(
+    player: VideoPlayer,
+    sampleAspect: Float,
+    sharp: Boolean,
+    modifier: Modifier,
+    crop: Boolean = false,
+    // VLC ritar undertexterna i bilden själv, i storleken den startades med (se VlcRuntime).
+    @Suppress("UNUSED_PARAMETER") subtitleScale: Float = 1f,
+    @Suppress("UNUSED_PARAMETER") subtitleLift: Dp = 0.dp,
+) {
     // Rutan hör till spelaren, inte till ytan. Byts fönster — in i eller ut ur
     // helskärm — visas samma bild direkt, även när videon står pausad och
     // inga nya rutor kommer. Den stängs när spelaren stängs (AppState).

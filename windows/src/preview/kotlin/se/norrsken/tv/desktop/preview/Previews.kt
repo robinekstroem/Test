@@ -70,6 +70,7 @@ import se.norrsken.tv.desktop.ui.MatchNoticeOverlay
 import se.norrsken.tv.desktop.ui.PlayerLayers
 import se.norrsken.tv.desktop.ui.PlayerStill
 import se.norrsken.tv.desktop.ui.FootballLook
+import se.norrsken.tv.desktop.ui.SubtitleSize
 import se.norrsken.tv.desktop.ui.TvNav
 import se.norrsken.tv.desktop.ui.TvDrawer
 import se.norrsken.tv.desktop.ui.TvTheme
@@ -289,6 +290,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
     }
     val app: @Composable () -> Unit = { TvTheme(state.theme) { AppRoot(state) } }
     fun screen(target: Screen): () -> Unit = {
+        state.trackPanelOpen = false
         state.previewPlayer(null)
         state.previewNotice(null)
         state.screen = target
@@ -362,7 +364,41 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             each = { state.touchPlayer(force = true) },
             content = player(liveStatus),
         ),
-        Scene("start", before = screen(Screen.HOME), settleMs = 4_000L, content = app),
+        // Ljud och undertext i en film: spåren, och på tv:n undertexternas storlek under dem.
+        Scene(
+            "spelare-undertexter",
+            before = {
+                state.previewPlayer(film)
+                state.selectSubtitleSize(SubtitleSize.LARGE)
+                state.trackPanelOpen = true
+            },
+            each = { state.touchPlayer(force = true) },
+            settleMs = 2_000L,
+            content = player(
+                filmStatus.copy(
+                    audioTracks = listOf(
+                        VideoPlayer.Track(1, "Engelska  ·  5.1  ·  Dolby Digital Plus", "en"),
+                        VideoPlayer.Track(2, "Svenska  ·  stereo", "sv"),
+                    ),
+                    audioTrack = 1,
+                    subtitleTracks = listOf(
+                        VideoPlayer.Track(-1, "Av", null),
+                        VideoPlayer.Track(10, "Svenska", "sv"),
+                        VideoPlayer.Track(11, "Engelska", "en"),
+                    ),
+                    subtitleTrack = 10,
+                ),
+            ),
+        ),
+        Scene(
+            "start",
+            before = {
+                state.selectSubtitleSize(SubtitleSize.NORMAL)
+                screen(Screen.HOME)()
+            },
+            settleMs = 4_000L,
+            content = app,
+        ),
         Scene(
             "meny",
             before = screen(Screen.HOME),

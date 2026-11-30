@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import se.norrsken.tv.desktop.data.AppDirs
 import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.runtime.LaunchedEffect
 import se.norrsken.tv.desktop.player.VideoPlayer
@@ -130,10 +132,19 @@ internal val hiddenCursor: PointerIcon = PointerIcon.Default
 
 /**
  * Bilden. ExoPlayer ritar direkt i en SurfaceView med hårdvarans hjälp —
- * även HDR. Ytan får bildens format; undertexterna ritas ovanpå.
+ * även HDR. Ytan får bildens format; undertexterna ritas ovanpå, i storleken
+ * [subtitleScale] (1 som vanligt) och lyfta [subtitleLift] när spelarens
+ * knappar syns.
  */
 @Composable
-internal fun VideoSurface(player: VideoPlayer, sampleAspect: Float, sharp: Boolean, modifier: Modifier) {
+internal fun VideoSurface(
+    player: VideoPlayer,
+    sampleAspect: Float,
+    sharp: Boolean,
+    modifier: Modifier,
+    subtitleScale: Float = 1f,
+    subtitleLift: Dp = 0.dp,
+) {
     // Bara bildens storlek: tiden ändras fyra gånger i sekunden och ska inte rita om ytan.
     val size by remember(player) { player.status.map { it.videoWidth to it.videoHeight }.distinctUntilChanged() }
         .collectAsState(initial = 0 to 0)
@@ -150,22 +161,213 @@ internal fun VideoSurface(player: VideoPlayer, sampleAspect: Float, sharp: Boole
             modifier = Modifier.aspectRatio(ratio),
             onRelease = { player.detachSurface(it) },
         )
-        if (cues.isNotEmpty()) {
-            Text(
-                cues.joinToString("\n"),
-                modifier = Modifier.align(Alignment.BottomCenter).padding(start = 64.dp, end = 64.dp, bottom = 56.dp),
-                style = MaterialTheme.typography.headlineSmall.copy(
-                    color = Color.White,
-                    fontFamily = FontFamily.Default,
-                    fontStyle = FontStyle.Normal,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    shadow = Shadow(color = Color.Black, offset = Offset(0f, 2f), blurRadius = 8f),
-                ),
+        if (cues.isNotEmpty()) SubtitleLayer(cues, ratio, subtitleScale, subtitleLift, Modifier.fillMaxSize())
+    }
+}
+
+/**
+ * Undertexterna över bilden. Text: vit med svart kant, så att den syns mot
+ * ljus bild också, och storleken följer bildens höjd — i den lilla bilden i
+ * hörnet syns de inte alls. Står de högst upp i filmen (som när någon talar
+ * längst ner i bild) ritas de där. Bilder (Blu-ray, DVB, DVD): där filmen
+ * säger, i bildens mått — större med [scale], runt sin nedre mitt.
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+private fun SubtitleLayer(cues: List<androidx.media3.common.text.Cue>, ratio: Float, scale: Float, lift: Dp, modifier: Modifier) {
+    val raised by androidx.compose.animation.core.animateDpAsState(lift, androidx.compose.animation.core.tween(SUBTITLE_LIFT_MS), label = "undertext")
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
+        val boxWidth = maxWidth
+        val boxHeight = maxHeight
+        if (boxWidth <= 0.dp || boxHeight <= 0.dp) return@BoxWithConstraints
+        // Bildens ruta i ytan: svarta kanter upptill och nedtill (eller på sidorna).
+        val wide = boxWidth / boxHeight > ratio
+        val frameWidth = if (wide) boxHeight * ratio else boxWidth
+        val frameHeight = if (wide) boxHeight else boxWidth / ratio
+        val frameLeft = (boxWidth - frameWidth) / 2
+        val frameTop = (boxHeight - frameHeight) / 2
+        // Den lilla bilden i hörnet: för liten för att läsa, så inget ritas.
+        if (frameHeight < SUBTITLE_MIN_FRAME) return@BoxWithConstraints
+        val density = androidx.compose.ui.platform.LocalDensity.current
+
+        cues.forEach { cue ->
+            val bitmap = cue.bitmap ?: return@forEach
+            if (bitmap.width <= 0 || bitmap.height <= 0) return@forEach
+            // Bara ett omslag runt bilden, ingen kopia.
+            val image = bitmap.asImageBitmap()
+            var width = frameWidth * (cue.size.takeIf { it != androidx.media3.common.text.Cue.DIMEN_UNSET && it > 0f } ?: 0.5f)
+            var height = if (cue.bitmapHeight != androidx.media3.common.text.Cue.DIMEN_UNSET && cue.bitmapHeight > 0f) {
+                frameHeight * cue.bitmapHeight
+            } else {
+                width * (bitmap.height.toFloat() / bitmap.width)
+            }
+            val anchorX = frameLeft + frameWidth * (cue.position.takeIf { it != androidx.media3.common.text.Cue.DIMEN_UNSET } ?: 0.5f)
+            val anchorY = frameTop + frameHeight * (cue.line.takeIf { it != androidx.media3.common.text.Cue.DIMEN_UNSET } ?: 0.92f)
+            var x = when (cue.positionAnchor) {
+                androidx.media3.common.text.Cue.ANCHOR_TYPE_END -> anchorX - width
+                androidx.media3.common.text.Cue.ANCHOR_TYPE_MIDDLE -> anchorX - width / 2
+                else -> anchorX
+            }
+            var y = when (cue.lineAnchor) {
+                androidx.media3.common.text.Cue.ANCHOR_TYPE_END -> anchorY - height
+                androidx.media3.common.text.Cue.ANCHOR_TYPE_MIDDLE -> anchorY - height / 2
+                else -> anchorY
+            }
+            if (scale != 1f) {
+                // Större: växer runt sin nedre mitt, så att raden står kvar där den stod.
+                val grownWidth = width * scale
+                val grownHeight = height * scale
+                x -= (grownWidth - width) / 2
+                y -= grownHeight - height
+                width = grownWidth
+                height = grownHeight
+            }
+            // Aldrig bredare eller högre än ytan.
+            val fit = minOf(1f, boxWidth / width, boxHeight / height)
+            if (fit < 1f) {
+                x += (width - width * fit) / 2
+                y += height - height * fit
+                width *= fit
+                height *= fit
+            }
+            // Knapparna syns: lyft det som annars hamnar bakom dem.
+            if (raised > 0.dp) y = minOf(y, boxHeight - raised - height)
+            x = x.coerceIn(0.dp, (boxWidth - width).coerceAtLeast(0.dp))
+            y = y.coerceIn(0.dp, (boxHeight - height).coerceAtLeast(0.dp))
+            androidx.compose.foundation.Image(
+                image,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.FillBounds,
+                modifier = Modifier
+                    .offset(x = x, y = y)
+                    .size(width, height),
             )
+        }
+
+        val texts = cues.filter { it.bitmap == null && !it.text.isNullOrBlank() }
+        if (texts.isNotEmpty()) {
+            val fontPx = with(density) { (frameHeight * SUBTITLE_TEXT_FRACTION * scale).toPx() }
+            val fontSize = with(density) { fontPx.toSp() }
+            val (top, bottom) = texts.partition { it.atTop() }
+            val edge = frameHeight * SUBTITLE_EDGE_FRACTION
+            val side = (boxWidth - frameWidth * SUBTITLE_WIDTH_FRACTION) / 2
+            if (bottom.isNotEmpty()) {
+                val fromBottom = maxOf(boxHeight - (frameTop + frameHeight) + edge, raised + edge / 2)
+                OutlinedCaption(
+                    caption(bottom),
+                    fontSize,
+                    fontPx,
+                    Modifier.align(Alignment.BottomCenter).padding(start = side, end = side, bottom = fromBottom),
+                )
+            }
+            if (top.isNotEmpty()) {
+                OutlinedCaption(
+                    caption(top),
+                    fontSize,
+                    fontPx,
+                    Modifier.align(Alignment.TopCenter).padding(start = side, end = side, top = frameTop + edge),
+                )
+            }
         }
     }
 }
+
+/** Står raden i filmens övre del? Annars ritas den nedtill, som vanligt. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+private fun androidx.media3.common.text.Cue.atTop(): Boolean {
+    if (line == androidx.media3.common.text.Cue.DIMEN_UNSET) return false
+    return when (lineType) {
+        androidx.media3.common.text.Cue.LINE_TYPE_FRACTION -> line < 0.4f && lineAnchor != androidx.media3.common.text.Cue.ANCHOR_TYPE_END
+        // Radnummer räknas uppifrån när de är positiva, nerifrån när de är negativa.
+        androidx.media3.common.text.Cue.LINE_TYPE_NUMBER -> line >= 0f && line < 5f
+        else -> false
+    }
+}
+
+/**
+ * Raderna som en text, med kursivt, fetstil och understrykning kvar (repliker
+ * i kursiv är vanligt). Tomrum först och sist tas bort.
+ */
+private fun caption(cues: List<androidx.media3.common.text.Cue>): androidx.compose.ui.text.AnnotatedString =
+    androidx.compose.ui.text.buildAnnotatedString {
+        cues.forEachIndexed { index, cue ->
+            val text = cue.text ?: return@forEachIndexed
+            var start = 0
+            var end = text.length
+            while (start < end && text[start].isWhitespace()) start++
+            while (end > start && text[end - 1].isWhitespace()) end--
+            if (start >= end) return@forEachIndexed
+            if (length > 0) append('\n')
+            val offset = length
+            append(text.subSequence(start, end).toString())
+            if (text is android.text.Spanned) {
+                for (span in text.getSpans(start, end, Any::class.java)) {
+                    val from = (text.getSpanStart(span).coerceAtLeast(start) - start) + offset
+                    val to = (text.getSpanEnd(span).coerceAtMost(end) - start) + offset
+                    if (to <= from) continue
+                    val style = when (span) {
+                        is android.text.style.StyleSpan -> when (span.style) {
+                            android.graphics.Typeface.ITALIC -> androidx.compose.ui.text.SpanStyle(fontStyle = FontStyle.Italic)
+                            android.graphics.Typeface.BOLD -> androidx.compose.ui.text.SpanStyle(fontWeight = FontWeight.Bold)
+                            android.graphics.Typeface.BOLD_ITALIC ->
+                                androidx.compose.ui.text.SpanStyle(fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold)
+                            else -> null
+                        }
+                        is android.text.style.UnderlineSpan ->
+                            androidx.compose.ui.text.SpanStyle(textDecoration = androidx.compose.ui.text.style.TextDecoration.Underline)
+                        else -> null
+                    } ?: continue
+                    addStyle(style, from, to)
+                }
+            }
+        }
+    }
+
+/**
+ * En undertext: vit text med en svart kant runt bokstäverna och en mjuk skugga
+ * under. Kanten ritas först, med samma mått, så att den ligger exakt under.
+ */
+@Composable
+private fun OutlinedCaption(text: androidx.compose.ui.text.AnnotatedString, fontSize: androidx.compose.ui.unit.TextUnit, fontPx: Float, modifier: Modifier) {
+    val base = androidx.compose.ui.text.TextStyle(
+        fontFamily = FontFamily.Default,
+        fontWeight = FontWeight.Medium,
+        fontSize = fontSize,
+        lineHeight = fontSize * 1.2f,
+        textAlign = TextAlign.Center,
+    )
+    Box(modifier) {
+        Text(
+            text,
+            style = base.copy(
+                color = Color.Black,
+                drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(
+                    width = fontPx * SUBTITLE_OUTLINE,
+                    join = androidx.compose.ui.graphics.StrokeJoin.Round,
+                ),
+            ),
+        )
+        Text(
+            text,
+            style = base.copy(
+                color = Color.White,
+                shadow = Shadow(color = Color.Black.copy(alpha = 0.55f), offset = Offset(0f, fontPx * 0.05f), blurRadius = fontPx * 0.12f),
+            ),
+        )
+    }
+}
+
+/** Textens storlek, som del av bildens höjd (Normal; Stor och Extra stor är större). */
+private const val SUBTITLE_TEXT_FRACTION = 0.04f
+/** Avståndet till bildens kant, som del av bildens höjd. */
+private const val SUBTITLE_EDGE_FRACTION = 0.07f
+/** Hur bred en rad får bli, som del av bildens bredd. */
+private const val SUBTITLE_WIDTH_FRACTION = 0.86f
+/** Kanten runt bokstäverna, som del av textens storlek. */
+private const val SUBTITLE_OUTLINE = 0.13f
+/** Mindre bild än så här (den lilla i hörnet): inga undertexter. */
+private val SUBTITLE_MIN_FRAME = 300.dp
+private const val SUBTITLE_LIFT_MS = 260
 
 /**
  * Brasan: filmen [file] om och om igen, utan skarv, med sprak i volymen

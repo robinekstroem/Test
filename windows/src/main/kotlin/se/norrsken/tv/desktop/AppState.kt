@@ -66,6 +66,7 @@ import se.norrsken.tv.desktop.data.WatchEntry
 import se.norrsken.tv.desktop.ui.AppTheme
 import se.norrsken.tv.desktop.ui.FootballLook
 import se.norrsken.tv.desktop.ui.MenuStyle
+import se.norrsken.tv.desktop.ui.SubtitleSize
 import se.norrsken.tv.desktop.ui.WallStyle
 import se.norrsken.tv.desktop.ui.LiveScene
 import se.norrsken.tv.desktop.ui.SaverStyle
@@ -100,6 +101,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import se.norrsken.tv.data.playlist.ImportState
 import se.norrsken.tv.data.playlist.XtreamCredentials
@@ -488,6 +490,9 @@ class AppState {
     /** Liveresultaten överst i bilden medan en film eller kanal spelas, när matcher pågår. */
     var liveScoreBar by mutableStateOf(true)
         private set
+    /** Undertexternas storlek. */
+    var subtitleSize by mutableStateOf(SubtitleSize.NORMAL)
+        private set
 
     var selectedSeries by mutableStateOf<Series?>(null)
         private set
@@ -692,6 +697,8 @@ class AppState {
         menuStyle = MenuStyle.entries.firstOrNull { it.name == loaded.third.menuStyle } ?: MenuStyle.ORIGINAL
         footballLook = FootballLook.entries.firstOrNull { it.name == loaded.third.footballLook } ?: FootballLook.MIDNIGHT
         liveScoreBar = loaded.third.liveScoreBar
+        subtitleSize = SubtitleSize.entries.firstOrNull { it.name == loaded.third.subtitleSize } ?: SubtitleSize.NORMAL
+        VlcRuntime.subtitleScale = subtitleSize.vlcScale
         tmdbKey = SecretBox.unsealText(loaded.third.tmdbKey)
         tmdbConnected = tmdbKey != null
         backgrounds = loaded.third.backgrounds.filter { File(it).isFile }
@@ -2825,6 +2832,13 @@ class AppState {
         saveSettings()
     }
 
+    /** Shield: gäller direkt. Datorn: när VLC startas nästa gång (se VlcRuntime). */
+    fun selectSubtitleSize(size: SubtitleSize) {
+        subtitleSize = size
+        VlcRuntime.subtitleScale = size.vlcScale
+        saveSettings()
+    }
+
     private fun sortOrderOf(name: String?): SortOrder =
         SortOrder.entries.firstOrNull { it.name == name } ?: SortOrder.PROVIDER
 
@@ -3367,17 +3381,70 @@ class AppState {
         startSeriesExtras(series, episode.id)
     }
 
+    /**
+     * Försök igen: samma kanal, eller filmen där den var när den slutade spela —
+     * inte där den startades. Bilden stannar där den står: i hörnet, i Live TV:s
+     * ruta eller i helskärm, och en förhandsvisning förblir utan ljud.
+     */
     fun retryPlayback() {
         val (item, resolve) = lastLaunch ?: return
-        launchPlayback(item, resolve = resolve)
+        val again = if (item.live) item else item.copy(startMs = resumeAt(item))
+        launchPlayback(again, preview = previewMuted, docked = miniPlayer, again = true, resolve = resolve)
     }
 
-    private fun launchPlayback(item: NowPlaying, preview: Boolean = false, docked: Boolean = false, resolve: suspend () -> String?) {
+    /** Var en film som avbröts ska fortsätta: där spelaren var, eller där historiken sparade den. */
+    private fun resumeAt(item: NowPlaying): Long {
+        val status = videoPlayer?.status?.value?.takeIf { it.session == playbackSession }
+        val played = status?.timeMs ?: 0L
+        val saved = item.entry?.let { entry -> history.firstOrNull { it.identity == entry.identity }?.positionMs } ?: 0L
+        val at = maxOf(played, saved)
+        // En bit före, så att inget missas; har den knappt börjat börjar den där den började.
+        return if (at > RESUME_MIN_MS) at - RESUME_BACK_MS else item.startMs
+    }
+
+    /**
+     * Avbrott som appen tar hand om själv, utan att visa felet: en kanal som
+     * slutar skicka eller tappar anslutningen efter att ha visat bild, och en
+     * film som tar slut långt före slutet (anslutningen bröts). Högst tre
+     * gånger på två minuter — sedan visas felet, med Försök igen.
+     */
+    private val autoRetries = ArrayDeque<Long>()
+
+    fun canAutoRetry(): Boolean {
+        val now = System.currentTimeMillis()
+        return lastLaunch != null && autoRetries.count { now - it < AUTO_RETRY_WINDOW_MS } < AUTO_RETRY_MAX
+    }
+
+    /** Var en film senast slutade för tidigt: slutar den där igen är det filmens riktiga slut. */
+    private var earlyEnd: Pair<String?, Long>? = null
+
+    fun noteEarlyEnd(item: NowPlaying, at: Long) {
+        earlyEnd = item.entry?.identity to at
+    }
+
+    fun isRepeatedEnd(item: NowPlaying, at: Long): Boolean =
+        earlyEnd?.let { (identity, position) -> identity == item.entry?.identity && kotlin.math.abs(at - position) < REPEATED_END_MS } == true
+
+    fun autoRetry() {
+        if (!canAutoRetry()) return
+        autoRetries.addLast(System.currentTimeMillis())
+        while (autoRetries.size > AUTO_RETRY_MAX * 2) autoRetries.removeFirst()
+        retryPlayback()
+    }
+
+    private fun launchPlayback(
+        item: NowPlaying,
+        preview: Boolean = false,
+        docked: Boolean = false,
+        /** Samma sak en gång till (Försök igen): startas om, i stället för att bara förstoras. */
+        again: Boolean = false,
+        resolve: suspend () -> String?,
+    ) {
         // Samma sak spelas redan i hörnet (Spela på filmens sida, kanalen i listan):
         // bilden växer upp i stället för att börja om.
         val current = nowPlaying
         val identity = item.entry?.identity
-        if (!preview && current != null && miniPlayer && identity != null && current.entry?.identity == identity && playerError == null) {
+        if (!again && !preview && current != null && miniPlayer && identity != null && current.entry?.identity == identity && playerError == null) {
             expandPlayer()
             return
         }
@@ -3389,7 +3456,8 @@ class AppState {
         // Nästa avsnitt och introt gäller avsnittet som spelades; ett avsnitt sätter dem igen.
         resetSeriesExtras()
         // En förhandsvisning räknas inte som sedd (se expandPlayer).
-        if (!preview) item.entry?.let { recordWatch(it) }
+        // Försök igen: samma post finns redan, med positionen som just sparades.
+        if (!preview && !again) item.entry?.let { recordWatch(it) }
         previewMuted = preview
         if (!preview) footballPreview = null
         // Live TV:s ruta på tv:n: en kanal man själv startat är vald; en som bara visas är det inte.
@@ -3877,6 +3945,7 @@ class AppState {
         livingBackgrounds = livingBackgrounds,
         footballLook = footballLook.name,
         liveScoreBar = liveScoreBar,
+        subtitleSize = subtitleSize.name,
     )
 
     private fun saveSettings() {
@@ -3970,8 +4039,18 @@ class AppState {
         if (entry.kind == WatchKind.EPISODE && status.lengthMs > 0 && status.timeMs >= status.lengthMs * 0.95) queueNextEpisode(entry)
     }
 
+    /**
+     * Historiken skrivs på en egen tråd, inte på UI-tråden var tionde sekund under
+     * en film: bara den senaste listan, en skrivning i taget. Appen som stängs
+     * skriver den sista själv (se shutdown).
+     */
+    private val historyWrites = kotlinx.coroutines.channels.Channel<List<WatchEntry>>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private val historyWriter = scope.launch(Dispatchers.IO) {
+        for (list in historyWrites) historyStore.save(list)
+    }
+
     private fun persistHistory() {
-        historyStore.save(history)
+        historyWrites.trySend(history)
     }
 
     /** Sparar positionen direkt, till exempel när appen läggs undan. */
@@ -4475,7 +4554,10 @@ class AppState {
 
     fun shutdown() {
         savePosition()
-        persistHistory()
+        // Den sista skrivningen väntar inte på tråden: den som pågår får bli klar först.
+        historyWrites.close()
+        runBlocking { withTimeoutOrNull(1_500) { historyWriter.join() } }
+        runCatching { historyStore.save(history) }
         runCatching { factsStore.save(movieFacts) }
         runCatching { tmdbStore.save(tmdbFacts) }
         runCatching { extrasStore.save(extrasSnapshot()) }
@@ -4598,6 +4680,15 @@ private const val TEAM_AHEAD_DAYS = 150L
 /** Utan fliken: hela perioden var tredje timme, ställningen var femte minut medan matcher pågår. */
 private const val FOOTBALL_BACKGROUND_FULL_MS = 3 * 60 * 60_000L
 private const val FOOTBALL_BACKGROUND_LIVE_MS = 5 * 60_000L
+/** Avbrott som appen tar hand om själv (se AppState.autoRetry): högst så många gånger på så lång tid. */
+private const val AUTO_RETRY_MAX = 3
+private const val AUTO_RETRY_WINDOW_MS = 120_000L
+/** En film som avbryts fortsätter lite före där den var, om den hunnit en bit. */
+private const val RESUME_MIN_MS = 15_000L
+private const val RESUME_BACK_MS = 3_000L
+/** Slutar en film inom så här nära stället där den slutade förra gången är det dess riktiga slut. */
+private const val REPEATED_END_MS = 60_000L
+
 /** Malmö FF eller Sverige spelar: så ofta ställningen hämtas, också under en film. */
 private const val OURS_LIVE_MS = 55_000L
 /** Liveresultaten i bilden: så ofta dagens matcher hämtas medan något pågår. */

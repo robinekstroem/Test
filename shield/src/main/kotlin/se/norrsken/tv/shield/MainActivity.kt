@@ -192,17 +192,17 @@ class MainActivity : ComponentActivity() {
                 }
                 // Kategorierna framme: tillbaka in i innehållet, som pil höger.
                 TvNav.drawer == TvDrawer.CATEGORIES && TvNav.leaveCategories != null -> TvNav.leaveCategories?.invoke()
-                // Menyn framme: in i det man var i igen om det finns en sida att backa
-                // ur, annars till startsidan — och från startsidan stängs appen.
+                // Menyn framme: spelar den lilla bilden stängs den först — man ska inte behöva
+                // leta sig fram till den i hörnet. Annars in i det man var i igen om det finns
+                // en sida att backa ur, annars till startsidan — och från startsidan stängs appen.
                 TvNav.drawer == TvDrawer.MENU -> when {
+                    playing != null && state.miniPlayer -> state.closePlayer()
                     hasSubPage() -> TvNav.leaveMenu?.invoke() ?: run { TvNav.drawer = TvDrawer.NONE }
                     state.screen != Screen.HOME -> {
                         TvNav.holdMenu = true
                         state.screen = Screen.HOME
                         TvNav.openMenu()
                     }
-                    // Den lilla bilden spelar: den stängs först, appen vid nästa tryck.
-                    playing != null && state.miniPlayer -> state.closePlayer()
                     else -> leaveApp()
                 }
                 state.selectedMatch != null -> state.closeMatch()
