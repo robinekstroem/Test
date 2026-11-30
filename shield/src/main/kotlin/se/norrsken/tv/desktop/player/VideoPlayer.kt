@@ -230,7 +230,9 @@ class VideoPlayer(@Suppress("UNUSED_PARAMETER") engine: PlayerEngine) {
                 .setUserAgent(userAgent)
                 .setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(15_000)
-                .setReadTimeoutMs(30_000)
+                // Direktsänt: står strömmen still längre än så har servern hängt sig, och
+                // spelaren laddar om (se recover) i stället för att vänta en halv minut.
+                .setReadTimeoutMs(if (live) LIVE_READ_TIMEOUT_MS else 30_000)
             val hls = url.contains(".m3u8", ignoreCase = true)
             val builder = MediaItem.Builder().setUri(url)
             if (hls) builder.setMimeType(MimeTypes.APPLICATION_M3U8)
@@ -515,6 +517,7 @@ private val RECOVERABLE = setOf(
     PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
     PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
 )
+private const val LIVE_READ_TIMEOUT_MS = 12_000
 private const val MAX_RECOVERIES = 3
 private const val RECOVERY_WINDOW_MS = 60_000L
 private const val RECOVERY_DELAY_MS = 1_200L
