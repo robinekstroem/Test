@@ -29,7 +29,10 @@ data class Source(
      * där m3u8 är standard.
      */
     val liveExtension: String = "ts",
+    /** När allt (kanaler, filmer, serier) senast hämtades: Uppdatera, eller när källan lades till. */
     val lastSyncUtc: Long? = null,
+    /** När kanallistan senast hämtades, av sig själv en gång per dygn eller med allt det andra. */
+    val channelsSyncUtc: Long? = null,
 )
 
 data class LiveChannel(

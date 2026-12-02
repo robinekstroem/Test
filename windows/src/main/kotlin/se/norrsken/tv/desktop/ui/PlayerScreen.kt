@@ -155,6 +155,8 @@ internal fun PlayerLayers(state: AppState, collapse: Float, highlighted: Boolean
     // (se interrupted) startas i stället om där det var, utan att felet visas.
     LaunchedEffect(status.phase, playing) {
         when {
+            // En kanal som aldrig kom igång: en gång till, sedan nästa kanal till matchen.
+            startFailed(state, playing, status) -> state.recoverStart(state.playbackSession)
             interrupted(state, playing, status) -> {
                 if (status.phase == Phase.ENDED && !playing.live) state.noteEarlyEnd(playing, status.timeMs)
                 state.autoRetry()
@@ -164,9 +166,18 @@ internal fun PlayerLayers(state: AppState, collapse: Float, highlighted: Boolean
         }
     }
 
+    // Fotboll: en kanal till matchen som står och laddar länge byts mot nästa som visar matchen.
+    val opening = playing.live && !status.hasVideo && (status.phase == Phase.OPENING || status.phase == Phase.IDLE)
+    LaunchedEffect(playing, state.playbackSession, opening) {
+        if (!opening || !state.hasAlternative(playing)) return@LaunchedEffect
+        delay(START_TIMEOUT_MS)
+        state.recoverStart(state.playbackSession, timedOut = true)
+    }
+
     val problem = problemFor(state, playing, status)
     val waiting = problem == null &&
-        ((player == null && still == null) || status.phase == Phase.OPENING || status.phase == Phase.IDLE || status.stalled)
+        ((player == null && still == null) || status.phase == Phase.OPENING || status.phase == Phase.IDLE || status.stalled ||
+            startFailed(state, playing, status))
     val controlsVisible = problem != null || status.phase == Phase.PAUSED || state.trackPanelOpen ||
         now - state.lastActivity < 3_500 ||
         // Tv: medan man står på knapparna står de kvar en stund längre.
@@ -289,7 +300,7 @@ internal fun PlayerLayers(state: AppState, collapse: Float, highlighted: Boolean
                 modifier = Modifier.align(Alignment.Center),
             )
             waiting && tvLayout && !mini && (status.phase == Phase.OPENING || status.phase == Phase.IDLE) ->
-                LoadingScene(playing, facts, Modifier.align(Alignment.Center))
+                LoadingScene(playing, facts, state.startNote, Modifier.align(Alignment.Center))
             // Tv: kanalen startar i Live TV:s ruta — loggan och vad som sänds syns direkt.
             waiting && tvLayout && mini && staged && playing.live && playing.channel != null ->
                 StageStarting(state, playing.channel)
@@ -801,6 +812,16 @@ private class Problem(
 )
 
 /**
+ * En kanal som aldrig kom igång (inget fel visas): appen provar den en gång
+ * till, och sedan nästa kanal som visar matchen (AppState.recoverStart).
+ */
+private fun startFailed(state: AppState, playing: NowPlaying, status: VideoPlayer.Status): Boolean =
+    playing.live && !status.hasVideo && (status.phase == Phase.ERROR || status.phase == Phase.ENDED) && state.canRecoverStart(playing)
+
+/** En kanal till en match som laddat så här länge utan bild byts mot nästa kanal som visar matchen. */
+private const val START_TIMEOUT_MS = 20_000L
+
+/**
  * Ett avbrott som appen tar hand om själv (AppState.autoRetry): en kanal som
  * visat bild och sedan slutar skicka eller tappar anslutningen, och en film
  * som "tar slut" minuter före slutet — då bröts anslutningen. En ström som
@@ -828,7 +849,7 @@ private const val EARLY_END_MS = 4 * 60_000L
 
 private fun problemFor(state: AppState, playing: NowPlaying, status: VideoPlayer.Status): Problem? {
     // Startas om strax: som när bilden laddar, inget fel.
-    if (interrupted(state, playing, status)) return null
+    if (interrupted(state, playing, status) || startFailed(state, playing, status)) return null
     state.playerError?.let { message ->
         val vlcMissing = state.videoPlayer == null && message.contains("VLC")
         return Problem(
@@ -2055,7 +2076,7 @@ private fun PauseScene(state: AppState, playing: NowPlaying, status: VideoPlayer
  * bilden tills första bildrutan kommer.
  */
 @Composable
-private fun LoadingScene(playing: NowPlaying, facts: AppState.PlayingFacts?, modifier: Modifier) {
+private fun LoadingScene(playing: NowPlaying, facts: AppState.PlayingFacts?, note: String?, modifier: Modifier) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val backdrop = facts?.backdrop
         if (!playing.live && backdrop != null) {
@@ -2084,6 +2105,17 @@ private fun LoadingScene(playing: NowPlaying, facts: AppState.PlayingFacts?, mod
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.widthIn(max = 900.dp),
             )
+            // En kanal som provas igen, eller en annan kanal till matchen.
+            if (note != null) {
+                Text(
+                    note,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White.copy(alpha = 0.72f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 900.dp),
+                )
+            }
             Spinner(size = 40.dp)
         }
     }

@@ -106,6 +106,7 @@ class Storage {
         .put("secret", secret)
         .put("liveExtension", liveExtension)
         .put("lastSyncUtc", lastSyncUtc)
+        .put("channelsSyncUtc", channelsSyncUtc)
 
     private fun sourceFromJson(o: JSONObject): Source? {
         val id = o.optString("id", "").ifEmpty { return null }
@@ -119,6 +120,7 @@ class Storage {
             secret = o.optString("secret", "").ifEmpty { null },
             liveExtension = o.optString("liveExtension", "").ifEmpty { "ts" },
             lastSyncUtc = if (o.has("lastSyncUtc")) o.optLong("lastSyncUtc", 0L) else null,
+            channelsSyncUtc = if (o.has("channelsSyncUtc")) o.optLong("channelsSyncUtc", 0L) else null,
         )
     }
 

@@ -384,6 +384,11 @@ private fun SourceCard(state: AppState, source: Source) {
                         add("Inte hämtad")
                     }
                     source.lastSyncUtc?.let { add("uppdaterad " + syncFormat.format(Instant.ofEpochMilli(it))) }
+                    // Kanallistan hämtas av sig själv en gång per dygn, mellan Uppdatera.
+                    val channelsAt = source.channelsSyncUtc
+                    if (channelsAt != null && channelsAt > (source.lastSyncUtc ?: 0L) + 60_000L) {
+                        add("kanaler " + syncFormat.format(Instant.ofEpochMilli(channelsAt)))
+                    }
                 }.joinToString("  ·  ")
                 if (summary.isNotEmpty()) {
                     Text(summary, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
@@ -408,6 +413,12 @@ private fun SourceCard(state: AppState, source: Source) {
                 )
             }
         }
+
+        Text(
+            "Kanallistan och tablån hämtas av sig själva en gång per dygn. Uppdatera hämtar allt nu — kanaler, filmer, serier och tablå.",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textTertiary,
+        )
 
         if (source.type == SourceType.XTREAM) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -1,10 +1,12 @@
 package se.norrsken.tv.desktop.data
 
+import org.json.JSONArray
 import se.norrsken.tv.data.playlist.ImportState
 import se.norrsken.tv.data.playlist.XtreamCredentials
 import se.norrsken.tv.data.playlist.parseM3u
 import se.norrsken.tv.data.remote.PlaylistDownloader
 import se.norrsken.tv.data.xtream.XtreamClient
+import java.net.URLEncoder
 
 /**
  * Hämtar en källa och gör om den till [SourceContent].
@@ -147,4 +149,62 @@ class Importer(
         }
         return channels to liveCategories.map { it.name }
     }
+
+    /**
+     * Fotboll: bara kanalerna i några kategorier — evenemangskanalerna, som
+     * byter namn under dagen — utan att hämta hela listan. Kategorins namn →
+     * dess kanaler; kategorier som inte gick att hämta saknas. Nycklarna sätts
+     * när kanalerna läggs in i listan.
+     */
+    fun importXtreamGroups(
+        sourceId: String,
+        credentials: XtreamCredentials,
+        groups: List<String>,
+    ): Map<String, List<LiveChannel>> {
+        val wanted = groups.toSet()
+        val categories = xtream.liveCategories(credentials).filter { it.name in wanted }
+        if (categories.isEmpty()) return emptyMap()
+        val names = categories.associate { it.id to it.name }
+        val result = LinkedHashMap<String, MutableList<LiveChannel>>()
+        for (category in categories) {
+            val url = buildString {
+                append(credentials.baseUrl)
+                append("/player_api.php?username=").append(enc(credentials.username))
+                append("&password=").append(enc(credentials.password))
+                append("&action=get_live_streams&category_id=").append(enc(category.id))
+            }
+            val array = runCatching { JSONArray(downloader.readText(url, credentials.userAgent)) }.getOrNull() ?: continue
+            var foreign = false
+            for (index in 0 until array.length()) {
+                val o = array.optJSONObject(index) ?: continue
+                val categoryId = o.optString("category_id")
+                // Paneler som inte bryr sig om category_id skickar hela listan:
+                // då räcker det svaret för alla kategorierna.
+                val group = if (categoryId.isEmpty()) category.name else names[categoryId]
+                if (categoryId.isNotEmpty() && categoryId != category.id) foreign = true
+                if (group == null) continue
+                result.getOrPut(group) { ArrayList() } += LiveChannel(
+                    key = "",
+                    sourceId = sourceId,
+                    name = o.optString("name").ifEmpty { "Namnlös kanal" },
+                    group = group,
+                    logo = o.optString("stream_icon").ifEmpty { null },
+                    number = o.optString("num").toIntOrNull(),
+                    epgId = o.optString("epg_channel_id").ifEmpty { null },
+                    url = null,
+                    streamId = o.optInt("stream_id"),
+                )
+            }
+            // En tom kategori är tom: evenemangen är slut för dagen.
+            result.getOrPut(category.name) { ArrayList() }
+            if (foreign) {
+                // Hela listan kom: alla kategorier som efterfrågades finns i den.
+                categories.forEach { result.getOrPut(it.name) { ArrayList() } }
+                break
+            }
+        }
+        return result
+    }
+
+    private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 }

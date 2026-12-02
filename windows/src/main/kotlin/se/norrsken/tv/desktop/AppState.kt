@@ -34,6 +34,7 @@ import se.norrsken.tv.desktop.data.MatchDetail
 import se.norrsken.tv.desktop.data.MatchState
 import se.norrsken.tv.desktop.data.TableRow
 import se.norrsken.tv.desktop.data.findBroadcasts
+import se.norrsken.tv.desktop.data.footballEventGroups
 import se.norrsken.tv.desktop.data.isMalmoFF
 import kotlinx.coroutines.async
 import kotlinx.coroutines.CancellationException
@@ -153,10 +154,25 @@ enum class SortOrder(val label: String) {
 private const val HOUR = 3_600_000L
 /** Så länge de tunga bakgrundsjobben som längst väntar på att startsidan ska bli klar. */
 private const val STARTUP_GRACE_MS = 12_000L
-/** Kommer appen fram igen efter så här länge hämtas kanalerna och tablån om. */
-private const val CHANNELS_FRESH_MS = 20 * 60_000L
-/** Står appen framme hela tiden hämtas kanalerna om så här ofta. */
-private const val CHANNELS_STALE_MS = 3 * HOUR
+/**
+ * Kanallistan och tablån hämtas av sig själva en gång per dygn — annars bara
+ * med Uppdatera och Hämta tablån nu. Vid start räcker 20 timmar, så att den
+ * som tittar varje kväll får dagens listor när appen startar och inte mitt i
+ * kvällen. Står appen framme hela tiden gäller ett helt dygn.
+ */
+private const val DAILY_AT_START_MS = 20 * HOUR
+private const val DAILY_MS = 24 * HOUR
+/** En dygnshämtning av kanalerna som inte gick provas igen efter så här lång stund. */
+private const val CHANNELS_RETRY_MS = 30 * 60_000L
+/** Fotboll: evenemangskanalerna (PPV) byter namn under dagen. Så här gamla får de vara när sidan visas. */
+private const val EVENT_CHANNELS_FRESH_MS = 20 * 60_000L
+/** Tablån hämtas tidigare än efter ett dygn om den tar slut inom så här lång tid — men är minst så här gammal. */
+private const val GUIDE_MIN_REACH_MS = 3 * HOUR
+private const val GUIDE_EARLY_AGE_MS = 8 * HOUR
+/** Så många kategorier med evenemangskanaler hämtas som mest åt gången. */
+private const val EVENT_GROUPS_MAX = 8
+/** En kanal som inte startade provas igen efter så här lång stund: leverantören hinner släppa förra anslutningen. */
+private const val START_RETRY_MS = 1_500L
 /** Bilderna bredvid kategorierna på tv:n: så många omslag per kategori, och så många titlar som mest gås igenom. */
 private const val COVERS_PER_GROUP = 3
 private const val COVER_SCAN_LIMIT = 8_000
@@ -649,6 +665,8 @@ class AppState {
     private val guides = HashMap<String, SourceGuide>()
     private val guideQueue = ArrayDeque<String>()
     private val guideAttempts = HashMap<String, Long>()
+    /** Tablåerna på disken är lästa. Innan dess ser alla ut att saknas. */
+    private var guidesLoaded = false
     private var guideJob: Job? = null
     private var guideBuild: Job? = null
 
@@ -664,12 +682,11 @@ class AppState {
             while (true) {
                 delay(30_000)
                 clock = System.currentTimeMillis()
-                // Var tionde minut: är någon tablå äldre än tolv timmar hämtas den om,
-                // och står appen framme länge hämtas kanalerna om var tredje timme.
-                // Inte medan något fyller skärmen: en stor tablå tar kraft från bilden.
+                // Var tionde minut: är kanallistan eller tablån äldre än ett dygn hämtas
+                // den om. Inte medan något fyller skärmen: en stor tablå tar kraft från bilden.
                 if (++ticks % 20 == 0 && !watching) {
-                    queueStaleGuides()
-                    if (appVisible) refreshChannelsAndGuide(CHANNELS_STALE_MS)
+                    queueStaleGuides(DAILY_MS)
+                    if (appVisible) refreshChannelsAndGuide(DAILY_MS)
                 }
             }
         }
@@ -760,8 +777,9 @@ class AppState {
         tmdbLoaded = true
         startTmdbScan()
         startFactsScan()
-        // Tablåerna från disken, och sedan kanalerna och tablån på nytt, när
-        // startsidan har fått sina rader: det tunga ska inte göra starten seg.
+        // Tablåerna från disken, och sedan kanalerna och tablån på nytt om det
+        // gått ett dygn, när startsidan har fått sina rader: det tunga ska inte
+        // göra starten seg.
         scope.launch {
             afterStartup()
             loadGuides()
@@ -1251,6 +1269,8 @@ class AppState {
                     delay(15_000L)
                     continue
                 }
+                // Evenemangskanalerna (PPV) med dagens namn, högst var tjugonde minut.
+                refreshEventChannels()
                 val full = footballMatches.isEmpty() || System.currentTimeMillis() - footballFullAt > FOOTBALL_FULL_MS
                 safely { refreshFootball(full = full, foreground = true) }
                 // Gick hämtningen inte: nytt försök snart, sedan allt glesare upp till var tionde
@@ -1657,17 +1677,82 @@ class AppState {
         return result
     }
 
-    /** Titta på matchen: kanalen tablån säger visar den. */
+    /**
+     * Titta på matchen: kanalen tablån säger visar den. Startar den inte —
+     * en evenemangskanal som inte sänder än, eller som leverantören bytt ut —
+     * provas nästa kanal som visar matchen, utan att felet visas.
+     */
     fun watchMatch(match: FootballMatch) {
         val channels = matchChannels[match.id].orEmpty()
         val first = channels.firstOrNull() ?: return
-        // Visas matchen redan i den lilla rutan: den växer upp, med ljud, utan att börja om.
-        if (nowPlaying?.channel?.key == first.key && miniPlayer) {
+        // Visas matchen redan i den lilla rutan — på den första kanalen, eller på en
+        // annan som visar den sedan den första inte startade: den växer upp, med ljud.
+        val shown = nowPlaying?.channel?.key
+        if (miniPlayer && playerError == null && shown != null && channels.any { it.key == shown }) {
             expandPlayer()
             return
         }
         playChannel(first, channels)
+        offerAlternatives(first, channels)
     }
+
+    // --- En kanal som inte startar ------------------------------------------------
+
+    /** Kanalen har provats igen en gång efter att den inte startade. Nollas för varje ny kanal. */
+    private var startRetried = false
+
+    /** Fotboll: kanalerna som också visar matchen och inte provats än, för kanalen [alternativesFor]. */
+    private var matchAlternatives: List<LiveChannel> = emptyList()
+    private var alternativesFor: String? = null
+
+    /** Visas under snurran medan kanalen provas igen, eller en annan provas. */
+    var startNote by mutableStateOf<String?>(null)
+        private set
+
+    private fun offerAlternatives(first: LiveChannel, channels: List<LiveChannel>) {
+        matchAlternatives = channels.filter { it.key != first.key }
+        alternativesFor = first.key
+    }
+
+    /** Det finns en annan kanal som visar matchen att prova, om [playing] inte startar. */
+    fun hasAlternative(playing: NowPlaying): Boolean =
+        playing.live && matchAlternatives.isNotEmpty() && alternativesFor != null && alternativesFor == playing.channel?.key
+
+    /** En kanal som inte kom igång tas om hand utan att felet visas: en gång till, sedan nästa kanal till matchen. */
+    fun canRecoverStart(playing: NowPlaying): Boolean =
+        playing.live && playerError == null && lastLaunch?.first === playing && (!startRetried || hasAlternative(playing))
+
+    /** Uppspelningen ([playbackSession]) som senast togs om hand: spelaren kan synas på två ställen samtidigt. */
+    private var recoveredSession = -1L
+
+    /**
+     * Kanalen i uppspelningen [session] startade inte. Först en gång till
+     * efter en kort stund — ofta har leverantören inte hunnit släppa förra
+     * kanalens anslutning. Går det inte då heller, eller stod den och laddade
+     * för länge ([timedOut]), provas nästa kanal som visar matchen.
+     */
+    fun recoverStart(session: Long, timedOut: Boolean = false) {
+        if (session < 0L || session != playbackSession || session == recoveredSession) return
+        val (item, resolve) = lastLaunch ?: return
+        if (!item.live || nowPlaying !== item) return
+        recoveredSession = session
+        if (!startRetried && !timedOut) {
+            startRetried = true
+            launchPlayback(item, preview = previewMuted, docked = miniPlayer, again = true, resolve = resolve, delayMs = START_RETRY_MS)
+            startNote = "Kanalen svarade inte. Provar igen …"
+            return
+        }
+        if (!hasAlternative(item)) return
+        val next = matchAlternatives.first()
+        val rest = matchAlternatives.drop(1)
+        val failed = item.channel?.name?.let(::shortChannelName) ?: "Kanalen"
+        playChannel(next, item.queue, preview = previewMuted, docked = miniPlayer)
+        matchAlternatives = rest
+        alternativesFor = next.key
+        startNote = "$failed svarade inte. Provar ${shortChannelName(next.name)} …"
+    }
+
+    private fun shortChannelName(name: String): String = if (name.length <= 36) name else name.take(35).trimEnd() + "…"
 
     // --- Loggor från TMDB --------------------------------------------------------------
 
@@ -2968,11 +3053,13 @@ class AppState {
 
             result.onSuccess { content ->
                 val wasEmpty = sources.isEmpty()
-                val updated = source.copy(lastSyncUtc = System.currentTimeMillis())
+                val fetchedAt = System.currentTimeMillis()
+                val updated = source.copy(lastSyncUtc = fetchedAt, channelsSyncUtc = fetchedAt)
                 val before = contents[source.id]?.channels.orEmpty()
                 contents[source.id] = content
                 followMovedChannels(before, content.channels)
-                channelsFetchedAt[source.id] = System.currentTimeMillis()
+                channelsFetchedAt[source.id] = fetchedAt
+                eventsFetchedAt[source.id] = fetchedAt
                 sources = if (isNew) sources + updated else sources.map { if (it.id == updated.id) updated else it }
                 persistSources()
                 rebuildLibrary()
@@ -2992,30 +3079,47 @@ class AppState {
         }
     }
 
-    // --- Kanaler och tablå vid start -------------------------------------------------
-
-    /** När kanalerna senast hämtades, per källa. Tomt vid varje start: då hämtas de. */
-    private val channelsFetchedAt = HashMap<String, Long>()
-    private var channelsJob: Job? = null
+    // --- Kanaler och tablå en gång per dygn -------------------------------------------
 
     /**
-     * Kanallistan och tablån på nytt för alla källor: vid varje start, när
-     * appen kommer fram igen efter en stund ([maxAgeMs]) och var tredje timme
-     * medan den står framme. Evenemangskanalerna byter namn efter dagens
-     * matcher, så Fotboll hittar då rätt kanaler direkt. Filmerna och serierna
-     * står kvar — de hämtas om som förut, med Uppdatera i Inställningar.
+     * När kanalerna senast hämtades, per källa. Börjar med tiden som sparats
+     * med källan, så att en omstart inte hämtar allt igen.
      */
-    fun refreshChannelsAndGuide(maxAgeMs: Long = CHANNELS_FRESH_MS) {
+    private val channelsFetchedAt = HashMap<String, Long>()
+    /** Senaste försöket. Gick det inte (nätet var inte uppe än) provas det igen efter en halvtimme, inte efter ett dygn. */
+    private val channelsAttemptAt = HashMap<String, Long>()
+    private var channelsJob: Job? = null
+
+    private fun channelsAge(source: Source, now: Long): Long {
+        val fetched = channelsFetchedAt.getOrPut(source.id) {
+            maxOf(source.channelsSyncUtc ?: 0L, source.lastSyncUtc ?: 0L)
+        }
+        return now - fetched
+    }
+
+    /**
+     * Kanallistan och tablån på nytt för källorna där de är äldre än
+     * [maxAgeMs]: vid start och när appen kommer fram igen (20 timmar), och
+     * medan den står framme (ett dygn). Filmerna och serierna står kvar — de
+     * hämtas om med Uppdatera i Inställningar. Fotbollens evenemangskanaler
+     * hålls färska för sig (refreshEventChannels), med en liten hämtning.
+     */
+    fun refreshChannelsAndGuide(maxAgeMs: Long = DAILY_AT_START_MS) {
         if (channelsJob?.isActive == true) return
         val now = System.currentTimeMillis()
-        val due = sources.filter { it.id in contents && now - (channelsFetchedAt[it.id] ?: 0L) > maxAgeMs }
-        if (due.isEmpty()) return
+        val due = sources.filter {
+            it.id in contents && channelsAge(it, now) > maxAgeMs && now - (channelsAttemptAt[it.id] ?: 0L) > CHANNELS_RETRY_MS
+        }
+        if (due.isEmpty()) {
+            queueStaleGuides(maxAgeMs)
+            return
+        }
         channelsJob = scope.launch {
             afterStartup()
             for (source in due) {
                 // En hel hämtning av källan pågår redan: den tar med kanalerna och tablån.
                 if (importingId == source.id) continue
-                channelsFetchedAt[source.id] = System.currentTimeMillis()
+                channelsAttemptAt[source.id] = System.currentTimeMillis()
                 val fresh = fetchChannels(source)
                 val current = contents[source.id]
                 if (fresh != null && current != null && importingId != source.id) {
@@ -3030,12 +3134,105 @@ class AppState {
                     )
                     followMovedChannels(current.channels, fresh.channels)
                     rebuildChannels()
+                    val fetchedAt = System.currentTimeMillis()
+                    channelsFetchedAt[source.id] = fetchedAt
+                    eventsFetchedAt[source.id] = fetchedAt
+                    sources = sources.map { if (it.id == source.id) it.copy(channelsSyncUtc = fetchedAt) else it }
+                    persistSources()
                     val saved = contents[source.id]
                     if (saved != null) withContext(Dispatchers.IO) { runCatching { storage.saveContent(source.id, saved) } }
                 }
-                // Tablån hämtas om även när kanalerna inte gick att hämta.
-                queueGuide(source.id, force = true)
             }
+            // Tablån följer med när den också är äldre än så — även när kanalerna inte gick att hämta.
+            queueStaleGuides(maxAgeMs)
+        }
+    }
+
+    // --- Fotbollens evenemangskanaler -------------------------------------------------
+
+    /** När evenemangskanalerna senast hämtades, per källa. */
+    private val eventsFetchedAt = HashMap<String, Long>()
+    private var eventsJob: Job? = null
+
+    /**
+     * Fotboll: evenemangskanalerna (PPV, "Event 3 | Arsenal v Chelsea 20:00")
+     * får dagens matcher i namnet under dagen, och leverantören byter ofta ut
+     * dem. Medan Fotboll visas hämtas därför deras kategorier på nytt, högst
+     * var tjugonde minut — några kilobyte i stället för hela kanallistan.
+     * Bara Xtream: en M3U-lista går inte att hämta i bitar.
+     */
+    fun refreshEventChannels() {
+        // Inte medan något fyller skärmen: listan byggs om, och det ska inte märkas i bilden.
+        if (watching || eventsJob?.isActive == true || channelsJob?.isActive == true) return
+        val now = System.currentTimeMillis()
+        val due = sources.filter { source ->
+            source.type == SourceType.XTREAM && source.id in contents && importingId != source.id &&
+                now - (eventsFetchedAt[source.id] ?: (now - channelsAge(source, now))) > EVENT_CHANNELS_FRESH_MS
+        }
+        if (due.isEmpty()) return
+        val showing = matchChannels.values.flatten()
+        eventsJob = scope.launch {
+            for (source in due) {
+                eventsFetchedAt[source.id] = System.currentTimeMillis()
+                val before = contents[source.id] ?: continue
+                val groups = withContext(Dispatchers.Default) {
+                    footballEventGroups(before.channels, showing.filter { it.sourceId == source.id }, EVENT_GROUPS_MAX)
+                }
+                if (groups.isEmpty()) continue
+                val account = credentials(source.id)?.second ?: continue
+                val fresh = withContext(Dispatchers.IO) {
+                    runCatching { importer.importXtreamGroups(source.id, account, groups) }.getOrNull()
+                }
+                if (fresh.isNullOrEmpty()) continue
+                // Under tiden kan hela listan ha hämtats: då gäller den.
+                if (importingId == source.id || channelsJob?.isActive == true) continue
+                val current = contents[source.id] ?: continue
+                val merged = withContext(Dispatchers.Default) { replaceGroups(source.id, current.channels, fresh) } ?: continue
+                contents[source.id] = SourceContent(
+                    channels = merged,
+                    movies = current.movies,
+                    series = current.series,
+                    liveGroups = current.liveGroups,
+                    movieGroups = current.movieGroups,
+                    seriesGroups = current.seriesGroups,
+                    epgUrl = current.epgUrl,
+                )
+                followMovedChannels(current.channels, merged)
+                rebuildChannels()
+                val saved = contents[source.id]
+                if (saved != null) withContext(Dispatchers.IO) { runCatching { storage.saveContent(source.id, saved) } }
+            }
+        }
+    }
+
+    /**
+     * Kategorierna i [fresh] byts mot sina nya kanaler, på samma plats i
+     * listan; resten står kvar. Null när inget har ändrats.
+     */
+    private fun replaceGroups(sourceId: String, old: List<LiveChannel>, fresh: Map<String, List<LiveChannel>>): List<LiveChannel>? {
+        val previous = old.filter { it.group in fresh }.groupBy { it.group }
+        val same = fresh.all { (group, channels) ->
+            val before = previous[group].orEmpty()
+            before.size == channels.size && before.indices.all { index ->
+                val a = before[index]
+                val b = channels[index]
+                a.streamId == b.streamId && a.name == b.name && a.logo == b.logo
+            }
+        }
+        if (same) return null
+        val result = ArrayList<LiveChannel>(old.size + 32)
+        val placed = HashSet<String>()
+        for (channel in old) {
+            val replacement = fresh[channel.group]
+            if (replacement == null) {
+                result += channel
+            } else if (placed.add(channel.group)) {
+                result += replacement
+            }
+        }
+        return result.mapIndexed { index, channel ->
+            val key = "$sourceId:c$index"
+            if (channel.key == key) channel else channel.copy(key = key)
         }
     }
 
@@ -3439,6 +3636,8 @@ class AppState {
         /** Samma sak en gång till (Försök igen): startas om, i stället för att bara förstoras. */
         again: Boolean = false,
         resolve: suspend () -> String?,
+        /** Väntar så här länge innan strömmen öppnas: en kanal som provas igen. */
+        delayMs: Long = 0L,
     ) {
         // Samma sak spelas redan i hörnet (Spela på filmens sida, kanalen i listan):
         // bilden växer upp i stället för att börja om.
@@ -3453,6 +3652,15 @@ class AppState {
         historyJob?.cancel()
         lastLaunch = item to resolve
         nowPlaying = item
+        startNote = null
+        if (!again) {
+            // En ny kanal eller film: den får ett eget nytt försök om den inte startar.
+            startRetried = false
+            if (item.channel?.key != alternativesFor) {
+                matchAlternatives = emptyList()
+                alternativesFor = null
+            }
+        }
         // Nästa avsnitt och introt gäller avsnittet som spelades; ett avsnitt sätter dem igen.
         resetSeriesExtras()
         // En förhandsvisning räknas inte som sedd (se expandPlayer).
@@ -3479,6 +3687,7 @@ class AppState {
         }
         playbackJob?.cancel()
         playbackJob = scope.launch {
+            if (delayMs > 0L) delay(delayMs)
             val url = resolve()
             if (url == null) {
                 playerError = "Adressen till strömmen kunde inte byggas. Uppdatera källan under Inställningar och försök igen."
@@ -3542,6 +3751,9 @@ class AppState {
         if (footballPreview != null) footballPreviewDismissed = true
         nowPlaying = null
         playerError = null
+        startNote = null
+        matchAlternatives = emptyList()
+        alternativesFor = null
         fullscreen = false
         miniPlayer = false
         footballPreview = null
@@ -3740,6 +3952,7 @@ class AppState {
         footballPreview = match.id
         miniSince = System.currentTimeMillis()
         playChannel(channel, channels, preview = true)
+        offerAlternatives(channel, channels)
     }
 
     /** Lämnar man Fotboll stängs rutan — om man inte förstorat den och gjort den till sin. */
@@ -3820,19 +4033,36 @@ class AppState {
             guides[id] = guide
             guideStatus[id] = describeGuide(guide)
         }
+        guidesLoaded = true
         rebuildGuide()
-        // Tablåerna hämtas om vid starten, efter kanalerna (refreshChannelsAndGuide).
+        // Tablåerna hämtas om när de är äldre än ett dygn (refreshChannelsAndGuide).
     }
 
-    /** Tablåer som saknas eller är äldre än tolv timmar. Misslyckade försök väntar en timme. */
-    private fun queueStaleGuides() {
+    /**
+     * Tablåer som saknas eller är äldre än [maxAgeMs] (ett dygn, eller 20
+     * timmar vid start). Tar tablån slut inom några timmar — leverantören
+     * skickar bara en kort bit framåt — hämtas den tidigare, men inte oftare
+     * än var åttonde timme. Misslyckade försök väntar en timme. Först när
+     * tablåerna på disken är lästa: annars ser alla ut att saknas.
+     */
+    private fun queueStaleGuides(maxAgeMs: Long) {
+        if (!guidesLoaded) return
         val now = System.currentTimeMillis()
         for (source in sources) {
             if (source.id !in contents) continue
-            val fetched = guides[source.id]?.fetchedAt ?: 0L
+            val guide = guides[source.id]
+            val age = now - (guide?.fetchedAt ?: 0L)
             val attempted = guideAttempts[source.id] ?: 0L
-            if (now - fetched > 12 * HOUR && now - attempted > HOUR) queueGuide(source.id, force = false)
+            val runningOut = guide != null && age > GUIDE_EARLY_AGE_MS && guideReach(guide) - now < GUIDE_MIN_REACH_MS
+            if ((age > maxAgeMs || runningOut) && now - attempted > HOUR) queueGuide(source.id, force = false)
         }
+    }
+
+    /** När programmen i tablån tar slut för de flesta kanalerna. */
+    private fun guideReach(guide: SourceGuide): Long {
+        val ends = guide.programmes.values.mapNotNull { it.lastOrNull()?.stop }
+        if (ends.isEmpty()) return 0L
+        return ends.sorted()[ends.size / 2]
     }
 
     private fun queueGuide(sourceId: String, force: Boolean) {

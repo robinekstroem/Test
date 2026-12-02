@@ -400,8 +400,8 @@ class MainActivity : ComponentActivity() {
         Images.appHidden = false
         if (ready) {
             state.appVisible = true
-            // Tillbaka efter en stund: kanalerna och tablån hämtas om, så att
-            // Fotboll hittar dagens kanaler direkt.
+            // Tillbaka efter ett dygn: kanalerna och tablån hämtas om. Annars
+            // ingenting — Fotboll håller sina evenemangskanaler färska själv.
             state.refreshChannelsAndGuide()
         }
     }

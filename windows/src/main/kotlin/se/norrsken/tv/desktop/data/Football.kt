@@ -750,25 +750,111 @@ private fun findEventChannels(
     }
 }
 
-/** Klockslag i kanalnamnet: "18:45". Bara med kolon, så att datum som "07.11" inte tas för tider. */
-private val CLOCK = Regex("""(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)""")
+/**
+ * Klockslag i kanalnamnet: "18:45", "12:30:00", "3:00 PM", "20:00 CET",
+ * "7:45pm ET". Bara med kolon, så att datum som "07.11" inte tas för tider.
+ * Grupp 3: am/pm. Grupp 4: tidszonen, om den står.
+ */
+private val CLOCK = Regex(
+    """(?i)(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)(?::[0-5]\d)?\s*(am|pm|a\.m\.|p\.m\.)?\s*\(?(et|est|edt|ct|cst|cdt|mt|mst|mdt|pt|pst|pdt|uk|gmt|bst|cet|cest|utc)?(?![a-z])""",
+)
 private val LONDON: ZoneId = ZoneId.of("Europe/London")
+private val NEW_YORK: ZoneId = ZoneId.of("America/New_York")
+
+/** Tidszonerna kanalnamnen skriver ut. */
+private val CLOCK_ZONES: Map<String, ZoneId> = buildMap {
+    listOf("et", "est", "edt").forEach { put(it, NEW_YORK) }
+    listOf("ct", "cst", "cdt").forEach { put(it, ZoneId.of("America/Chicago")) }
+    listOf("mt", "mst", "mdt").forEach { put(it, ZoneId.of("America/Denver")) }
+    listOf("pt", "pst", "pdt").forEach { put(it, ZoneId.of("America/Los_Angeles")) }
+    listOf("uk", "gmt", "bst").forEach { put(it, LONDON) }
+    listOf("cet", "cest").forEach { put(it, ZoneId.of("Europe/Paris")) }
+    put("utc", ZoneOffset.UTC)
+}
 private const val EVENT_SCORE = 4
 private const val CLOCK_SLACK_MIN = 100
 
-/** Står ett klockslag i namnet ska det ligga nära avsparken — i svensk, brittisk eller UTC-tid. */
+/**
+ * Står ett klockslag i namnet ska det ligga nära avsparken: i tidszonen som
+ * står efter det, annars i svensk, brittisk eller UTC-tid — och med am/pm
+ * även i New York-tid, som amerikanska kanalnamn brukar använda.
+ */
 private fun clockFits(name: String, kickoff: Long): Boolean {
-    val times = CLOCK.findAll(name).map { it.groupValues[1].toInt() * 60 + it.groupValues[2].toInt() }.toList()
-    if (times.isEmpty()) return true
     val instant = Instant.ofEpochMilli(kickoff)
-    return listOf(ZoneId.systemDefault(), LONDON, ZoneOffset.UTC).any { zone ->
-        val local = instant.atZone(zone)
-        val minutes = local.hour * 60 + local.minute
-        times.any { time ->
-            val difference = abs(time - minutes)
+    var anyTime = false
+    for (found in CLOCK.findAll(name)) {
+        var hour = found.groupValues[1].toInt()
+        val minute = found.groupValues[2].toInt()
+        val half = found.groupValues[3].lowercase()
+        if (half.isNotEmpty()) {
+            // "15:00 pm" är inget klockslag att lita på.
+            if (hour !in 1..12) continue
+            hour = hour % 12 + if (half.startsWith("p")) 12 else 0
+        }
+        anyTime = true
+        val zones = CLOCK_ZONES[found.groupValues[4].lowercase()]?.let { listOf(it) }
+            ?: if (half.isNotEmpty()) listOf(ZoneId.systemDefault(), LONDON, ZoneOffset.UTC, NEW_YORK)
+            else listOf(ZoneId.systemDefault(), LONDON, ZoneOffset.UTC)
+        val time = hour * 60 + minute
+        val fits = zones.any { zone ->
+            val local = instant.atZone(zone)
+            val difference = abs(time - (local.hour * 60 + local.minute))
             minOf(difference, 1440 - difference) <= CLOCK_SLACK_MIN
         }
+        if (fits) return true
     }
+    return !anyTime
+}
+
+/** Kategorier med evenemangskanaler: "SE | PPV", "Live Events", "DAZN PPV". */
+private val EVENT_GROUP = Regex("""(?i)(\bppv\b|\bevents?\b|evenemang|\blive\s*sports?\b|\bmatch\s*(day|center|centre)\b)""")
+
+/** Kanaler med en match i namnet: "Arsenal vs Chelsea", "Benfica x Porto", "Malmö FF - AIK 19:00". */
+private val EVENT_NAME = Regex("""(?i)(\s(vs\.?|v|x)\s|\s[-–]\s.*\d{1,2}:\d{2}|@\s*\d{1,2}:\d{2})""")
+
+/** Fotboll i kategorins namn, eller tjänster som visar mycket fotboll. */
+private val FOOTBALL_GROUP = Regex(
+    """(?i)(fotboll|football|soccer|\bepl\b|premier|la\s?liga|serie\s?a|bundesliga|ligue\s?1|champions|uefa|europa|allsvensk|""" +
+        """superettan|fa\s?cup|\befl\b|viaplay|v\s?sport|\btv4\b|dazn|sky\s?sports?|tnt\s?sports?|canal|bein|eleven|disney|prime|\bmax\b)""",
+)
+
+/**
+ * Fotboll: kategorierna med evenemangskanaler, som får dagens matcher i
+ * namnet under dagen och därför hämtas om oftare än resten. Först de där en
+ * kanal nu visar en match ([showing]), sedan de som heter något med PPV
+ * eller Event, och kategorier där flera kanaler bär en match i namnet.
+ * Svenska och nordiska före andra, fotboll före annan sport. Högst [limit].
+ */
+internal fun footballEventGroups(channels: List<LiveChannel>, showing: Collection<LiveChannel>, limit: Int): List<String> {
+    val showingGroups = showing.mapTo(HashSet()) { it.group }
+    val priority = LinkedHashMap<String, Int>()
+    val named = HashMap<String, Int>()
+    for (channel in channels) {
+        val group = channel.group
+        if (priority[group] == 0) continue
+        val eventName = EVENT_NAME.containsMatchIn(channel.name)
+        val eventGroup = EVENT_GROUP.containsMatchIn(group)
+        when {
+            group in showingGroups && (eventGroup || eventName) -> priority[group] = 0
+            group in priority -> Unit
+            eventGroup -> priority[group] = 1
+            eventName -> {
+                val count = (named[group] ?: 0) + 1
+                named[group] = count
+                if (count >= 3) priority[group] = 2
+            }
+        }
+    }
+    return priority.entries
+        .sortedWith(
+            compareBy<Map.Entry<String, Int>>(
+                { it.value },
+                { if (FOOTBALL_GROUP.containsMatchIn(it.key)) 0 else 1 },
+                { VersionTags.regionRank(it.key) ?: 5 },
+            ),
+        )
+        .take(limit)
+        .map { it.key }
 }
 
 /**
@@ -950,6 +1036,20 @@ private val ALIASES: Map<String, List<String>> = mapOf(
     "real sociedad" to listOf("sociedad"),
     "celta vigo" to listOf("celta"),
     "rayo vallecano" to listOf("rayo"),
+    "borussia dortmund" to listOf("dortmund", "bvb"),
+    "borussia monchengladbach" to listOf("gladbach", "monchengladbach", "m gladbach"),
+    "bayer leverkusen" to listOf("leverkusen"),
+    "ajax amsterdam" to listOf("ajax"),
+    "afc ajax" to listOf("ajax"),
+    "psv eindhoven" to listOf("psv"),
+    "olympique marseille" to listOf("marseille"),
+    "olympique lyonnais" to listOf("lyon"),
+    "as roma" to listOf("roma"),
+    "fc barcelona" to listOf("barcelona", "barca"),
+    "afc bournemouth" to listOf("bournemouth"),
+    "leeds united" to listOf("leeds"),
+    "leicester city" to listOf("leicester"),
+    "ipswich town" to listOf("ipswich"),
 )
 
 /** Landslagens tävlingar hos ESPN: där är lagen länder. */
