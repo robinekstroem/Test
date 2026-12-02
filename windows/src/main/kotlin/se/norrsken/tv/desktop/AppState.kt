@@ -1687,8 +1687,8 @@ class AppState {
         val first = channels.firstOrNull() ?: return
         // Visas matchen redan i den lilla rutan — på den första kanalen, eller på en
         // annan som visar den sedan den första inte startade: den växer upp, med ljud.
-        val shown = nowPlaying?.channel?.key
-        if (miniPlayer && playerError == null && shown != null && channels.any { it.key == shown }) {
+        val shown = nowPlaying?.channel
+        if (miniPlayer && playerError == null && shown != null && channels.any { sameChannel(it, shown) }) {
             expandPlayer()
             return
         }
@@ -1753,6 +1753,13 @@ class AppState {
     }
 
     private fun shortChannelName(name: String): String = if (name.length <= 36) name else name.take(35).trimEnd() + "…"
+
+    /**
+     * Samma kanal hos leverantören, även om listan hämtats om och kanalen
+     * fått en ny plats (och nyckel) sedan den startades.
+     */
+    private fun sameChannel(a: LiveChannel, b: LiveChannel): Boolean =
+        a.key == b.key || (a.sourceId == b.sourceId && channelIdentity(a) == channelIdentity(b))
 
     // --- Loggor från TMDB --------------------------------------------------------------
 
@@ -3945,7 +3952,9 @@ class AppState {
         val playing = nowPlaying
         if (playing != null && footballPreview == null) return
         if (playing != null && !miniPlayer) return
-        if (playing?.channel?.key == channel.key) {
+        // Rutan visar redan matchen — på den första kanalen eller en annan som visar den.
+        val shown = playing?.channel
+        if (shown != null && playerError == null && channels.any { sameChannel(it, shown) }) {
             footballPreview = match.id
             return
         }
