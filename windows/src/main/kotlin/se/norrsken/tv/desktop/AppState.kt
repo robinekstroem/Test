@@ -1718,9 +1718,14 @@ class AppState {
     fun hasAlternative(playing: NowPlaying): Boolean =
         playing.live && matchAlternatives.isNotEmpty() && alternativesFor != null && alternativesFor == playing.channel?.key
 
-    /** En kanal som inte kom igång tas om hand utan att felet visas: en gång till, sedan nästa kanal till matchen. */
+    /**
+     * En kanal som inte kom igång tas om hand utan att felet visas: en gång
+     * till, sedan nästa kanal till matchen. Bara en gång per uppspelning —
+     * annars visas felet, i stället för en snurra som aldrig tar slut.
+     */
     fun canRecoverStart(playing: NowPlaying): Boolean =
-        playing.live && playerError == null && lastLaunch?.first === playing && (!startRetried || hasAlternative(playing))
+        playing.live && playerError == null && lastLaunch?.first === playing &&
+            playbackSession >= 0L && playbackSession != recoveredSession && (!startRetried || hasAlternative(playing))
 
     /** Uppspelningen ([playbackSession]) som senast togs om hand: spelaren kan synas på två ställen samtidigt. */
     private var recoveredSession = -1L
