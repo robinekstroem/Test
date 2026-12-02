@@ -3635,9 +3635,9 @@ class AppState {
         docked: Boolean = false,
         /** Samma sak en gång till (Försök igen): startas om, i stället för att bara förstoras. */
         again: Boolean = false,
-        resolve: suspend () -> String?,
         /** Väntar så här länge innan strömmen öppnas: en kanal som provas igen. */
         delayMs: Long = 0L,
+        resolve: suspend () -> String?,
     ) {
         // Samma sak spelas redan i hörnet (Spela på filmens sida, kanalen i listan):
         // bilden växer upp i stället för att börja om.
