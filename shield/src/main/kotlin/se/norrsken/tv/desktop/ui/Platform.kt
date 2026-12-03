@@ -127,6 +127,17 @@ internal fun openSpotify(): Boolean {
 /** Ingen fildialog på en tv-box. Egna bakgrundsbilder läggs in från Windows-appen. */
 internal fun pickImages(): List<File> = emptyList()
 
+/** Ingen fildialog här heller: bilden till menyn skickas från telefonen (MenuLogoUploadHint). */
+internal fun pickImage(title: String): File? = null
+
+/** Bildpunkter (ARGB utan förmultiplicerad alfa, rad för rad) som en bild att rita. */
+internal fun imageFromArgb(pixels: IntArray, width: Int, height: Int): ImageBitmap {
+    val bitmap = android.graphics.Bitmap.createBitmap(pixels, width, height, android.graphics.Bitmap.Config.ARGB_8888)
+    // Ändras aldrig: tv:ns grafikkrets får den en gång för alla.
+    bitmap.prepareToDraw()
+    return bitmap.asImageBitmap()
+}
+
 /** Ingen muspekare att gömma; Shield styrs med fjärrkontrollen. */
 internal val hiddenCursor: PointerIcon = PointerIcon.Default
 
@@ -555,7 +566,7 @@ internal fun RemoteInputPanel(state: AppState) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             "Slipp skriva långa adresser med fjärrkontrollen. Öppna adressen i webbläsaren på telefonen eller " +
-                "datorn, på samma wifi som Shield, och klistra in spellistan där. Bakgrundsbilder skickas samma väg.",
+                "datorn, på samma wifi som Shield, och klistra in spellistan där. Bakgrundsbilder och en egen bild till menyn skickas samma väg.",
             style = MaterialTheme.typography.bodyLarge,
             color = palette.textSecondary,
         )
@@ -681,10 +692,11 @@ internal fun TmdbPhoneHint(state: AppState) {
 /**
  * Egna bakgrundsbilder som redan finns på Shield, till exempel skickade med appen
  * Send Files to TV (de hamnar i Download). Första gången frågar Android om appen
- * får läsa bilderna. Den valda bilden kopieras in bland bakgrunderna.
+ * får läsa bilderna. Den valda bilden kopieras in bland bakgrunderna, eller
+ * blir bilden högst upp i Premiär-menyn ([forMenu]).
  */
 @Composable
-internal fun DeviceImagePicker(state: AppState) {
+internal fun DeviceImagePicker(state: AppState, forMenu: Boolean = false) {
     val palette = LocalPalette.current
     val context = LocalContext.current
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -700,10 +712,10 @@ internal fun DeviceImagePicker(state: AppState) {
         scope.launch {
             val found = withContext(Dispatchers.IO) { se.norrsken.tv.shield.DeviceImages.find(context) }
             images = found
-            note = if (found.isEmpty()) {
-                "Inga bilder hittades på Shield. Skicka bilden med Send Files to TV och tryck igen."
-            } else {
-                "Välj bilden med fjärrkontrollen. Den läggs till bland bakgrunderna."
+            note = when {
+                found.isEmpty() -> "Inga bilder hittades på Shield. Skicka bilden med Send Files to TV och tryck igen."
+                forMenu -> "Välj bilden med fjärrkontrollen. Den läggs högst upp i menyn."
+                else -> "Välj bilden med fjärrkontrollen. Den läggs till bland bakgrunderna."
             }
         }
     }
@@ -740,6 +752,10 @@ internal fun DeviceImagePicker(state: AppState) {
                             val file = withContext(Dispatchers.IO) { se.norrsken.tv.shield.DeviceImages.copy(context, item) }
                             if (file == null) {
                                 note = "Bilden gick inte att läsa."
+                            } else if (forMenu) {
+                                state.setMenuLogo(file)
+                                images = null
+                                note = "Bilden är vald. Den syns högst upp i menyn."
                             } else {
                                 state.addBackgrounds(listOf(file))
                                 images = null
@@ -785,12 +801,26 @@ private fun DeviceImageThumb(item: se.norrsken.tv.shield.DeviceImages.Item, onCl
 
 /** Egna bakgrundsbilder på Shield: skickas från telefonen eller datorn, till samma sida som spellistorna. */
 @Composable
-internal fun BackgroundUploadHint(state: AppState) {
+internal fun BackgroundUploadHint(state: AppState) = PhoneUploadHint(
+    state,
+    "Lägg till bilder från telefonen eller datorn: öppna adressen i webbläsaren, skriv koden och välj bilder under Bakgrundsbild.",
+)
+
+/** Bilden högst upp i Premiär-menyn: skickas från telefonen eller datorn, till samma sida. */
+@Composable
+internal fun MenuLogoUploadHint(state: AppState) = PhoneUploadHint(
+    state,
+    "Skicka bilden från telefonen eller datorn: öppna adressen i webbläsaren, skriv koden och välj bilden under Logga i menyn.",
+)
+
+/** Adressen och koden till sidan på telefonen, med vad man gör där. */
+@Composable
+private fun PhoneUploadHint(state: AppState, text: String) {
     val palette = LocalPalette.current
     val server = rememberRemoteInput(state)
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
-            "Lägg till bilder från telefonen eller datorn: öppna adressen i webbläsaren, skriv koden och välj bilder under Bakgrundsbild.",
+            text,
             style = MaterialTheme.typography.bodyMedium,
             color = palette.textSecondary,
         )

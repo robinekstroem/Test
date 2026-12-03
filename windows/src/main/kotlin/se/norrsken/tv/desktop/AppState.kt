@@ -66,6 +66,8 @@ import se.norrsken.tv.desktop.data.WatchKind
 import se.norrsken.tv.desktop.data.WatchEntry
 import se.norrsken.tv.desktop.ui.AppTheme
 import se.norrsken.tv.desktop.ui.FootballLook
+import se.norrsken.tv.desktop.ui.MenuLogo
+import se.norrsken.tv.desktop.ui.MenuMark
 import se.norrsken.tv.desktop.ui.MenuStyle
 import se.norrsken.tv.desktop.ui.SubtitleSize
 import se.norrsken.tv.desktop.ui.WallStyle
@@ -500,6 +502,15 @@ class AppState {
     /** Menyns utseende: Original, Minimal, Multiversum eller Stark. */
     var menuStyle by mutableStateOf(MenuStyle.ORIGINAL)
         private set
+    /** Högst upp i Premiär-menyn, bredvid klockan: Tv-märket, en egen bild eller inget. */
+    var menuMark by mutableStateOf(MenuMark.TV)
+        private set
+    /** Den egna bilden högst upp i menyn: appens kopia. Null: ingen vald. */
+    var menuLogo by mutableStateOf<String?>(null)
+        private set
+    /** Varför den senaste bilden till menyn inte gick att använda. Null: inget att säga. */
+    var menuLogoMessage by mutableStateOf<String?>(null)
+        private set
     /** Fotbollssidans utseende: Midnatt (strålkastare i natten) eller Klassisk (planen i kvällsljus). */
     var footballLook by mutableStateOf(FootballLook.MIDNIGHT)
         private set
@@ -712,6 +723,10 @@ class AppState {
         theme = AppTheme.entries.firstOrNull { it.name == loaded.third.theme } ?: AppTheme.GRAPHITE
         wallStyle = WallStyle.entries.firstOrNull { it.name == loaded.third.wallStyle } ?: WallStyle.WALL
         menuStyle = MenuStyle.entries.firstOrNull { it.name == loaded.third.menuStyle } ?: MenuStyle.ORIGINAL
+        menuMark = MenuMark.entries.firstOrNull { it.name == loaded.third.menuMark } ?: MenuMark.TV
+        menuLogo = loaded.third.menuLogo?.takeIf { File(it).isFile }
+        // Den egna bilden räknas fram i förväg, så att menyn har den när den glider fram.
+        menuLogo?.let { path -> scope.launch(Dispatchers.IO) { MenuLogo.load(path) } }
         footballLook = FootballLook.entries.firstOrNull { it.name == loaded.third.footballLook } ?: FootballLook.MIDNIGHT
         liveScoreBar = loaded.third.liveScoreBar
         subtitleSize = SubtitleSize.entries.firstOrNull { it.name == loaded.third.subtitleSize } ?: SubtitleSize.NORMAL
@@ -2919,6 +2934,57 @@ class AppState {
         saveSettings()
     }
 
+    fun selectMenuMark(option: MenuMark) {
+        menuMark = option
+        saveSettings()
+    }
+
+    /**
+     * En egen bild högst upp i Premiär-menyn, t.ex. en logga. Kopieras till
+     * appens mapp och anpassas efter menyn (MenuMark.kt) direkt, så att den
+     * finns när menyn glider fram; en bild som inte går att visa sparas inte.
+     * Väljs som märke direkt. Den förra bilden tas bort.
+     */
+    fun setMenuLogo(file: File) {
+        menuLogoMessage = null
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (file.length() > MAX_MENU_LOGO_BYTES) return@runCatching null
+                    val bytes = file.readBytes()
+                    val folder = File(AppDirs.cache, "meny").also { it.mkdirs() }
+                    val extension = file.extension.lowercase().takeIf { it in IMAGE_EXTENSIONS } ?: "png"
+                    val target = File(folder, "logga-${System.nanoTime()}.$extension")
+                    target.writeBytes(bytes)
+                    if (MenuLogo.load(target.absolutePath) != null) {
+                        target.absolutePath
+                    } else {
+                        target.delete()
+                        null
+                    }
+                }.getOrNull()
+            }
+            if (saved == null) {
+                menuLogoMessage = "Bilden gick inte att läsa. JPG, PNG och WebP fungerar, upp till 25 MB."
+                return@launch
+            }
+            val old = menuLogo
+            menuLogo = saved
+            menuMark = MenuMark.OWN
+            saveSettings()
+            if (old != null && old != saved) withContext(Dispatchers.IO) { runCatching { File(old).delete() } }
+        }
+    }
+
+    fun removeMenuLogo() {
+        val old = menuLogo
+        menuLogo = null
+        menuLogoMessage = null
+        if (menuMark == MenuMark.OWN) menuMark = MenuMark.TV
+        saveSettings()
+        if (old != null) scope.launch(Dispatchers.IO) { runCatching { File(old).delete() } }
+    }
+
     fun selectFootballLook(option: FootballLook) {
         footballLook = option
         saveSettings()
@@ -4176,6 +4242,8 @@ class AppState {
         theme = theme.name,
         wallStyle = wallStyle.name,
         menuStyle = menuStyle.name,
+        menuMark = menuMark.name,
+        menuLogo = menuLogo,
         tmdbKey = tmdbKey?.let { SecretBox.sealText(it) },
         backgrounds = backgrounds,
         audioLanguage = preferredAudio,
@@ -5004,6 +5072,10 @@ class NextUp(val series: Series, val episode: XtreamEpisode) {
     val heading: String get() = "Säsong ${episode.season} · Avsnitt ${episode.episode}"
 }
 private const val MAX_BACKGROUNDS = 3
+
+/** Den egna bilden till menyn: högst så här stor fil, som från telefonen. */
+private const val MAX_MENU_LOGO_BYTES = 25L * 1024 * 1024
+private val IMAGE_EXTENSIONS = setOf("png", "jpg", "jpeg", "webp", "bmp", "gif")
 
 /** En plats i en samling: numret i ordningen, filmen i serien, och filmen i biblioteket om man har den. */
 class CollectionSlot(val number: Int, val film: FranchiseFilm, val movie: Movie?)

@@ -48,7 +48,8 @@ object RemoteInputHost {
 }
 
 /**
- * En liten webbsida på Shield: spellistor och bakgrundsbilder skickas från
+ * En liten webbsida på Shield: spellistor, bakgrundsbilder och bilden högst
+ * upp i menyn skickas från
  * telefonens eller datorns webbläsare i stället för att skrivas med
  * fjärrkontrollen. Sidan finns bara medan inställningarna är öppna, bara på
  * det egna nätverket och bara med koden som står på tv:n.
@@ -156,6 +157,13 @@ class RemoteInputServer(private val state: AppState) {
                 val (code, text) = receiveImage(bytes, headers["content-type"])
                 respondText(output, code, text)
             }
+            method == "POST" && path == "/logga" -> {
+                if (length !in 1..MAX_IMAGE) return respondText(output, 413, "Bilden är för stor. Högst 25 MB.")
+                if (!pinOk(query["kod"])) return respondText(output, 403, WRONG_PIN)
+                val bytes = readBody(input, length.toInt())
+                val (code, text) = receiveLogo(bytes, headers["content-type"])
+                respondText(output, code, text)
+            }
             else -> respondText(output, 404, "Finns inte.")
         }
     }
@@ -214,6 +222,25 @@ class RemoteInputServer(private val state: AppState) {
             lastMessage = "En bakgrundsbild togs emot."
         }
         return 200 to "Bilden är skickad till tv:n."
+    }
+
+    /** Bilden högst upp i Premiär-menyn. Anpassas efter menyn när den läses in (MenuMark.kt). */
+    private fun receiveLogo(bytes: ByteArray, type: String?): Pair<Int, String> {
+        if (runCatching { Images.validate(bytes) }.isFailure) return 400 to "Det där gick inte att läsa som en bild."
+        val folder = File(AppDirs.context.cacheDir, "mottagna").apply { mkdirs() }
+        val file = File(folder, "logga-${System.currentTimeMillis()}.${extensionOf(type)}")
+        file.writeBytes(bytes)
+        main.post {
+            state.setMenuLogo(file)
+            lastMessage = "En bild till menyn togs emot."
+        }
+        return 200 to "Bilden är skickad. Den syns högst upp i Premiär-menyn, bredvid klockan."
+    }
+
+    private fun extensionOf(type: String?): String = when {
+        type?.contains("png", ignoreCase = true) == true -> "png"
+        type?.contains("webp", ignoreCase = true) == true -> "webp"
+        else -> "jpg"
     }
 
     /** Fel kod gör varje nytt försök långsammare, så att koden inte går att gissa fram. */
@@ -361,6 +388,13 @@ button{width:100%;margin-top:16px;padding:14px;border:0;border-radius:12px;backg
 <button id="skicka-bild" type="button">Skicka bilderna</button>
 <div class="svar" id="svar-bild"></div>
 </section>
+<section>
+<h2>Logga i menyn</h2>
+<p>En bild högst upp i Premiär-menyn, bredvid klockan, till exempel en logga. Svart eller enfärgad bakgrund blir genomskinlig av sig själv.</p>
+<input id="logga" type="file" accept="image/*">
+<button id="skicka-logga" type="button">Skicka bilden</button>
+<div class="svar" id="svar-logga"></div>
+</section>
 </main>
 <script>
 function el(id) { return document.getElementById(id); }
@@ -417,6 +451,15 @@ el('skicka-bild').addEventListener('click', function () {
       .catch(function () { visa(el('svar-bild'), false, fel); });
   };
   nasta(0);
+});
+el('skicka-logga').addEventListener('click', function () {
+  var fil = el('logga').files[0];
+  if (!fil) { visa(el('svar-logga'), false, 'Välj en bild först.'); return; }
+  var kod = encodeURIComponent(el('kod').value.trim());
+  visa(el('svar-logga'), true, 'Skickar…');
+  fetch('/logga?kod=' + kod, { method: 'POST', headers: { 'Content-Type': fil.type || 'application/octet-stream' }, body: fil })
+    .then(function (svar) { return svar.text().then(function (t) { visa(el('svar-logga'), svar.ok, t); }); })
+    .catch(function () { visa(el('svar-logga'), false, fel); });
 });
 </script>
 </body></html>

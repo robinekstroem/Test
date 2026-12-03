@@ -161,6 +161,8 @@ fun SettingsScreen(state: AppState) {
 
                 Section("Menyn") {
                     MenuStyleChooser(state)
+                    // Premiär: märket eller en egen bild högst upp, bredvid klockan.
+                    if (state.menuStyle == MenuStyle.PREMIERE) PremiereMarkCard(state)
                 }
 
                 Section("Fotboll") {
@@ -696,6 +698,60 @@ internal fun MenuStyleChooser(state: AppState) {
         style = MaterialTheme.typography.bodySmall,
         color = palette.textTertiary,
     )
+}
+
+/**
+ * Premiär: det som står högst upp i menyn, bredvid klockan. Tv-märket, en
+ * egen bild (som en logga) eller inget. Den egna bilden väljs med fildialogen
+ * i Windows; på Shield skickas den från telefonen eller väljs bland bilderna
+ * på Shield. Rutan visar direkt hur den lägger sig.
+ */
+@Composable
+internal fun PremiereMarkCard(state: AppState) {
+    val palette = LocalPalette.current
+    val choose = {
+        pickImage("Välj en bild till menyn")?.let { state.setMenuLogo(it) }
+        Unit
+    }
+    Card {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Högst upp i menyn", style = MaterialTheme.typography.bodyMedium, color = palette.textTertiary, modifier = Modifier.width(170.dp))
+            MenuMark.entries.forEach { option ->
+                Chip(
+                    option.label,
+                    selected = state.menuMark == option,
+                    onClick = {
+                        state.selectMenuMark(option)
+                        // Ingen bild än: fildialogen direkt.
+                        if (option == MenuMark.OWN && state.menuLogo == null && canPickFiles) choose()
+                    },
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            PremiereMarkPreview(state, Modifier.width(340.dp).height(112.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (canPickFiles) {
+                    SecondaryButton(if (state.menuLogo == null) "Välj bild…" else "Byt bild…", onClick = choose, icon = Glyphs.Add)
+                }
+                if (state.menuLogo != null) {
+                    SecondaryButton("Ta bort bilden", onClick = { state.removeMenuLogo() }, icon = Glyphs.Close)
+                }
+            }
+        }
+        Text(
+            "Tv-märket står i blankt rött krom. En egen bild, till exempel en logga, anpassas av sig själv: svart " +
+                "eller enfärgad bakgrund blir genomskinlig, det som når kanten tonar ut och tomma kanter klipps bort.",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textTertiary,
+        )
+        // Shield: bilden skickas från telefonen eller datorn, eller väljs bland bilderna på Shield.
+        MenuLogoUploadHint(state)
+        DeviceImagePicker(state, forMenu = true)
+        state.menuLogoMessage?.let { message ->
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = palette.alert)
+        }
+    }
 }
 
 @Composable

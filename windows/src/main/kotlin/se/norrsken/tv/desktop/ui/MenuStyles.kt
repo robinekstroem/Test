@@ -1795,41 +1795,67 @@ private fun PremiereMenu(ctx: MenuContext) {
     }
 }
 
+/**
+ * Toppen av menyn. Tv: klockan i sin ring och bredvid den märket (Tv-märket
+ * eller den egna bilden, Inställningar → Menyn) med dagen under, eller bara
+ * dagen och datumet om märket är avslaget. Datorn: märket, utan klocka.
+ */
 @Composable
 private fun PremiereHeader(ctx: MenuContext, phase: State<Float>) {
+    val state = ctx.state
+    val mark = state.menuMark
+    val logo = rememberMenuLogo(if (mark == MenuMark.OWN) state.menuLogo else null)
     if (ctx.tv) {
-        val time = Instant.ofEpochMilli(ctx.state.clock).atZone(ZoneId.systemDefault())
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        val time = Instant.ofEpochMilli(state.clock).atZone(ZoneId.systemDefault())
+        val day = time.format(PREMIERE_DAY).uppercase(SWEDISH_UPPER)
+        val date = time.format(PREMIERE_DATE).uppercase(SWEDISH_UPPER)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             PremiereRingClock(time.format(STYLED_TIME), phase, size = 116.dp, fontSize = 22f)
             Spacer(Modifier.width(16.dp))
-            Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
-                ChromeText(
-                    time.format(PREMIERE_DAY).uppercase(SWEDISH_UPPER),
-                    TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 21.sp, letterSpacing = 4.5.sp),
-                    glow = 0.75f,
-                    sweep = phase,
-                )
+            if (mark == MenuMark.NONE) {
+                Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+                    ChromeText(
+                        day,
+                        TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 21.sp, letterSpacing = 4.5.sp),
+                        glow = 0.75f,
+                        sweep = phase,
+                    )
+                    Text(
+                        date,
+                        style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 3.6.sp),
+                        color = PREMIERE_ROSE.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            } else {
+                Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)) {
+                    PremiereMarkBox(logo, phase, 46.sp, Modifier.fillMaxWidth().height(88.dp))
+                    Text(
+                        "$day $date",
+                        style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 10.sp, letterSpacing = 2.4.sp),
+                        color = PREMIERE_ROSE.copy(alpha = 0.78f),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
+    } else if (mark != MenuMark.NONE) {
+        val image = logo.image
+        when {
+            image != null -> MenuLogoImage(image, phase, Modifier.fillMaxWidth().height(66.dp))
+            logo.loading -> Spacer(Modifier.height(66.dp))
+            else -> {
+                PremiereEmblem(phase, 30.sp)
                 Text(
-                    time.format(PREMIERE_DATE).uppercase(SWEDISH_UPPER),
-                    style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 3.6.sp),
-                    color = PREMIERE_ROSE.copy(alpha = 0.78f),
+                    "FÖR ${platformName.uppercase()}",
+                    style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 10.sp, letterSpacing = 3.sp),
+                    color = PREMIERE_ROSE.copy(alpha = 0.7f),
                     maxLines = 1,
-                    softWrap = false,
                 )
             }
         }
-    } else {
-        ChromeText(
-            "TV",
-            TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 32.sp, letterSpacing = 5.sp),
-            sweep = phase,
-        )
-        Text(
-            "FÖR ${platformName.uppercase()}",
-            style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 10.sp, letterSpacing = 3.sp),
-            color = PREMIERE_ROSE.copy(alpha = 0.7f),
-            maxLines = 1,
-        )
     }
 }
 

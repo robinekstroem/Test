@@ -56,6 +56,7 @@ import se.norrsken.tv.desktop.ui.FireFx
 import se.norrsken.tv.desktop.ui.FireFxView
 import se.norrsken.tv.desktop.ui.MenuStyle
 import se.norrsken.tv.desktop.ui.MenuStyleChooser
+import se.norrsken.tv.desktop.ui.PremiereMarkCard
 import se.norrsken.tv.desktop.data.IntroReelItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -958,10 +959,55 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             settleMs = 3_500L,
             content = app,
         ),
+        // Premiär med en egen bild högst upp: provbilder i egna enkla former, en på svart
+        // med dis och en på vitt. Och valet i Inställningar, med rutan som visar hur den lägger sig.
+        Scene(
+            "meny-premiar-egen-bild",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.PREMIERE)
+                state.setMenuLogo(previewLogo("mork"))
+            },
+            after = { TvNav.openMenu() },
+            each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
+            settleMs = 3_500L,
+            content = app,
+        ),
+        Scene(
+            "meny-premiar-egen-bild-vit",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.PREMIERE)
+                state.setMenuLogo(previewLogo("vit"))
+            },
+            after = { TvNav.openMenu() },
+            each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
+            settleMs = 3_500L,
+            content = app,
+        ),
+        Scene(
+            "installningar-meny-premiar",
+            before = {
+                state.selectMenuStyle(MenuStyle.PREMIERE)
+                state.setMenuLogo(previewLogo("mork"))
+            },
+            settleMs = 2_000L,
+            content = {
+                TvTheme(state.theme) {
+                    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).padding(48.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            MenuStyleChooser(state)
+                            PremiereMarkCard(state)
+                        }
+                    }
+                }
+            },
+        ),
         Scene(
             "meny-original-igen",
             before = {
                 screen(Screen.MOVIES)()
+                state.removeMenuLogo()
                 state.selectMenuStyle(MenuStyle.ORIGINAL)
             },
             after = { TvNav.openMenu() },
@@ -1604,5 +1650,65 @@ private fun previewPanorama(): File {
     val data = surface.makeImageSnapshot().encodeToData(org.jetbrains.skia.EncodedImageFormat.PNG)
         ?: error("panoramat gick inte att koda")
     file.writeBytes(data.bytes)
+    return file
+}
+
+/**
+ * Provbilder till den egna bilden högst upp i Premiär-menyn, i egna enkla
+ * former: en stjärna med dis i rött och blått på svart ("mork"), och ett
+ * märke med mörka streck som text på vitt ("vit").
+ */
+private fun previewLogo(kind: String): File {
+    val file = File(System.getProperty("java.io.tmpdir"), "tv-provbild-$kind.png")
+    val dark = kind == "mork"
+    val w = if (dark) 960 else 800
+    val h = if (dark) 540 else 360
+    val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+    val g = image.createGraphics()
+    g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
+    if (dark) {
+        g.color = Color.BLACK
+        g.fillRect(0, 0, w, h)
+        fun haze(cx: Float, cy: Float, radius: Float, color: Color) {
+            g.paint = java.awt.RadialGradientPaint(cx, cy, radius, floatArrayOf(0f, 1f), arrayOf(color, Color(color.red, color.green, color.blue, 0)))
+            g.fillRect(0, 0, w, h)
+        }
+        haze(w * 0.3f, h * 0.38f, w * 0.42f, Color(210, 40, 30, 170))
+        haze(w * 0.8f, h * 0.8f, w * 0.38f, Color(40, 80, 240, 150))
+        haze(w * 0.5f, h * 0.42f, h * 0.38f, Color(255, 230, 190, 190))
+        val cx = w * 0.5f
+        val cy = h * 0.42f
+        val star = Path2D.Float()
+        for (k in 0 until 10) {
+            val radius = if (k % 2 == 0) h * 0.24f else h * 0.1f
+            val angle = -Math.PI / 2 + k * Math.PI / 5
+            val x = cx + radius * kotlin.math.cos(angle).toFloat()
+            val y = cy + radius * sin(angle).toFloat()
+            if (k == 0) star.moveTo(x, y) else star.lineTo(x, y)
+        }
+        star.closePath()
+        g.paint = GradientPaint(0f, cy - h * 0.24f, Color(255, 246, 214), 0f, cy + h * 0.2f, Color(226, 160, 36))
+        g.fill(star)
+        g.color = Color(236, 232, 226)
+        val widths = floatArrayOf(0.07f, 0.05f, 0.08f, 0.06f, 0.07f)
+        var x = w * 0.5f - widths.sum() * w / 2f - 2 * w * 0.012f
+        for (bw in widths) {
+            g.fill(RoundRectangle2D.Float(x, h * 0.74f, bw * w, h * 0.06f, h * 0.03f, h * 0.03f))
+            x += bw * w + w * 0.012f
+        }
+    } else {
+        g.color = Color.WHITE
+        g.fillRect(0, 0, w, h)
+        g.color = Color(0, 150, 150)
+        g.fill(RoundRectangle2D.Float(w * 0.08f, h * 0.2f, h * 0.6f, h * 0.6f, h * 0.2f, h * 0.2f))
+        g.color = Color(255, 255, 255)
+        g.fill(Ellipse2D.Float(w * 0.08f + h * 0.18f, h * 0.38f, h * 0.24f, h * 0.24f))
+        g.color = Color(18, 28, 70)
+        val left = w * 0.08f + h * 0.6f + w * 0.05f
+        g.fill(RoundRectangle2D.Float(left, h * 0.3f, w * 0.44f, h * 0.18f, h * 0.06f, h * 0.06f))
+        g.fill(RoundRectangle2D.Float(left, h * 0.56f, w * 0.3f, h * 0.09f, h * 0.04f, h * 0.04f))
+    }
+    g.dispose()
+    ImageIO.write(image, "png", file)
     return file
 }

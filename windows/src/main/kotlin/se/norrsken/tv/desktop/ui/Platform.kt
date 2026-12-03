@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asComposeImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.foundation.background
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -191,6 +192,21 @@ internal fun pickImages(): List<File> {
     dialog.file = "*.jpg;*.jpeg;*.png;*.webp;*.bmp"
     dialog.isVisible = true
     return dialog.files.toList()
+}
+
+/** En enda bild, till exempel till menyn. Null om man avbryter. */
+internal fun pickImage(title: String): File? {
+    val dialog = FileDialog(null as AwtFrame?, title, FileDialog.LOAD)
+    dialog.file = "*.jpg;*.jpeg;*.png;*.webp;*.bmp"
+    dialog.isVisible = true
+    return dialog.files.firstOrNull()
+}
+
+/** Bildpunkter (ARGB utan förmultiplicerad alfa, rad för rad) som en bild att rita. */
+internal fun imageFromArgb(pixels: IntArray, width: Int, height: Int): ImageBitmap {
+    val image = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+    image.setRGB(0, 0, width, height, pixels, 0, width)
+    return image.toComposeImageBitmap()
 }
 
 /** Muspekaren göms med kontrollerna, som i alla videospelare. */
@@ -643,7 +659,11 @@ internal fun BackgroundUploadHint(state: AppState) = Unit
 
 /** Shield: bilder som redan finns på enheten. Windows väljer filer med knappen i stället. */
 @Composable
-internal fun DeviceImagePicker(state: AppState) = Unit
+internal fun DeviceImagePicker(state: AppState, forMenu: Boolean = false) = Unit
+
+/** Bilden till menyn väljs med fildialogen i Windows; på Shield skickas den från telefonen. */
+@Composable
+internal fun MenuLogoUploadHint(state: AppState) = Unit
 
 /** TMDB-nyckeln skrivs med tangentbordet i Windows; på Shield kan den skickas från telefonen. */
 @Composable

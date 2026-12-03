@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.cos
@@ -52,9 +53,10 @@ import kotlin.math.sin
  * rött krom med ljusa kanter och ett rött sken runt om; en ljusglimt sveper
  * över dem och en stjärnglimt blinkar till. Klockan står i en tunn blank ring.
  *
- * Inga loggor: bara materialet och ljuset. Allt ritas med övertoningar och två
- * små bilder som ritas en gång (ett mjukt ljusveck och filmkornet), så att det
- * går lätt även på Shield. Rörelsen läses först när det ritas.
+ * Inga andras loggor: bara materialet och ljuset, och appens eget Tv-märke
+ * (PremiereEmblem). Allt ritas med övertoningar och två små bilder som ritas
+ * en gång (ett mjukt ljusveck och filmkornet), så att det går lätt även på
+ * Shield. Rörelsen läses först när det ritas.
  */
 
 internal val PREMIERE_RED = Color(0xFFE8141E)
@@ -339,6 +341,58 @@ internal fun PremiereRingClock(time: String, phase: State<Float>, size: Dp, font
             time,
             TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = fontSize.sp, letterSpacing = 0.5.sp),
             glow = 0.8f,
+            sweep = phase,
+        )
+    }
+}
+
+/**
+ * Tv-märket: appens namn i blankt rött krom, med ett tunt kromstreck under
+ * bokstäverna, vitt där ljuset slår i, och en glimt som blinkar till uppe vid
+ * V:et. Appens eget märke, ritat av samma material som resten av Premiär.
+ */
+@Composable
+internal fun PremiereEmblem(phase: State<Float>, fontSize: TextUnit, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            // Eget lager: glimten blinkar utan att resten av menyn ritas om.
+            .graphicsLayer()
+            .drawWithContent {
+                drawContent()
+                // Jost: versalerna står mellan 0,37 och 1,07 av storleken från radens topp.
+                val em = fontSize.toPx()
+                val w = size.width
+                val y = em * 1.2f
+                val start = -w * 0.08f
+                val length = w * 1.16f
+                drawRect(
+                    Brush.horizontalGradient(0f to Color.Transparent, 0.5f to PREMIERE_HOT.copy(alpha = 0.55f), 1f to Color.Transparent, startX = start, endX = start + length),
+                    topLeft = Offset(start, y - 3.dp.toPx()),
+                    size = Size(length, 8.dp.toPx()),
+                    alpha = 0.7f,
+                )
+                drawRect(
+                    Brush.horizontalGradient(
+                        0f to Color.Transparent,
+                        0.16f to PREMIERE_DEEP,
+                        0.4f to PREMIERE_HOT,
+                        0.5f to Color.White,
+                        0.6f to PREMIERE_HOT,
+                        0.84f to PREMIERE_DEEP,
+                        1f to Color.Transparent,
+                        startX = start,
+                        endX = start + length,
+                    ),
+                    topLeft = Offset(start, y),
+                    size = Size(length, 2.dp.toPx()),
+                )
+                drawFlare(Offset(w - em * 0.14f, em * 0.42f), w * 1.15f, flarePulse(phase.value, 0.6f))
+            },
+    ) {
+        ChromeText(
+            "TV",
+            TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.SemiBold, fontSize = fontSize, letterSpacing = fontSize * 0.16f),
+            glow = 1f,
             sweep = phase,
         )
     }
