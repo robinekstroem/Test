@@ -1,5 +1,6 @@
 package se.norrsken.tv.desktop.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.ui.layout.ContentScale
@@ -678,13 +679,14 @@ private fun WallStyleCard(style: WallStyle, selected: Boolean, onClick: () -> Un
 }
 
 /**
- * Menyns utseende: Original, eller någon av de nya — Minimal, Multiversum och
- * Stark. Fyra kort i rad med en liten bild av var och en. Gäller direkt.
+ * Menyns utseende: Original, eller någon av de nya — Minimal, Multiversum,
+ * Stark och Norrsken. Korten i rad med en liten bild av var och en; får de
+ * inte plats rullar raden i sidled. Gäller direkt.
  */
 @Composable
 internal fun MenuStyleChooser(state: AppState) {
     val palette = LocalPalette.current
-    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         MenuStyle.entries.forEach { option ->
             MenuStyleCard(option, selected = state.menuStyle == option, onClick = { state.selectMenuStyle(option) })
         }

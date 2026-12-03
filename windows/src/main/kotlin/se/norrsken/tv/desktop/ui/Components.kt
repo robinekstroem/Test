@@ -78,7 +78,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -591,11 +593,24 @@ internal fun GroupColumn(
     }
     val palette = LocalPalette.current
     val listState = rememberLazyListState()
-    Column(Modifier.width(264.dp).fillMaxHeight().background(palette.surface)) {
+    // Norrsken i menyn: spalten får samma natthimmel, stilla, och den valda kategorin norrskensbandet.
+    val norrsken = LocalMenuStyle.current == MenuStyle.NORRSKEN
+    Column(
+        Modifier
+            .width(264.dp)
+            .fillMaxHeight()
+            .then(
+                if (norrsken) {
+                    Modifier.drawBehind { drawNorrskenSky(0.3f, auroraHeight = minOf(size.height * 0.38f, 300.dp.toPx())) }
+                } else {
+                    Modifier.background(palette.surface)
+                },
+            ),
+    ) {
         Text(
             title,
             style = MaterialTheme.typography.labelSmall,
-            color = palette.textTertiary,
+            color = if (norrsken) NORRSKEN_MINT else palette.textTertiary,
             modifier = Modifier.padding(start = 24.dp, top = 28.dp, bottom = 10.dp),
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -605,14 +620,14 @@ internal fun GroupColumn(
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 item {
-                    GroupRow(allLabel, total, selected == null, icon = allIcon) { onSelect(null) }
+                    GroupRow(allLabel, total, selected == null, icon = allIcon, norrsken = norrsken) { onSelect(null) }
                 }
                 items(pinned, key = { it.key }) { group ->
-                    GroupRow(group.title, group.count, selected == group.key, indent = group.indent, logo = logos[group.title]) { onSelect(group.key) }
+                    GroupRow(group.title, group.count, selected == group.key, indent = group.indent, logo = logos[group.title], norrsken = norrsken) { onSelect(group.key) }
                 }
                 if (pinned.isNotEmpty()) item { Spacer(Modifier.height(10.dp)) }
                 items(groups, key = { it }) { group ->
-                    GroupRow(group, counts[group] ?: 0, selected == group, logo = logos[group]) { onSelect(group) }
+                    GroupRow(group, counts[group] ?: 0, selected == group, logo = logos[group], norrsken = norrsken) { onSelect(group) }
                 }
             }
             Scrollbar(listState, modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(vertical = 4.dp))
@@ -628,21 +643,30 @@ private fun GroupRow(
     indent: Boolean = false,
     logo: String? = null,
     icon: ImageVector? = null,
+    /** Norrsken: den valda kategorin lyser som ett norrskensband i stället för den vanliga fyllningen. */
+    norrsken: Boolean = false,
     onClick: () -> Unit,
 ) {
     val palette = LocalPalette.current
-    Pressable(onClick = onClick, selected = selected, modifier = Modifier.fillMaxWidth()) {
+    val ribbon = if (norrsken && selected) Modifier.drawBehind { drawNorrskenRibbon(0.3f, 0f, size.height, size.width, 1f) } else Modifier
+    Pressable(onClick = onClick, selected = selected && !norrsken, modifier = Modifier.fillMaxWidth().then(ribbon)) {
         Row(
             Modifier.fillMaxWidth().padding(start = if (indent) 26.dp else 12.dp, end = 12.dp, top = 9.dp, bottom = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            GroupBadge(logo, icon, tint = if (selected) palette.textPrimary else palette.textSecondary, size = 22.dp)
+            val ink = when {
+                norrsken && selected -> Color.White
+                norrsken -> NORRSKEN_ICE.copy(alpha = 0.72f)
+                selected -> palette.textPrimary
+                else -> palette.textSecondary
+            }
+            GroupBadge(logo, icon, tint = ink, size = 22.dp)
             // Inga antal här: de står på sidan när man valt kategorin.
             Text(
                 name,
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (selected) palette.textPrimary else palette.textSecondary,
+                style = MaterialTheme.typography.bodyMedium.let { if (norrsken && selected) it.copy(fontWeight = FontWeight.SemiBold) else it },
+                color = ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -743,8 +767,19 @@ private fun TvGroupPanel(
             true
         }
     }
+    // Norrsken i menyn: kategorierna får samma himmel. Fotbollens Midnatt går före.
+    // Himlen rör sig bara medan listan syns: annars vilar den.
+    val norrskenStyle = LocalMenuStyle.current == MenuStyle.NORRSKEN && art.look?.midnight != true
     if (LocalTvDocked.current) {
         var open by remember { mutableStateOf(false) }
+        // Samma sorts rader hela tiden, så att markeringen inte tappas när listan fälls ut;
+        // stilla himmel som kant, rörlig utfälld.
+        val still = remember { mutableFloatStateOf(0.3f) }
+        val norrsken: State<Float>? = when {
+            !norrskenStyle -> null
+            open -> rememberNorrskenPhase()
+            else -> still
+        }
         val width by animateDpAsState(
             targetValue = if (open) TV_GROUPS_OPEN else TV_GROUPS_CLOSED,
             animationSpec = tween(240, easing = FastOutSlowInEasing),
@@ -761,6 +796,7 @@ private fun TvGroupPanel(
                 onLeft = null,
                 onEnterContent = onEnterContent,
                 onFocus = { open = it },
+                norrsken = norrsken,
                 modifier = Modifier
                     .wrapContentWidth(Alignment.Start, unbounded = true)
                     .width(width)
@@ -769,6 +805,8 @@ private fun TvGroupPanel(
                     .then(
                         if (art.look?.midnight == true) {
                             Modifier.midnightPanel(shown = open)
+                        } else if (norrsken != null) {
+                            Modifier.norrskenPanel(shown = open, phase = norrsken)
                         } else {
                             Modifier
                                 .background(if (open) palette.background else Color.Transparent)
@@ -795,6 +833,7 @@ private fun TvGroupPanel(
             exit = slideOutHorizontally(tween(DRAWER_MS, easing = FastOutSlowInEasing)) { -it } + fadeOut(tween(DRAWER_MS / 2)),
             modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true).fillMaxHeight(),
         ) {
+            val norrsken = if (norrskenStyle) rememberNorrskenPhase() else null
             Row(Modifier.fillMaxHeight()) {
                 TvGroupList(
                     allLabel, groups, selected, onSelect, title, pinned, art,
@@ -804,6 +843,7 @@ private fun TvGroupPanel(
                     onEnterContent = onEnterContent,
                     // Markeringen gick vidare till innehållet: listan glider undan.
                     onFocus = { has -> if (!has && TvNav.drawer == TvDrawer.CATEGORIES) TvNav.drawer = TvDrawer.NONE },
+                    norrsken = norrsken,
                     modifier = Modifier
                         .width(TV_GROUPS_OPEN)
                         .fillMaxHeight()
@@ -811,6 +851,8 @@ private fun TvGroupPanel(
                         .then(
                             if (art.look?.midnight == true) {
                                 Modifier.midnightPanel(shown = true)
+                            } else if (norrsken != null) {
+                                Modifier.norrskenPanel(shown = true, phase = norrsken)
                             } else {
                                 Modifier.background(palette.background).drawBehind { drawerBackdrop(palette) }
                             },
@@ -848,6 +890,8 @@ private fun TvGroupList(
     onLeft: (() -> Unit)?,
     onEnterContent: (() -> Unit)?,
     onFocus: (Boolean) -> Unit,
+    /** Norrsken i menyn: listan i samma stil, med himlens fas. */
+    norrsken: State<Float>? = null,
     modifier: Modifier,
 ) {
     val palette = LocalPalette.current
@@ -903,7 +947,7 @@ private fun TvGroupList(
     Column(
         modifier
             .onGloballyPositioned { aura.top = it.positionInWindow().y }
-            .then(if (midnight) Modifier else Modifier.drawBehind { with(aura) { drawAura() } })
+            .then(if (midnight || norrsken != null) Modifier else Modifier.drawBehind { with(aura) { drawAura() } })
             .onFocusChanged {
                 if (it.hasFocus != focused) {
                     // In i listan: till den valda kategorin, inte raden man råkade komma in vid.
@@ -932,6 +976,8 @@ private fun TvGroupList(
         // Rubriken: vad listan är, i delens färg, och delens namn stort under.
         if (midnight) {
             MidnightGroupHeading(title, art.look?.heading, shown)
+        } else if (norrsken != null) {
+            NorrskenGroupHeading(title, art.look?.heading, shown)
         } else Column(Modifier.padding(start = 24.dp, end = 20.dp, top = 28.dp, bottom = 14.dp).graphicsLayer { alpha = shown() }) {
             Text(
                 title,
@@ -967,6 +1013,27 @@ private fun TvGroupList(
                             selected = index == selectedIndex,
                             shown = shown,
                             focus = if (index == selectedIndex) selectedRow else null,
+                            onFocused = {
+                                focusedIndex = index
+                                pending = GroupPick(entry.key)
+                            },
+                            onClick = {
+                                pending = null
+                                if (entry.key != currentSelected) select(entry.key)
+                                if (!goRight()) focusManager.moveFocus(FocusDirection.Right)
+                            },
+                        )
+                        return@itemsIndexed
+                    }
+                    if (norrsken != null) {
+                        NorrskenGroupRow(
+                            entry = entry,
+                            coverStyle = art.coverStyle,
+                            selected = index == selectedIndex,
+                            shown = shown,
+                            focus = if (index == selectedIndex) selectedRow else null,
+                            gapAbove = pinned.isNotEmpty() && index == pinned.size + 1,
+                            phase = norrsken,
                             onFocused = {
                                 focusedIndex = index
                                 pending = GroupPick(entry.key)
@@ -1162,6 +1229,166 @@ private fun TvGroupRow(
         }
     }
 }
+
+/**
+ * Norrsken: listans bakgrund är menyns natthimmel, med norrskenet överst och
+ * stjärnorna (Norrsken.kt), och kanten mot innehållet är en ljuslinje där
+ * norrskenets färger flyter. [shown]: utfälld (annars genomskinlig).
+ */
+private fun Modifier.norrskenPanel(shown: Boolean, phase: State<Float>): Modifier =
+    if (!shown) {
+        this
+    } else {
+        drawBehind {
+            val p = phase.value
+            drawNorrskenSky(p, auroraHeight = minOf(size.height * 0.42f, 380.dp.toPx()))
+            val edge = 2.dp.toPx()
+            val glow = 14.dp.toPx()
+            drawRect(
+                Brush.horizontalGradient(listOf(Color.Transparent, AURORA_GREEN.copy(alpha = 0.22f)), startX = size.width - glow, endX = size.width),
+                topLeft = Offset(size.width - glow, 0f),
+                size = androidx.compose.ui.geometry.Size(glow, size.height),
+            )
+            drawRect(
+                auroraFlow(p, size.height * 0.9f, vertical = true),
+                topLeft = Offset(size.width - edge, 0f),
+                size = androidx.compose.ui.geometry.Size(edge, size.height),
+            )
+        }
+    }
+
+/** Norrsken: vad listan är i små glesa versaler i norrskenets färger, och delens namn tunt och stort under. */
+@Composable
+private fun NorrskenGroupHeading(title: String, heading: String?, shown: () -> Float) {
+    Column(
+        Modifier.padding(start = 30.dp, end = 20.dp, top = 40.dp, bottom = 18.dp).graphicsLayer { alpha = shown() },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            title.uppercase(),
+            style = androidx.compose.ui.text.TextStyle(
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 4.4.sp,
+                brush = Brush.horizontalGradient(listOf(AURORA_GREEN, AURORA_TEAL, AURORA_VIOLET)),
+            ),
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (heading != null) {
+            Text(
+                heading,
+                style = androidx.compose.ui.text.TextStyle(fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Light),
+                color = Color.White,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+/**
+ * Norrsken: en rad i listan. Bilden och namnet, tunt och isvitt. Markerad
+ * lyser raden som ett norrskensband — ett grönt sken från vänsterkanten, en
+ * ljuspelare och ett streck under namnet där färgerna flyter — och namnet
+ * blir vitt med ett grönt sken. Kategorin man är i har en svag ton av bandet.
+ */
+@Composable
+private fun NorrskenGroupRow(
+    entry: GroupEntry,
+    coverStyle: CoverStyle,
+    selected: Boolean,
+    shown: () -> Float,
+    focus: FocusRequester?,
+    gapAbove: Boolean,
+    phase: State<Float>,
+    onFocused: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val lit = animateFloatAsState(if (focused) 1f else if (hovered) 0.4f else 0f, tween(180), label = "norrsken-kategori")
+    val label = remember(entry.name) { categoryLabel(entry.name) }
+    Column(Modifier.fillMaxWidth()) {
+        if (gapAbove) {
+            Box(
+                Modifier
+                    .padding(start = 24.dp, end = 24.dp, top = 9.dp, bottom = 9.dp)
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .graphicsLayer { alpha = shown() * 0.45f }
+                    .drawBehind { drawRect(auroraFlow(0.3f, size.width)) },
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .then(if (focus != null) Modifier.focusRequester(focus) else Modifier)
+                .onFocusChanged { if (it.isFocused) onFocused() }
+                .drawBehind {
+                    val on = lit.value
+                    val tone = if (selected) NORRSKEN_SELECTED_TONE * (1f - on) else 0f
+                    val strength = (on + tone) * shown()
+                    // Fasen läses bara på raden som lyser: de andra ritas inte om medan himlen rör sig.
+                    if (strength > 0.001f) drawNorrskenRibbon(if (on > 0.01f) phase.value else 0.3f, 0f, size.height, size.width, strength, pillar = on > 0.01f)
+                }
+                .hoverable(interaction)
+                .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                .pointerHoverIcon(PointerIcon.Hand),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = TV_GROUP_ROW_MIN)
+                    .padding(start = if (entry.indent) 34.dp else 20.dp, end = 26.dp, top = 8.dp, bottom = 8.dp)
+                    .graphicsLayer { alpha = shown() },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GroupCover(entry, label.name, coverStyle, AURORA_TEAL, Color.White, focused)
+                Spacer(Modifier.width(16.dp))
+                Box(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .drawBehind {
+                            val on = lit.value
+                            if (on > 0.01f) {
+                                drawRect(
+                                    auroraFlow(phase.value, size.width * 1.6f),
+                                    topLeft = Offset(0f, size.height + 2.dp.toPx()),
+                                    size = androidx.compose.ui.geometry.Size(size.width * on, 2.dp.toPx()),
+                                    alpha = on,
+                                )
+                            }
+                        },
+                ) {
+                    Text(
+                        label.name,
+                        style = androidx.compose.ui.text.TextStyle(
+                            fontSize = 18.sp,
+                            fontWeight = if (focused || selected) FontWeight.SemiBold else FontWeight.Light,
+                            shadow = if (focused) NORRSKEN_ROW_GLOW else null,
+                        ),
+                        color = when {
+                            focused -> Color.White
+                            selected || hovered -> Color.White.copy(alpha = 0.92f)
+                            else -> NORRSKEN_ICE.copy(alpha = 0.68f)
+                        },
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                label.marks.forEach { mark ->
+                    Spacer(Modifier.width(6.dp))
+                    CategoryMark(mark, false, Color.White)
+                }
+            }
+        }
+    }
+}
+
+private const val NORRSKEN_SELECTED_TONE = 0.32f
+private val NORRSKEN_ROW_GLOW = androidx.compose.ui.graphics.Shadow(AURORA_GREEN.copy(alpha = 0.55f), blurRadius = 18f)
 
 /**
  * Fotbollens Midnatt: listans bakgrund, nästan svart, med en tunn ljus kant mot

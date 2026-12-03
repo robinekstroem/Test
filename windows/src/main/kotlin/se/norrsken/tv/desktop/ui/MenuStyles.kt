@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
@@ -65,6 +66,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -119,6 +121,7 @@ enum class MenuStyle(val label: String, val description: String, val fresh: Bool
     MINIMAL("Minimal", "Bara text, en stor klocka och ett rött streck som glider.", true),
     MULTIVERSE("Multiversum", "Ett hjul av omslag i 3D som snurrar fram, som Marvels intro.", true),
     STARK("Stark", "Ett hologram i 3D med ringar som snurrar, som i Iron Mans hjälm.", true),
+    NORRSKEN("Norrsken", "Norrsken och stjärnor som rör sig långsamt; valet lyser som ett norrskensband.", true),
 }
 
 /** En rad i de nya menyerna: samma delar, i samma ordning, som i Original. */
@@ -346,6 +349,7 @@ internal fun StyledSidebar(state: AppState, style: MenuStyle, tv: Boolean) {
             MenuStyle.MINIMAL -> MinimalMenu(ctx)
             MenuStyle.MULTIVERSE -> MultiverseMenu(ctx)
             MenuStyle.STARK -> StarkMenu(ctx)
+            MenuStyle.NORRSKEN -> NorrskenMenu(ctx)
             MenuStyle.ORIGINAL -> Unit
         }
     }
@@ -354,12 +358,14 @@ internal fun StyledSidebar(state: AppState, style: MenuStyle, tv: Boolean) {
 internal fun MenuStyle.tvWidth() = when (this) {
     MenuStyle.MULTIVERSE -> 440.dp
     MenuStyle.STARK -> 400.dp
+    MenuStyle.NORRSKEN -> 380.dp
     else -> 340.dp
 }
 
 private fun MenuStyle.deskWidth() = when (this) {
     MenuStyle.MULTIVERSE -> 300.dp
     MenuStyle.STARK -> 270.dp
+    MenuStyle.NORRSKEN -> 260.dp
     else -> 250.dp
 }
 
@@ -398,12 +404,14 @@ private fun DrawScope.styledBackdrop(style: MenuStyle) {
                 y += step
             }
         }
-        MenuStyle.ORIGINAL -> Unit
+        // Himlen ritas av menyn själv (NorrskenMenu): den rör sig.
+        MenuStyle.NORRSKEN, MenuStyle.ORIGINAL -> Unit
     }
     // En tunn kant mot innehållet.
     val edge = when (style) {
         MenuStyle.MULTIVERSE -> MARVEL_RED.copy(alpha = 0.35f)
         MenuStyle.STARK -> STARK_CYAN.copy(alpha = 0.30f)
+        MenuStyle.NORRSKEN -> AURORA_TEAL.copy(alpha = 0.22f)
         else -> Color.White.copy(alpha = 0.08f)
     }
     val x = size.width - 0.75.dp.toPx()
@@ -1497,6 +1505,224 @@ private fun StarkPeek(peeks: List<PeekInfo?>, index: Int) {
     }
 }
 
+// --- Norrsken -------------------------------------------------------------------------
+
+/**
+ * Norrsken: en natthimmel där norrskenet böljar långsamt bakom raderna,
+ * stjärnor som blinkar och fjäll längst ner (Norrsken.kt). Raden man står på
+ * lyser som ett norrskensband: ett grönt sken med en ljuspelare som glider
+ * dit och studsar lite när det stannar, namnet vitt med ett grönt sken, och
+ * ett streck under där norrskenets färger flyter. Klockan är tunn och stor,
+ * vit som tonar mot mint. Kategorierna följer med i samma stil (Components.kt).
+ */
+@Composable
+private fun NorrskenMenu(ctx: MenuContext) {
+    val nav = ctx.nav
+    val phase = rememberNorrskenPhase()
+    val liveMatches = ctx.state.footballMatches.count { it.state == MatchState.LIVE }
+    val ribbonHeight = if (ctx.tv) 48.dp else 36.dp
+    // Himlen och skenet ritas om varje bildruta medan menyn syns; raderna ligger i ett
+    // eget lager ovanpå och ritas bara om när de ändras.
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val fells = fellsFor(size)
+                val auroraHeight = minOf(size.height * 0.6f, 560.dp.toPx())
+                val ribbon = ribbonHeight.toPx()
+                val ribbonWidth = size.width * 0.94f
+                onDrawBehind {
+                    val p = phase.value
+                    drawNorrskenSky(p, auroraHeight)
+                    drawFells(fells)
+                    // Skenet glider till raden man står på, eller delen man är i.
+                    if (nav.target >= 0 && !nav.centers[nav.target].isNaN()) {
+                        val lit = if (ctx.hasFocus || !ctx.tv) 1f else 0.55f
+                        drawNorrskenRibbon(p, nav.markerY.value - ribbon / 2f, ribbon, ribbonWidth, lit)
+                    }
+                }
+            },
+    ) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer()
+            .padding(start = if (ctx.tv) 34.dp else 22.dp, end = 16.dp, top = if (ctx.tv) 30.dp else 20.dp, bottom = 20.dp),
+    ) {
+        StyledMiniPlayer(ctx)
+        NorrskenHeader(ctx)
+        Spacer(Modifier.height(if (ctx.tv) 28.dp else 20.dp))
+        for (i in 0..FOOTBALL_ROW) NorrskenRow(ctx, i, if (i == FOOTBALL_ROW && liveMatches > 0) liveMatches else null, phase)
+        Spacer(Modifier.height(if (ctx.tv) 16.dp else 10.dp))
+        for (i in FOOTBALL_ROW + 1 until TOP10_ROW) NorrskenRow(ctx, i, null, phase)
+        Spacer(Modifier.height(if (ctx.tv) 16.dp else 10.dp))
+        StyledTopTen(ctx, Modifier.padding(end = if (ctx.tv) 44.dp else 12.dp))
+        Spacer(Modifier.height(if (ctx.tv) 12.dp else 6.dp))
+        NorrskenRow(ctx, MUSIC_ROW, null, phase)
+        NorrskenRow(ctx, FIRE_ROW, null, phase)
+        Spacer(Modifier.weight(1f))
+        if (ctx.state.importingId != null) {
+            ImportIndicator(ctx.state.importState)
+            Spacer(Modifier.height(8.dp))
+        }
+        if (ctx.tv && ctx.hasFocus) {
+            val peeks = rememberMenuPeeks(ctx.state)
+            NorrskenPeek(peeks, ctx.active)
+            Spacer(Modifier.height(12.dp))
+        }
+        NorrskenRow(ctx, SETTINGS_ROW, null, phase)
+    }
+    }
+}
+
+@Composable
+private fun NorrskenHeader(ctx: MenuContext) {
+    val clockBrush = remember { Brush.verticalGradient(listOf(Color.White, NORRSKEN_MINT)) }
+    if (ctx.tv) {
+        val time = Instant.ofEpochMilli(ctx.state.clock).atZone(ZoneId.systemDefault())
+        Text(
+            time.format(STYLED_TIME),
+            style = TextStyle(fontSize = 70.sp, lineHeight = 74.sp, fontWeight = FontWeight.ExtraLight, letterSpacing = (-1).sp, brush = clockBrush),
+            maxLines = 1,
+            softWrap = false,
+        )
+        Text(
+            time.format(STYLED_DATE).uppercase(SWEDISH_UPPER),
+            style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Normal, letterSpacing = 4.sp),
+            color = NORRSKEN_ICE.copy(alpha = 0.62f),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(start = 3.dp, top = 4.dp),
+        )
+    } else {
+        Text(
+            "Tv",
+            style = TextStyle(fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.ExtraLight, brush = clockBrush),
+            maxLines = 1,
+        )
+        Text(
+            "FÖR ${platformName.uppercase()}",
+            style = TextStyle(fontSize = 10.sp, letterSpacing = 3.sp),
+            color = NORRSKEN_ICE.copy(alpha = 0.55f),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun NorrskenRow(ctx: MenuContext, index: Int, liveCount: Int?, phase: State<Float>) {
+    val row = MENU_ROWS[index]
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val isActive = ctx.active == index
+    val lit by animateFloatAsState(if (isActive) 1f else if (hovered) 0.45f else 0f, tween(200), label = "norrsken-rad")
+    val style = TextStyle(
+        fontSize = if (ctx.tv) 22.sp else 16.sp,
+        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Light,
+        letterSpacing = 0.3.sp,
+        shadow = if (isActive) NORRSKEN_GLOW else null,
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(if (ctx.tv) 46.dp else 34.dp)
+            .onGloballyPositioned { ctx.nav.placed(index, it.positionInRoot().y + it.size.height / 2f - ctx.nav.top) }
+            .hoverable(interaction)
+            .then(ctx.row(index, interaction))
+            .pointerHoverIcon(PointerIcon.Hand),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            // Eget lager: strecket rör sig, resten av menyn ritas inte om för det.
+            Modifier.graphicsLayer().drawBehind {
+                // Strecket under namnet, där norrskenets färger flyter.
+                if (lit > 0.01f) {
+                    drawRect(
+                        auroraFlow(phase.value, size.width * 1.6f),
+                        topLeft = Offset(0f, size.height + 2.dp.toPx()),
+                        size = Size(size.width * lit, 2.dp.toPx()),
+                        alpha = lit,
+                    )
+                }
+            },
+        ) {
+            Text(row.label, style = style, color = lerp(NORRSKEN_ICE.copy(alpha = 0.6f), Color.White, lit), maxLines = 1, softWrap = false)
+        }
+        if (liveCount != null) {
+            Spacer(Modifier.width(14.dp))
+            Box(Modifier.size(7.dp).clip(CircleShape).background(AURORA_GREEN))
+            Spacer(Modifier.width(7.dp))
+            Text(
+                "$liveCount LIVE",
+                style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp),
+                color = NORRSKEN_MINT,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** Det gröna skenet kring namnet man står på. */
+private val NORRSKEN_GLOW = Shadow(AURORA_GREEN.copy(alpha = 0.55f), blurRadius = 22f)
+
+@Composable
+private fun NorrskenPeek(peeks: List<PeekInfo?>, index: Int) {
+    AnimatedContent(
+        targetState = index,
+        transitionSpec = { (fadeIn(tween(240)) + slideInHorizontally(tween(260)) { it / 14 }) togetherWith fadeOut(tween(120)) },
+        label = "norrsken-glimt",
+    ) { at ->
+        val info = peeks.getOrNull(at)
+        if (info == null || at == SETTINGS_ROW) {
+            Spacer(Modifier.height(0.dp))
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (info.image != null) {
+                    Box(
+                        Modifier
+                            .size(width = if (info.poster) 40.dp else 64.dp, height = if (info.poster) 60.dp else 36.dp)
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(5.dp))
+                            .background(Color.White.copy(alpha = 0.06f)),
+                    ) {
+                        RemoteImage(
+                            url = info.image,
+                            modifier = Modifier.fillMaxSize(),
+                            maxSide = 200,
+                            contentScale = if (info.poster) ContentScale.Crop else ContentScale.Fit,
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                }
+                Column {
+                    Text(
+                        info.kicker,
+                        style = TextStyle(fontSize = 9.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.6.sp),
+                        color = NORRSKEN_MINT,
+                        maxLines = 1,
+                    )
+                    Text(
+                        info.title,
+                        style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                    info.line?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            it,
+                            style = TextStyle(fontSize = 11.sp),
+                            color = NORRSKEN_ICE.copy(alpha = 0.6f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 // --- Inställningarnas små bilder --------------------------------------------------------
 
 /** En liten bild av varje meny, i valet i Inställningar. */
@@ -1550,6 +1776,15 @@ internal fun DrawScope.menuMiniature(style: MenuStyle) {
                     drawCircle(STARK_CYAN, radius = h * 0.035f, center = Offset(w * 0.1f, y + h * 0.015f), style = Stroke(width = 1.5f))
                 }
                 drawRect(Color.White.copy(alpha = if (lit) 1f else 0.5f), topLeft = Offset(w * 0.17f, y), size = Size(w * 0.26f, h * 0.035f))
+            }
+        }
+        MenuStyle.NORRSKEN -> {
+            drawNorrskenSky(0.3f, h * 0.7f)
+            for (k in 0 until 6) {
+                val y = h * 0.3f + k * h * 0.105f
+                val lit = k == 3
+                if (lit) drawNorrskenRibbon(0.3f, y - h * 0.04f, h * 0.11f, w * 0.8f, 1f)
+                drawRect(Color.White.copy(alpha = if (lit) 1f else 0.5f), topLeft = Offset(w * 0.12f, y), size = Size(w * 0.28f, h * 0.035f))
             }
         }
     }

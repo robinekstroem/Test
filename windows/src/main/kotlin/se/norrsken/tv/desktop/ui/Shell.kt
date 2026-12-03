@@ -459,6 +459,8 @@ fun AppRoot(state: AppState) {
                     LocalCoverEntrance provides entrance,
                     LocalCardMorph provides morph,
                     LocalPageCovered provides (saver.covering || state.fireShown),
+                    // Kategorierna följer menyns utseende (Norrsken).
+                    LocalMenuStyle provides state.menuStyle,
                 ) {
                     if (state.loading) {
                         Spinner(Modifier.align(Alignment.Center))

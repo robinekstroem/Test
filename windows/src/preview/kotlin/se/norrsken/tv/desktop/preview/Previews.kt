@@ -899,6 +899,41 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             settleMs = 3_500L,
             content = app,
         ),
+        // Norrsken: menyn, och kategorierna i samma stil.
+        Scene(
+            "meny-norrsken",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectWallStyle(WallStyle.WALL)
+                state.selectMenuStyle(MenuStyle.NORRSKEN)
+            },
+            after = { TvNav.openMenu() },
+            each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
+            settleMs = 3_500L,
+            content = app,
+        ),
+        Scene(
+            "filmer-kategorier-norrsken",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.NORRSKEN)
+            },
+            after = { TvNav.openCategories() },
+            each = { if (TvNav.drawer != TvDrawer.CATEGORIES) TvNav.openCategories() },
+            settleMs = 3_500L,
+            content = app,
+        ),
+        Scene(
+            "livetv-kategorier-norrsken",
+            before = {
+                screen(Screen.LIVE)()
+                state.selectMenuStyle(MenuStyle.NORRSKEN)
+            },
+            after = { TvNav.openCategories() },
+            each = { if (TvNav.drawer != TvDrawer.CATEGORIES) TvNav.openCategories() },
+            settleMs = 3_500L,
+            content = app,
+        ),
         Scene(
             "meny-original-igen",
             before = {
