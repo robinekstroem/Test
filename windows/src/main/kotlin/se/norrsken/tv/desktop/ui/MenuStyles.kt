@@ -1800,7 +1800,7 @@ private fun PremiereHeader(ctx: MenuContext, phase: State<Float>) {
     if (ctx.tv) {
         val time = Instant.ofEpochMilli(ctx.state.clock).atZone(ZoneId.systemDefault())
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PremiereRingClock(time.format(STYLED_TIME), phase, size = 112.dp, fontSize = 27f)
+            PremiereRingClock(time.format(STYLED_TIME), phase, size = 116.dp, fontSize = 22f)
             Spacer(Modifier.width(16.dp))
             Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
                 ChromeText(
