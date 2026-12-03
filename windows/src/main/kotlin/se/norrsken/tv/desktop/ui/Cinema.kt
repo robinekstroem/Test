@@ -20,13 +20,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotateRad
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +38,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 /*
@@ -101,8 +100,21 @@ private val MOTES: List<DustMote> = Random(1907).let { random ->
     }
 }
 
-/** Ljuskäglans lager, smalast och starkast först: tillsammans en mjuk kant. */
-private val BEAM_LAYERS = floatArrayOf(0.045f, 0.075f, 0.11f, 0.15f, 0.2f)
+/**
+ * Ljuskäglan tvärs över, som vinkel från projektorn (andel av ett varv) och
+ * hur starkt ljuset är där: mjuka kanter och några svaga strimmor i ljuset.
+ */
+private val BEAM_PROFILE = listOf(
+    -0.044f to 0f,
+    -0.03f to 0.028f,
+    -0.016f to 0.062f,
+    -0.008f to 0.044f,
+    0f to 0.08f,
+    0.008f to 0.048f,
+    0.017f to 0.064f,
+    0.031f to 0.026f,
+    0.046f to 0f,
+)
 
 /**
  * Projektorns ljuskägla snett uppifrån vänster in över bilden, med dammkorn
@@ -123,31 +135,21 @@ internal fun ProjectorBeam(running: Boolean, modifier: Modifier = Modifier) {
                 val source = Offset(w * 0.02f, -h * 0.18f)
                 val target = Offset(w * 0.7f, h * 0.66f)
                 val angle = atan2(target.y - source.y, target.x - source.x)
-                val length = (target - source).getDistance() * 1.3f
-                val cones = BEAM_LAYERS.map { spread ->
-                    Path().apply {
-                        moveTo(source.x, source.y)
-                        lineTo(source.x + length, source.y - length * spread)
-                        lineTo(source.x + length, source.y + length * spread)
-                        close()
-                    }
-                }
-                val light = Brush.horizontalGradient(
-                    0f to BEAM.copy(alpha = 0.05f),
-                    0.55f to BEAM.copy(alpha = 0.022f),
-                    1f to Color.Transparent,
-                    startX = source.x,
-                    endX = source.x + length,
-                )
+                // Ljuset som en vinkel runt projektorn: kanterna blir mjuka av sig själva.
+                val turn = (angle / TAU).let { if (it < 0f) it + 1f else it }
+                val stops = buildList {
+                    add(0f to Color.Transparent)
+                    for ((offset, alpha) in BEAM_PROFILE) add((turn + offset).coerceIn(0.001f, 0.999f) to BEAM.copy(alpha = alpha))
+                    add(1f to Color.Transparent)
+                }.toTypedArray()
+                val light = Brush.sweepGradient(*stops, center = source)
                 val cosA = cos(angle)
                 val sinA = sin(angle)
                 val dot = 1.dp.toPx()
                 onDrawBehind {
                     val t = seconds.floatValue
                     val flicker = 0.9f + 0.05f * sin(t * 9.1f) * sin(t * 2.3f) + 0.05f * sin(t * 23.7f)
-                    rotateRad(angle, pivot = source) {
-                        for (cone in cones) drawPath(cone, light, alpha = flicker)
-                    }
+                    drawRect(light, alpha = flicker)
                     for (mote in MOTES) {
                         val x = frac(mote.x + mote.vx * t) * w
                         val y = frac(mote.y + mote.vy * t + 0.015f * sin(t * 0.6f + mote.glint)) * h
@@ -298,9 +300,10 @@ internal fun DrawScope.drawCurtains(p: Float) {
             ),
         )
     }
-    // Varje ridå samlas i veck (smalare) medan den drar sig ut över kanten.
-    val width = half * (1f - 0.55f * p)
-    val shift = half * p
+    // Varje ridå samlas i veck (smalare) medan den drar sig ut över kanten; den
+    // samlas först och glider sedan undan, som tung sammet.
+    val width = half * (1f - 0.65f * p)
+    val shift = half * p * sqrt(p)
     drawDrape(left = -shift, width = width, height = h, openingRight = true, p = p)
     drawDrape(left = w - width + shift, width = width, height = h, openingRight = false, p = p)
     // Kappan upptill lyfts sist.
