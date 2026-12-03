@@ -168,11 +168,12 @@ internal fun MenuLogoImage(image: ImageBitmap, phase: State<Float>, modifier: Mo
 /**
  * Toppen av Premiär-menyn i liten skala, för Inställningar: klockan och märket
  * eller den egna bilden på scenen, så att man ser hur bilden lägger sig.
- * Står still: glimtarna är fångade mitt i, inget ritas om i onödan.
+ * Står still, så att inget ritas om i onödan.
  */
 @Composable
 internal fun PremiereMarkPreview(state: AppState, modifier: Modifier = Modifier) {
-    val phase = remember { mutableFloatStateOf(0.1f) }
+    // Här står ljusglimtarna utanför bilden och namnet, och klockans stjärnglimt lyser.
+    val phase = remember { mutableFloatStateOf(0.22f) }
     val logo = rememberMenuLogo(if (state.menuMark == MenuMark.OWN) state.menuLogo else null)
     Box(
         modifier

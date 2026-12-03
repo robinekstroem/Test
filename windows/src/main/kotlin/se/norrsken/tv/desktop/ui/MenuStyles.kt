@@ -1829,8 +1829,10 @@ private fun PremiereHeader(ctx: MenuContext, phase: State<Float>) {
                     )
                 }
             } else {
-                Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(2.dp)) {
-                    PremiereMarkBox(logo, phase, 46.sp, Modifier.fillMaxWidth().height(88.dp))
+                // En egen bild får hela höjden bredvid ringen; Tv-märket står lite luftigare.
+                val own = logo.image != null
+                Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(if (own) 0.dp else 2.dp)) {
+                    PremiereMarkBox(logo, phase, 46.sp, Modifier.fillMaxWidth().height(if (own) 102.dp else 88.dp))
                     Text(
                         "$day $date",
                         style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 10.sp, letterSpacing = 2.4.sp),
