@@ -161,7 +161,7 @@ fun SettingsScreen(state: AppState) {
 
                 Section("Menyn") {
                     MenuStyleChooser(state)
-                    // Premiär: märket eller en egen bild högst upp, bredvid klockan.
+                    // Premiär: märket eller en egen bild högst upp i menyn.
                     if (state.menuStyle == MenuStyle.PREMIERE) PremiereMarkCard(state)
                 }
 
@@ -701,7 +701,7 @@ internal fun MenuStyleChooser(state: AppState) {
 }
 
 /**
- * Premiär: det som står högst upp i menyn, bredvid klockan. Tv-märket, en
+ * Premiär: det som står högst upp i menyn. Tv-märket, en
  * egen bild (som en logga) eller inget. Den egna bilden väljs med fildialogen
  * i Windows; på Shield skickas den från telefonen eller väljs bland bilderna
  * på Shield. Rutan visar direkt hur den lägger sig.

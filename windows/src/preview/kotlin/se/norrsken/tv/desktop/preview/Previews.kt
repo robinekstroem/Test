@@ -1003,9 +1003,58 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
                 }
             },
         ),
+        // Bion i Premiär: filmernas sida med projektorn och ett omslag i krom, filmsidan
+        // medan ridån glider isär och när den är öppen, och en serie.
+        Scene(
+            "filmer-premiar",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.PREMIERE)
+            },
+            after = { TvNav.openCategories() },
+            each = { if (TvNav.drawer == TvDrawer.CATEGORIES) TvNav.leaveCategories?.invoke() },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "film-premiar-rida",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.PREMIERE)
+                TvNav.drawer = TvDrawer.NONE
+                state.showMovie(movie)
+            },
+            settleMs = 760L,
+            content = app,
+        ),
+        Scene(
+            "film-premiar",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.PREMIERE)
+                TvNav.drawer = TvDrawer.NONE
+                state.showMovie(movie)
+            },
+            settleMs = 3_500L,
+            content = app,
+        ),
+        Scene(
+            "serie-premiar",
+            before = {
+                state.closeMovie()
+                screen(Screen.SERIES)()
+                state.selectMenuStyle(MenuStyle.PREMIERE)
+                TvNav.drawer = TvDrawer.NONE
+                state.showSeries(data.content.series[0])
+            },
+            settleMs = 3_500L,
+            content = app,
+        ),
         Scene(
             "meny-original-igen",
             before = {
+                state.closeMovie()
+                state.closeSeries()
                 screen(Screen.MOVIES)()
                 state.removeMenuLogo()
                 state.selectMenuStyle(MenuStyle.ORIGINAL)

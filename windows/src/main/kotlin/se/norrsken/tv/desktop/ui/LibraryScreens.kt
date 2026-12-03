@@ -257,6 +257,8 @@ fun MoviesScreen(state: AppState) {
                 modifier = Modifier.weight(1f).fillMaxHeight(),
             )
             else -> Box(Modifier.weight(1f).fillMaxHeight()) {
+            // Premiär: röken från scenen nedtill, som i menyn.
+            if (cinemaOn()) CinemaHaze()
             if (spotlight != null) {
                 val tmdb = state.tmdbFor(spotlight)
                 SpotlightBackdrop(
@@ -477,7 +479,7 @@ internal fun MovieDetail(state: AppState, movie: Movie) {
                         .shadow(22.dp, RoundedCornerShape(14.dp))
                         .clip(RoundedCornerShape(14.dp))
                         .background(palette.surfaceRaised)
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp)),
+                        .detailFrame(RoundedCornerShape(14.dp)),
                 ) {
                     Artwork(
                         candidates = state.largePosters(state.posterCandidates(movie)) + listOfNotNull(info?.cover),
@@ -590,6 +592,8 @@ internal fun MovieDetail(state: AppState, movie: Movie) {
             modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
             emphasized = true,
         )
+        // Premiär: ridån glider isär när filmen öppnas.
+        if (cinemaOn()) CurtainReveal()
     }
 }
 
@@ -688,16 +692,31 @@ private fun DetailBackdrop(candidates: List<String>, running: Boolean, modifier:
                 ),
             ),
         )
+        // Premiär: röken från scenen nedtill.
+        if (cinemaOn()) CinemaHaze()
     }
 }
 
-/** Titeln när loggan saknas: stor och fet, med en svag skugga mot bilden. */
+/** Titeln när loggan saknas: stor och fet, med en svag skugga mot bilden. Premiär: Jost med rött sken. */
 @Composable
 private fun detailTitleStyle(): TextStyle =
-    MaterialTheme.typography.displaySmall.copy(
-        fontWeight = FontWeight.Bold,
-        shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 2f), 12f),
-    )
+    if (cinemaOn()) {
+        cinemaTitleStyle(MaterialTheme.typography.displaySmall)
+    } else {
+        MaterialTheme.typography.displaySmall.copy(
+            fontWeight = FontWeight.Bold,
+            shadow = Shadow(Color.Black.copy(alpha = 0.45f), Offset(0f, 2f), 12f),
+        )
+    }
+
+/** Kanten runt omslaget på film- och seriesidan: tunn och ljus, eller rött krom i Premiär. */
+@Composable
+private fun Modifier.detailFrame(shape: androidx.compose.ui.graphics.Shape): Modifier =
+    if (cinemaOn()) {
+        border(2.dp, Brush.linearGradient(PREMIERE_RIM_COLORS), shape)
+    } else {
+        border(1.dp, Color.White.copy(alpha = 0.10f), shape)
+    }
 
 /** Handlingen: luftig och lätt att läsa från soffan. */
 @Composable
@@ -813,6 +832,8 @@ fun SeriesScreen(state: AppState) {
             covers = covers.orEmpty(),
         )
         Box(Modifier.weight(1f).fillMaxHeight()) {
+            // Premiär: röken från scenen nedtill, som i menyn.
+            if (cinemaOn()) CinemaHaze()
             if (spotlight != null) {
                 val tmdb = state.tmdbFor(spotlight)
                 SpotlightBackdrop(
@@ -924,120 +945,124 @@ internal fun SeriesDetail(state: AppState, series: Series) {
         }
     }
     TvFocusFallback { runCatching { primaryFocus.requestFocus() }.isSuccess }
-    Column(Modifier.fillMaxSize()) {
-        // Huvudet: bakgrundsbild tonad mot svart, omslag och fakta.
-        Box(Modifier.fillMaxWidth().height(if (all.size > 1) 400.dp else 350.dp)) {
-            // Bilden i full storlek, skarp och ljus till höger, mörkare där texten står.
-            DetailBackdrop(
-                candidates = listOfNotNull(fullSize(state.tmdbFor(series)?.backdrop), fullSize(series.backdrop)) +
-                    state.posterCandidates(series),
-                running = state.nowPlaying == null || state.miniPlayer,
-                modifier = Modifier.fillMaxSize(),
-            )
-            Row(
-                Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 18.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
-                Box(
-                    Modifier
-                        .width(168.dp)
-                        .aspectRatio(2f / 3f)
-                        .shadow(18.dp, RoundedCornerShape(12.dp))
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.surfaceRaised)
-                        .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp)),
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize()) {
+            // Huvudet: bakgrundsbild tonad mot svart, omslag och fakta.
+            Box(Modifier.fillMaxWidth().height(if (all.size > 1) 400.dp else 350.dp)) {
+                // Bilden i full storlek, skarp och ljus till höger, mörkare där texten står.
+                DetailBackdrop(
+                    candidates = listOfNotNull(fullSize(state.tmdbFor(series)?.backdrop), fullSize(series.backdrop)) +
+                        state.posterCandidates(series),
+                    running = state.nowPlaying == null || state.miniPlayer,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Row(
+                    Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 18.dp),
+                    verticalAlignment = Alignment.Bottom,
                 ) {
-                    Artwork(
-                        candidates = state.largePosters(state.posterCandidates(series)),
-                        modifier = Modifier.fillMaxSize(),
-                        maxSide = 480,
-                        placeholder = { PosterPlaceholder(state.titleOf(series)) },
-                    )
-                }
-                Spacer(Modifier.width(32.dp))
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TitleLogo(
-                        state = state,
-                        kind = "tv",
-                        tmdbId = state.tmdbIdOf(series),
-                        title = state.titleOf(series),
-                        style = detailTitleStyle(),
-                        maxHeight = 112.dp,
-                        maxWidth = 540.dp,
-                        maxLines = 2,
-                    )
-                    // År, genrer och betyg från leverantören, och från TMDB där de saknas.
-                    val seriesTmdb = state.tmdbFor(series)
-                    DetailFacts(
-                        parts = listOfNotNull(
-                            series.year?.takeIf { it.isNotBlank() } ?: seriesTmdb?.year?.toString(),
-                            series.genre?.takeIf { it.isNotBlank() } ?: seriesTmdb?.genres?.ifBlank { null },
-                        ),
-                        rating = series.rating?.takeIf { it > 0.0 } ?: seriesTmdb?.rating,
-                    )
-                    // Handlingen på svenska från TMDB när den finns, annars leverantörens text.
-                    val shownPlot = state.tmdbFor(series)?.overview?.takeIf { it.isNotBlank() }
-                        ?: series.plot?.takeIf { it.isNotBlank() }
-                    shownPlot?.let { plot ->
-                        Text(
-                            plot,
-                            style = detailPlotStyle(),
-                            color = palette.textPrimary.copy(alpha = 0.88f),
-                            maxLines = if (all.size > 1) 2 else 4,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.widthIn(max = 780.dp),
+                    Box(
+                        Modifier
+                            .width(168.dp)
+                            .aspectRatio(2f / 3f)
+                            .shadow(18.dp, RoundedCornerShape(12.dp))
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.surfaceRaised)
+                            .detailFrame(RoundedCornerShape(12.dp)),
+                    ) {
+                        Artwork(
+                            candidates = state.largePosters(state.posterCandidates(series)),
+                            modifier = Modifier.fillMaxSize(),
+                            maxSide = 480,
+                            placeholder = { PosterPlaceholder(state.titleOf(series)) },
                         )
                     }
-                    if (all.size > 1) {
-                        VersionPicker(
-                            labels = all.map { state.versions.labelOf(it) },
-                            selected = all.indexOfFirst { it.key == series.key },
-                            onSelect = { index -> state.showSeries(all[index], exact = true) },
+                    Spacer(Modifier.width(32.dp))
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TitleLogo(
+                            state = state,
+                            kind = "tv",
+                            tmdbId = state.tmdbIdOf(series),
+                            title = state.titleOf(series),
+                            style = detailTitleStyle(),
+                            maxHeight = 112.dp,
+                            maxWidth = 540.dp,
+                            maxLines = 2,
                         )
-                    }
-                    Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        val resume = latestEpisode(state.history, series)
-                        if (resume != null) {
-                            PrimaryButton(
-                                if (resume.upNext) "Spela S${resume.season} E${resume.episode}" else "Fortsätt S${resume.season} E${resume.episode}",
-                                onClick = { state.playFromHistory(resume) },
-                                icon = Glyphs.Play,
-                                modifier = Modifier.focusRequester(primaryFocus),
+                        // År, genrer och betyg från leverantören, och från TMDB där de saknas.
+                        val seriesTmdb = state.tmdbFor(series)
+                        DetailFacts(
+                            parts = listOfNotNull(
+                                series.year?.takeIf { it.isNotBlank() } ?: seriesTmdb?.year?.toString(),
+                                series.genre?.takeIf { it.isNotBlank() } ?: seriesTmdb?.genres?.ifBlank { null },
+                            ),
+                            rating = series.rating?.takeIf { it > 0.0 } ?: seriesTmdb?.rating,
+                        )
+                        // Handlingen på svenska från TMDB när den finns, annars leverantörens text.
+                        val shownPlot = state.tmdbFor(series)?.overview?.takeIf { it.isNotBlank() }
+                            ?: series.plot?.takeIf { it.isNotBlank() }
+                        shownPlot?.let { plot ->
+                            Text(
+                                plot,
+                                style = detailPlotStyle(),
+                                color = palette.textPrimary.copy(alpha = 0.88f),
+                                maxLines = if (all.size > 1) 2 else 4,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 780.dp),
                             )
                         }
-                        trailerUrl(series.trailer)?.let { url ->
-                            SecondaryButton("Trailer", onClick = { openInBrowser(url) }, icon = Glyphs.Movies)
+                        if (all.size > 1) {
+                            VersionPicker(
+                                labels = all.map { state.versions.labelOf(it) },
+                                selected = all.indexOfFirst { it.key == series.key },
+                                onSelect = { index -> state.showSeries(all[index], exact = true) },
+                            )
                         }
-                        val saved = state.inMyList(series)
-                        SecondaryButton(
-                            if (saved) "I min lista" else "Min lista",
-                            onClick = { state.toggleMyList(series) },
-                            icon = if (saved) Glyphs.Check else Glyphs.Add,
-                            modifier = if (resume == null) Modifier.focusRequester(primaryFocus) else Modifier,
-                        )
+                        Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val resume = latestEpisode(state.history, series)
+                            if (resume != null) {
+                                PrimaryButton(
+                                    if (resume.upNext) "Spela S${resume.season} E${resume.episode}" else "Fortsätt S${resume.season} E${resume.episode}",
+                                    onClick = { state.playFromHistory(resume) },
+                                    icon = Glyphs.Play,
+                                    modifier = Modifier.focusRequester(primaryFocus),
+                                )
+                            }
+                            trailerUrl(series.trailer)?.let { url ->
+                                SecondaryButton("Trailer", onClick = { openInBrowser(url) }, icon = Glyphs.Movies)
+                            }
+                            val saved = state.inMyList(series)
+                            SecondaryButton(
+                                if (saved) "I min lista" else "Min lista",
+                                onClick = { state.toggleMyList(series) },
+                                icon = if (saved) Glyphs.Check else Glyphs.Add,
+                                modifier = if (resume == null) Modifier.focusRequester(primaryFocus) else Modifier,
+                            )
+                        }
                     }
                 }
+                IconAction(
+                    Glyphs.Back,
+                    "Tillbaka",
+                    onClick = { state.closeSeries() },
+                    modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+                    emphasized = true,
+                )
             }
-            IconAction(
-                Glyphs.Back,
-                "Tillbaka",
-                onClick = { state.closeSeries() },
-                modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
-                emphasized = true,
-            )
-        }
 
-        when (val episodes = state.episodes) {
-            EpisodesState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
-            is EpisodesState.Failed -> EmptyState(
-                title = "Avsnitten gick inte att hämta",
-                body = episodes.message,
-                actionLabel = "Försök igen",
-                actionIcon = Glyphs.Refresh,
-                onAction = { state.showSeries(series, exact = true) },
-            )
-            is EpisodesState.Loaded -> EpisodeList(state, series, episodes.episodes)
+            when (val episodes = state.episodes) {
+                EpisodesState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
+                is EpisodesState.Failed -> EmptyState(
+                    title = "Avsnitten gick inte att hämta",
+                    body = episodes.message,
+                    actionLabel = "Försök igen",
+                    actionIcon = Glyphs.Refresh,
+                    onAction = { state.showSeries(series, exact = true) },
+                )
+                is EpisodesState.Loaded -> EpisodeList(state, series, episodes.episodes)
+            }
         }
+        // Premiär: ridån glider isär när serien öppnas.
+        if (cinemaOn()) CurtainReveal()
     }
 }
 
@@ -1208,8 +1233,11 @@ internal fun PosterCard(
         glowing = false,
     ) { hovered ->
         LaunchedEffect(hovered) { if (hovered) onActive() }
+        // Premiär: en ram i rött krom, och ett ljussvep och en stjärnglimt när det blir markerat.
+        val cinema = cinemaOn()
+        val chrome = if (cinema) rememberChromeShine(hovered) else null
         // Kristall: ljussvep och en kant som vandrar, i stället för den stilla kanten.
-        val shine = rememberCardShine(hovered)
+        val shine = if (cinema) null else rememberCardShine(hovered)
         val shape = RoundedCornerShape(10.dp)
         Column(Modifier.fillMaxWidth().padding(6.dp)) {
             Box(
@@ -1218,11 +1246,21 @@ internal fun PosterCard(
                     .aspectRatio(2f / 3f)
                     .morphSpot(spot)
                     // Glöden och kanten visar vilken titel man står på.
-                    .glow(if (hovered) palette.glowOf(glowAlpha) else Color.Transparent, shape, glowRadius)
+                    .glow(
+                        when {
+                            !hovered -> Color.Transparent
+                            chrome != null -> PREMIERE_HOT.copy(alpha = 0.7f * glowAlpha)
+                            else -> palette.glowOf(glowAlpha)
+                        },
+                        shape,
+                        glowRadius,
+                    )
+                    .then(if (hovered && chrome != null) Modifier.chromeGlint(chrome) else Modifier)
                     .clip(shape)
                     .background(palette.surfaceRaised)
-                    .then(if (hovered && shine == null) Modifier.focusRing(palette, ring, shape, ringAlpha) else Modifier)
-                    .then(if (hovered) Modifier.cardShine(shine, palette, ring, shape) else Modifier),
+                    .then(if (hovered && shine == null && chrome == null) Modifier.focusRing(palette, ring, shape, ringAlpha) else Modifier)
+                    .then(if (hovered) Modifier.cardShine(shine, palette, ring, shape) else Modifier)
+                    .then(if (hovered && chrome != null) Modifier.chromeFrame(chrome, ring, shape) else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Artwork(
@@ -1241,7 +1279,8 @@ internal fun PosterCard(
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         // "Ny" och "Nytt avsnitt" i accentfärgen, "4K" i vitt.
-                        Text(badge, style = MaterialTheme.typography.labelSmall, color = if (badge.startsWith("Ny")) palette.focus else Color.White)
+                        val fresh = if (cinema) PREMIERE_PINK else palette.focus
+                        Text(badge, style = MaterialTheme.typography.labelSmall, color = if (badge.startsWith("Ny")) fresh else Color.White)
                     }
                 }
             }
@@ -1333,6 +1372,8 @@ internal fun SpotlightBackdrop(url: String?, fallback: String?, running: Boolean
                 contentScale = ContentScale.Crop,
             )
         }
+        // Premiär: projektorns ljus och dammet i det, över bilden.
+        if (cinemaOn()) ProjectorBeam(running)
     }
 }
 
@@ -1377,7 +1418,7 @@ internal fun SpotlightInfo(state: AppState, kind: String, tmdbId: Int?, title: S
             Text(
                 meta,
                 style = if (tvLayout) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
-                color = palette.focus,
+                color = if (cinemaOn()) PREMIERE_PINK else palette.focus,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1648,15 +1689,31 @@ private fun TvLibraryBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        val cinema = cinemaOn()
+        if (cinema) {
+            // Premiär: rubriken i rött krom, som menyns namn.
+            ChromeText(
+                title.uppercase(),
+                TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 16.sp, letterSpacing = 3.2.sp),
+                modifier = Modifier.weight(1f, fill = false),
+                glow = 0.6f,
+            )
+        } else {
+            Text(
+                title.uppercase(),
+                style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
+                color = palette.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+        }
         Text(
-            title.uppercase(),
-            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
-            color = palette.textSecondary,
+            position,
+            style = MaterialTheme.typography.labelLarge,
+            color = if (cinema) PREMIERE_ROSE.copy(alpha = 0.8f) else palette.textTertiary,
             maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false),
         )
-        Text(position, style = MaterialTheme.typography.labelLarge, color = palette.textTertiary, maxLines = 1)
         Spacer(Modifier.weight(1f))
         val label = if (series && sort == SortOrder.ADDED) "Senast uppdaterade" else sort.label
         Chip("Sortera: $label", selected = false, onClick = {

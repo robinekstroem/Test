@@ -2,12 +2,9 @@ package se.norrsken.tv.desktop.ui
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,7 +44,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /*
- * Det som står högst upp i Premiär-menyn, bredvid klockan: Tv-märket (appens
+ * Det som står högst upp i Premiär-menyn: Tv-märket (appens
  * eget, i rött krom, se PremiereEmblem), en egen bild eller inget.
  *
  * Den egna bilden anpassas en gång när den läses in, så att den smälter in i
@@ -166,13 +163,13 @@ internal fun MenuLogoImage(image: ImageBitmap, phase: State<Float>, modifier: Mo
 }
 
 /**
- * Toppen av Premiär-menyn i liten skala, för Inställningar: klockan och märket
- * eller den egna bilden på scenen, så att man ser hur bilden lägger sig.
- * Står still, så att inget ritas om i onödan.
+ * Toppen av Premiär-menyn i liten skala, för Inställningar: märket eller den
+ * egna bilden på scenen, så att man ser hur bilden lägger sig. Står still,
+ * så att inget ritas om i onödan.
  */
 @Composable
 internal fun PremiereMarkPreview(state: AppState, modifier: Modifier = Modifier) {
-    // Här står ljusglimtarna utanför bilden och namnet, och klockans stjärnglimt lyser.
+    // Här står ljusglimten utanför bilden och namnet.
     val phase = remember { mutableFloatStateOf(0.22f) }
     val logo = rememberMenuLogo(if (state.menuMark == MenuMark.OWN) state.menuLogo else null)
     Box(
@@ -182,19 +179,13 @@ internal fun PremiereMarkPreview(state: AppState, modifier: Modifier = Modifier)
             .padding(horizontal = 18.dp, vertical = 10.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PremiereRingClock("20:45", phase, size = 88.dp, fontSize = 17f)
-            Spacer(Modifier.width(12.dp))
-            if (state.menuMark == MenuMark.NONE) {
-                ChromeText(
-                    "TORSDAG",
-                    TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 17.sp, letterSpacing = 3.6.sp),
-                    glow = 0.75f,
-                    sweep = phase,
-                )
-            } else {
-                PremiereMarkBox(logo, phase, 34.sp, Modifier.width(196.dp).height(72.dp))
-            }
+        when {
+            state.menuMark == MenuMark.NONE -> Text(
+                "Menyn börjar direkt med raderna",
+                style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 1.6.sp),
+                color = PREMIERE_ROSE.copy(alpha = 0.8f),
+            )
+            else -> PremiereMarkBox(logo, phase, 40.sp, Modifier.fillMaxWidth().height(92.dp))
         }
         if (state.menuMark == MenuMark.OWN && state.menuLogo == null) {
             Text(

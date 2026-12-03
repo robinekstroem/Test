@@ -1730,13 +1730,10 @@ private fun NorrskenPeek(peeks: List<PeekInfo?>, index: Int) {
 
 // --- Premiär --------------------------------------------------------------------------
 
-private val PREMIERE_DAY = DateTimeFormatter.ofPattern("EEEE", Locale.forLanguageTag("sv-SE"))
-private val PREMIERE_DATE = DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("sv-SE"))
-
 /**
  * Premiär: som när filmen börjar på bio (Premiere.kt). Rök i rött, violett
- * och blått bakom raderna, ridåns veck och filmkorn. Klockan står i en tunn
- * blank ring av rött krom, och raden man står på lyser i rött krom med ljusa
+ * och blått bakom raderna, ridåns veck och filmkorn. Högst upp står märket
+ * (Tv-märket eller en egen bild), och raden man står på lyser i rött krom med ljusa
  * kanter och ett rött sken, en ljusglimt som sveper över och en stjärnglimt
  * som blinkar till. Skenet bakom raden glider dit och studsar lite när det
  * stannar. De andra raderna står i glesa versaler, dämpat röda.
@@ -1796,67 +1793,33 @@ private fun PremiereMenu(ctx: MenuContext) {
 }
 
 /**
- * Toppen av menyn. Tv: klockan i sin ring och bredvid den märket (Tv-märket
- * eller den egna bilden, Inställningar → Menyn) med dagen under, eller bara
- * dagen och datumet om märket är avslaget. Datorn: märket, utan klocka.
+ * Toppen av menyn: märket ensamt, Tv-märket eller den egna bilden
+ * (Inställningar → Menyn), utan klocka och datum. Inget om märket är avslaget.
+ * Datorn: märket mindre, med plattformens namn under Tv-märket.
  */
 @Composable
 private fun PremiereHeader(ctx: MenuContext, phase: State<Float>) {
     val state = ctx.state
     val mark = state.menuMark
+    if (mark == MenuMark.NONE) return
     val logo = rememberMenuLogo(if (mark == MenuMark.OWN) state.menuLogo else null)
+    val image = logo.image
     if (ctx.tv) {
-        val time = Instant.ofEpochMilli(state.clock).atZone(ZoneId.systemDefault())
-        val day = time.format(PREMIERE_DAY).uppercase(SWEDISH_UPPER)
-        val date = time.format(PREMIERE_DATE).uppercase(SWEDISH_UPPER)
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            PremiereRingClock(time.format(STYLED_TIME), phase, size = 116.dp, fontSize = 22f)
-            Spacer(Modifier.width(16.dp))
-            if (mark == MenuMark.NONE) {
-                Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
-                    ChromeText(
-                        day,
-                        TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 21.sp, letterSpacing = 4.5.sp),
-                        glow = 0.75f,
-                        sweep = phase,
-                    )
-                    Text(
-                        date,
-                        style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 3.6.sp),
-                        color = PREMIERE_ROSE.copy(alpha = 0.78f),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            } else {
-                // En egen bild får hela höjden bredvid ringen; Tv-märket står lite luftigare.
-                val own = logo.image != null
-                Column(Modifier.weight(1f), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(if (own) 0.dp else 2.dp)) {
-                    PremiereMarkBox(logo, phase, 46.sp, Modifier.fillMaxWidth().height(if (own) 102.dp else 88.dp))
-                    Text(
-                        "$day $date",
-                        style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 10.sp, letterSpacing = 2.4.sp),
-                        color = PREMIERE_ROSE.copy(alpha = 0.78f),
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                }
-            }
-        }
-    } else if (mark != MenuMark.NONE) {
-        val image = logo.image
-        when {
-            image != null -> MenuLogoImage(image, phase, Modifier.fillMaxWidth().height(66.dp))
-            logo.loading -> Spacer(Modifier.height(66.dp))
-            else -> {
-                PremiereEmblem(phase, 30.sp)
-                Text(
-                    "FÖR ${platformName.uppercase()}",
-                    style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 10.sp, letterSpacing = 3.sp),
-                    color = PREMIERE_ROSE.copy(alpha = 0.7f),
-                    maxLines = 1,
-                )
-            }
+        // En egen bild får samma höjd som klockans ring hade; Tv-märket står lite lägre.
+        PremiereMarkBox(logo, phase, 54.sp, Modifier.fillMaxWidth().height(if (image != null) 116.dp else 96.dp))
+        return
+    }
+    when {
+        image != null -> MenuLogoImage(image, phase, Modifier.fillMaxWidth().height(66.dp))
+        logo.loading -> Spacer(Modifier.height(66.dp))
+        else -> {
+            PremiereEmblem(phase, 30.sp)
+            Text(
+                "FÖR ${platformName.uppercase()}",
+                style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 10.sp, letterSpacing = 3.sp),
+                color = PREMIERE_ROSE.copy(alpha = 0.7f),
+                maxLines = 1,
+            )
         }
     }
 }

@@ -502,7 +502,7 @@ class AppState {
     /** Menyns utseende: Original, Minimal, Multiversum eller Stark. */
     var menuStyle by mutableStateOf(MenuStyle.ORIGINAL)
         private set
-    /** Högst upp i Premiär-menyn, bredvid klockan: Tv-märket, en egen bild eller inget. */
+    /** Högst upp i Premiär-menyn: Tv-märket, en egen bild eller inget. */
     var menuMark by mutableStateOf(MenuMark.TV)
         private set
     /** Den egna bilden högst upp i menyn: appens kopia. Null: ingen vald. */

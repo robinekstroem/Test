@@ -311,19 +311,35 @@ fun PrimaryButton(
     val shape = RoundedCornerShape(22.dp)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
+    // Premiär: rött krom, som bion i resten av appen.
+    val cinema = LocalMenuStyle.current == MenuStyle.PREMIERE
     Box(
         modifier
-            .glow(if (enabled) palette.glowOf(0.45f) else Color.Transparent, shape, 22.dp)
+            .glow(
+                when {
+                    !enabled -> Color.Transparent
+                    cinema -> PREMIERE_HOT.copy(alpha = 0.55f)
+                    else -> palette.glowOf(0.45f)
+                },
+                shape,
+                22.dp,
+            )
             .clip(shape)
-            .background(if (enabled) palette.focus else palette.surfaceRaised)
-            .then(if (focused) Modifier.border(3.dp, palette.textPrimary, shape) else Modifier)
+            .then(
+                when {
+                    !enabled -> Modifier.background(palette.surfaceRaised)
+                    cinema -> Modifier.background(CINEMA_BUTTON)
+                    else -> Modifier.background(palette.focus)
+                },
+            )
+            .then(if (focused) Modifier.border(3.dp, if (cinema) PREMIERE_PINK else palette.textPrimary, shape) else Modifier)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .heightIn(min = 40.dp)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        ButtonContent(text, icon, if (enabled) palette.onFocus else palette.textTertiary)
+        ButtonContent(text, icon, if (!enabled) palette.textTertiary else if (cinema) Color.White else palette.onFocus)
     }
 }
 

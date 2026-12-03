@@ -7,11 +7,9 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
@@ -37,12 +35,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.sin
 
@@ -51,7 +47,7 @@ import kotlin.math.sin
  * filmen börjar på bio: rök i rött från höger, violett i mitten och blått nere
  * i hörnet, ridåns veck där ljuset faller, och filmkorn. Namnen står i blankt
  * rött krom med ljusa kanter och ett rött sken runt om; en ljusglimt sveper
- * över dem och en stjärnglimt blinkar till. Klockan står i en tunn blank ring.
+ * över dem och en stjärnglimt blinkar till.
  *
  * Inga andras loggor: bara materialet och ljuset, och appens eget Tv-märke
  * (PremiereEmblem). Allt ritas med övertoningar och två små bilder som ritas
@@ -303,46 +299,6 @@ internal fun ChromeText(text: String, style: TextStyle, modifier: Modifier = Mod
             Text(text, style = style.copy(brush = PREMIERE_CHROME), maxLines = 1, softWrap = false)
             Text(text, style = style.copy(color = PREMIERE_PINK.copy(alpha = 0.9f), drawStyle = Stroke(width = rim)), maxLines = 1, softWrap = false)
         }
-    }
-}
-
-/**
- * Klockan i en tunn blank ring av rött krom, med ett rött sken innanför och
- * utanför och en glimt som blinkar till uppe till höger på ringen.
- */
-@Composable
-internal fun PremiereRingClock(time: String, phase: State<Float>, size: Dp, fontSize: Float) {
-    Box(
-        Modifier
-            .size(size)
-            .drawWithCache {
-                val radius = this.size.minDimension / 2f - 8.dp.toPx()
-                val mid = Offset(this.size.width / 2f, this.size.height / 2f)
-                val ring = Brush.sweepGradient(PREMIERE_RIM_COLORS, center = mid)
-                val inner = Brush.radialGradient(listOf(PREMIERE_HOT.copy(alpha = 0.22f), Color.Transparent), center = mid, radius = radius)
-                onDrawBehind {
-                    drawCircle(PREMIERE_HOT.copy(alpha = 0.14f), radius = radius, center = mid, style = Stroke(16.dp.toPx()))
-                    drawCircle(PREMIERE_HOT.copy(alpha = 0.26f), radius = radius, center = mid, style = Stroke(7.dp.toPx()))
-                    drawCircle(inner, radius = radius, center = mid)
-                    drawCircle(ring, radius = radius, center = mid, style = Stroke(2.6.dp.toPx()))
-                }
-            }
-            .graphicsLayer()
-            .drawWithContent {
-                drawContent()
-                val radius = this.size.minDimension / 2f - 8.dp.toPx()
-                val angle = -0.85f
-                val at = Offset(center.x + radius * cos(angle), center.y + radius * sin(angle))
-                drawFlare(at, this.size.width * 0.95f, flarePulse(phase.value))
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        ChromeText(
-            time,
-            TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = fontSize.sp, letterSpacing = 0.5.sp),
-            glow = 0.8f,
-            sweep = phase,
-        )
     }
 }
 
