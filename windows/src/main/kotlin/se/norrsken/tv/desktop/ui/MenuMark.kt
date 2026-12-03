@@ -242,8 +242,8 @@ private const val HAZE_GAMMA = 1.3
 private const val KEEP_ALPHA = 0.06f
 
 /** Ovalen i mitten där inget tonar ut, av halva bredden och höjden: mörk bild och foto. */
-private const val VIGNETTE_DARK = 0.4f
-private const val VIGNETTE_PHOTO = 0.42f
+private const val OVAL_DARK = 0.4f
+private const val OVAL_PHOTO = 0.42f
 
 /** Starkt ljus skyddas mot uttoningen ända ut hit; sedan tonar allt ut mot kanten. */
 private const val GUARD = 0.82f
@@ -333,9 +333,9 @@ internal fun meltIntoMenu(src: IntArray, width: Int, height: Int): LogoPixels {
                     if (onEdge(x, y)) edgeAlpha += a[y * width + x]
                 }
             }
-            if (edgeAlpha / count > 0.04) vignette(a, width, height, VIGNETTE_DARK, protectLight = true)
+            if (edgeAlpha / count > 0.04) vignette(a, width, height, OVAL_DARK, protectLight = true)
         }
-        else -> vignette(a, width, height, VIGNETTE_PHOTO, protectLight = false)
+        else -> vignette(a, width, height, OVAL_PHOTO, protectLight = false)
     }
     return trimmed(r, g, b, a, width, height)
 }
