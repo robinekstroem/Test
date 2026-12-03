@@ -33,7 +33,7 @@ KOTLIN = os.path.normpath(
 SCENES = [("SIDEN", "siden"), ("VATTEN", "vatten"), ("LAVA", "lava")]
 
 # Tv:ns egna skuggare (inte ur launchern): bara kommentarerna tas bort och GLSL görs.
-OWN = [("GNISTOR", "gnistor"), ("LEVANDE", "levande"), ("STADION", "stadion")]
+OWN = [("GNISTOR", "gnistor"), ("LEVANDE", "levande"), ("STADION", "stadion"), ("RIDA", "rida")]
 
 # Det tv:n inte har: inget tryck (äldre än 2,4 s ritas inte), ingen lutning,
 # inget svep, och full laddning utan laddare.

@@ -241,182 +241,183 @@ fun MoviesScreen(state: AppState) {
             covers = covers.orEmpty(),
         )
         val franchise = CollectionKeys.franchiseOf(group)
-        when {
-            CollectionKeys.isGallery(group) -> CollectionsGallery(state, collectionGrid, collectionEntry, Modifier.weight(1f).fillMaxHeight())
-            franchise != null -> CollectionPage(
-                state = state,
-                franchise = franchise,
-                gridState = collectionGrid,
-                entry = collectionEntry,
-                restore = restore,
-                openedKey = openedKey,
-                onOpen = { movie ->
-                    openedKey = movie.key
-                    state.showMovie(movie)
-                },
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-            )
-            else -> Box(Modifier.weight(1f).fillMaxHeight()) {
-            // Premiär: röken från scenen nedtill, som i menyn.
-            if (cinemaOn()) CinemaHaze()
-            if (spotlight != null) {
-                val tmdb = state.tmdbFor(spotlight)
-                SpotlightBackdrop(
-                    url = tmdb?.backdrop,
-                    fallback = state.posterCandidates(spotlight).firstOrNull(),
-                    running = state.nowPlaying == null || state.miniPlayer,
+        // Premiär: sidan står mellan ridåerna, som samlats i kanterna.
+        BetweenCurtains(Modifier.weight(1f).fillMaxHeight()) {
+            when {
+                CollectionKeys.isGallery(group) -> CollectionsGallery(state, collectionGrid, collectionEntry, Modifier.fillMaxSize())
+                franchise != null -> CollectionPage(
+                    state = state,
+                    franchise = franchise,
+                    gridState = collectionGrid,
+                    entry = collectionEntry,
+                    restore = restore,
+                    openedKey = openedKey,
+                    onOpen = { movie ->
+                        openedKey = movie.key
+                        state.showMovie(movie)
+                    },
+                    modifier = Modifier.fillMaxSize(),
                 )
-            }
-            Column(Modifier.fillMaxSize()) {
-                val title = when {
-                    disneyShelf != null -> disneyShelf.title
-                    disneyView -> "Disney"
-                    else -> PersonalKeys.titleOf(group) ?: JulKeys.titleOf(group) ?: group ?: "Alla filmer"
-                }
-                val subtitle = if (disneyView) {
-                    disneySubtitle(state, disneyShelf, movies, movies.size + disneySeries.size)
-                } else {
-                    "${movies.size.grouped()} filmer"
-                }
-                if (tvLayout) {
-                    TvLibraryBar(
-                        title = title,
-                        position = position ?: subtitle,
-                        sort = state.movieSort,
-                        series = false,
-                        onSort = { state.sortMovies(it) },
-                        query = query,
-                        onQuery = { state.movieQuery = it },
-                        placeholder = "Sök film",
-                    )
-                } else {
-                    ScreenHeader(
-                        title = title,
-                        subtitle = subtitle,
-                        query = query,
-                        onQuery = { state.movieQuery = it },
-                        placeholder = "Sök film",
-                    )
-                    SortRow(state.movieSort, series = false, onSelect = { state.sortMovies(it) })
-                }
-                if (disneyShelf == DisneyShelf.SHORTS) DisneyCharacterChips(state)
+                else -> Box(Modifier.fillMaxSize()) {
                 if (spotlight != null) {
                     val tmdb = state.tmdbFor(spotlight)
-                    val facts = state.movieFacts[spotlight.key]
-                    SpotlightInfo(
-                        state = state,
-                        kind = "movie",
-                        tmdbId = tmdb?.id,
-                        title = state.titleOf(spotlight),
-                        meta = listOfNotNull(
-                            if (disneyView) state.disney.numberOf(spotlight)?.let { "Nr $it" } else null,
-                            (tmdb?.year ?: facts?.year)?.toString(),
-                            formatRating(tmdb?.rating ?: spotlight.rating),
-                            tmdb?.genres?.ifBlank { null } ?: facts?.genre?.ifBlank { null },
-                        ).joinToString("  ·  ").ifEmpty { null },
-                        overview = tmdb?.overview?.ifBlank { null },
+                    SpotlightBackdrop(
+                        url = tmdb?.backdrop,
+                        fallback = state.posterCandidates(spotlight).firstOrNull(),
+                        running = state.nowPlaying == null || state.miniPlayer,
                     )
                 }
-                if (computedMovies == null) {
-                    Spacer(Modifier.weight(1f))
-                } else if (movies.isEmpty() && disneySeries.isEmpty()) {
-                    EmptyState(title = "Inga träffar", body = "Ingen film matchar sökningen.")
-                } else {
-                    Box(Modifier.weight(1f).fillMaxWidth()) {
-                        TvScrolling(lead = 0.05f, trail = 0.08f, snap = true) {
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(if (tvLayout) TV_POSTER_MIN else 152.dp),
-                                state = gridState,
-                                // Tv: luft runt omslagen, så att det markerade har plats att växa.
-                                contentPadding = if (tvLayout) {
-                                    PaddingValues(start = 40.dp, end = 40.dp, top = 14.dp, bottom = 40.dp)
-                                } else {
-                                    PaddingValues(start = 20.dp, end = 28.dp, bottom = 28.dp)
-                                },
-                                horizontalArrangement = Arrangement.spacedBy(if (tvLayout) 16.dp else 8.dp),
-                                verticalArrangement = Arrangement.spacedBy(if (tvLayout) 20.dp else 12.dp),
-                            ) {
-                                val movieCell: @Composable (Movie) -> Unit = { movie ->
-                                    PosterCard(
-                                        title = state.titleOf(movie),
-                                        images = state.posterCandidates(movie),
-                                        meta = if (disneyView) disneyMeta(state, movie) else movieMeta(state, movie),
-                                        onClick = {
-                                            openedKey = movie.key
-                                            state.showMovie(movie)
-                                        },
-                                        modifier = (if (movie.key == openedKey) Modifier.focusRequester(restore) else Modifier)
-                                            .then(entry.mark(movie.key)),
-                                        onFocusChange = { has ->
-                                            if (has) {
-                                                focusedKey = movie.key
-                                                entry.last = movie.key
-                                            } else if (focusedKey == movie.key) {
-                                                focusedKey = null
-                                            }
-                                        },
-                                        onActive = { if (!tvLayout) hoveredKey = movie.key },
-                                        badge = state.badgeFor(movie),
-                                        showTitle = !tvLayout,
-                                    )
-                                }
-                                if (!disneyView) {
-                                    gridItems(movies, key = { it.key }) { movie -> movieCell(movie) }
-                                } else {
-                                    // Samlingarna som stora kort överst; ett tryck byter samling.
-                                    item(key = SHELVES_KEY, span = { GridItemSpan(maxLineSpan) }) {
-                                        DisneyShelves(state, disneyShelf, shelfFocus) { shelf ->
-                                            state.movieGroup = shelf?.key ?: DisneyShelf.ALL_KEY
-                                            state.disneyCharacter = null
-                                        }
+                Column(Modifier.fillMaxSize()) {
+                    val title = when {
+                        disneyShelf != null -> disneyShelf.title
+                        disneyView -> "Disney"
+                        else -> PersonalKeys.titleOf(group) ?: JulKeys.titleOf(group) ?: group ?: "Alla filmer"
+                    }
+                    val subtitle = if (disneyView) {
+                        disneySubtitle(state, disneyShelf, movies, movies.size + disneySeries.size)
+                    } else {
+                        "${movies.size.grouped()} filmer"
+                    }
+                    if (tvLayout) {
+                        TvLibraryBar(
+                            title = title,
+                            position = position ?: subtitle,
+                            sort = state.movieSort,
+                            series = false,
+                            onSort = { state.sortMovies(it) },
+                            query = query,
+                            onQuery = { state.movieQuery = it },
+                            placeholder = "Sök film",
+                        )
+                    } else {
+                        ScreenHeader(
+                            title = title,
+                            subtitle = subtitle,
+                            query = query,
+                            onQuery = { state.movieQuery = it },
+                            placeholder = "Sök film",
+                        )
+                        SortRow(state.movieSort, series = false, onSelect = { state.sortMovies(it) })
+                    }
+                    if (disneyShelf == DisneyShelf.SHORTS) DisneyCharacterChips(state)
+                    if (spotlight != null) {
+                        val tmdb = state.tmdbFor(spotlight)
+                        val facts = state.movieFacts[spotlight.key]
+                        SpotlightInfo(
+                            state = state,
+                            kind = "movie",
+                            tmdbId = tmdb?.id,
+                            title = state.titleOf(spotlight),
+                            meta = listOfNotNull(
+                                if (disneyView) state.disney.numberOf(spotlight)?.let { "Nr $it" } else null,
+                                (tmdb?.year ?: facts?.year)?.toString(),
+                                formatRating(tmdb?.rating ?: spotlight.rating),
+                                tmdb?.genres?.ifBlank { null } ?: facts?.genre?.ifBlank { null },
+                            ).joinToString("  ·  ").ifEmpty { null },
+                            overview = tmdb?.overview?.ifBlank { null },
+                        )
+                    }
+                    if (computedMovies == null) {
+                        Spacer(Modifier.weight(1f))
+                    } else if (movies.isEmpty() && disneySeries.isEmpty()) {
+                        EmptyState(title = "Inga träffar", body = "Ingen film matchar sökningen.")
+                    } else {
+                        Box(Modifier.weight(1f).fillMaxWidth()) {
+                            TvScrolling(lead = 0.05f, trail = 0.08f, snap = true) {
+                                LazyVerticalGrid(
+                                    columns = GridCells.Adaptive(if (tvLayout) TV_POSTER_MIN else 152.dp),
+                                    state = gridState,
+                                    // Tv: luft runt omslagen, så att det markerade har plats att växa.
+                                    contentPadding = if (tvLayout) {
+                                        PaddingValues(start = gridSide, end = gridSide, top = 14.dp, bottom = 40.dp)
+                                    } else {
+                                        PaddingValues(start = 20.dp, end = 28.dp, bottom = 28.dp)
+                                    },
+                                    horizontalArrangement = Arrangement.spacedBy(if (tvLayout) 16.dp else 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(if (tvLayout) 20.dp else 12.dp),
+                                ) {
+                                    val movieCell: @Composable (Movie) -> Unit = { movie ->
+                                        PosterCard(
+                                            title = state.titleOf(movie),
+                                            images = state.posterCandidates(movie),
+                                            meta = if (disneyView) disneyMeta(state, movie) else movieMeta(state, movie),
+                                            onClick = {
+                                                openedKey = movie.key
+                                                state.showMovie(movie)
+                                            },
+                                            modifier = (if (movie.key == openedKey) Modifier.focusRequester(restore) else Modifier)
+                                                .then(entry.mark(movie.key)),
+                                            onFocusChange = { has ->
+                                                if (has) {
+                                                    focusedKey = movie.key
+                                                    entry.last = movie.key
+                                                } else if (focusedKey == movie.key) {
+                                                    focusedKey = null
+                                                }
+                                            },
+                                            onActive = { if (!tvLayout) hoveredKey = movie.key },
+                                            badge = state.badgeFor(movie),
+                                            showTitle = !tvLayout,
+                                        )
                                     }
-                                    // En rubrik per samling när alla tre visas, serierna först i kortfilmerna.
-                                    for (section in DisneyShelf.entries) {
-                                        if (disneyShelf != null && section != disneyShelf) continue
-                                        val sectionMovies = movies.filter { state.disney.shelfOf(it) == section }
-                                        val sectionSeries = disneySeries.filter { state.disney.shelfOf(it) == section }
-                                        if (sectionMovies.isEmpty() && sectionSeries.isEmpty()) continue
-                                        if (disneyShelf == null) {
-                                            item(key = HEADER_PREFIX + section.name, span = { GridItemSpan(maxLineSpan) }) {
-                                                DisneySectionHeader(section, sectionMovies.size + sectionSeries.size)
+                                    if (!disneyView) {
+                                        gridItems(movies, key = { it.key }) { movie -> movieCell(movie) }
+                                    } else {
+                                        // Samlingarna som stora kort överst; ett tryck byter samling.
+                                        item(key = SHELVES_KEY, span = { GridItemSpan(maxLineSpan) }) {
+                                            DisneyShelves(state, disneyShelf, shelfFocus) { shelf ->
+                                                state.movieGroup = shelf?.key ?: DisneyShelf.ALL_KEY
+                                                state.disneyCharacter = null
                                             }
                                         }
-                                        gridItems(sectionSeries, key = { "serie-" + it.key }) { series ->
-                                            val key = "serie-" + series.key
-                                            PosterCard(
-                                                title = state.titleOf(series),
-                                                images = state.posterCandidates(series),
-                                                meta = seriesMeta(state, series),
-                                                onClick = {
-                                                    openedKey = key
-                                                    seriesFromHere = true
-                                                    state.showSeries(series)
-                                                },
-                                                modifier = (if (key == openedKey) Modifier.focusRequester(restore) else Modifier)
-                                                    .then(entry.mark(key)),
-                                                onFocusChange = { has ->
-                                                    if (has) {
-                                                        focusedKey = key
-                                                        entry.last = key
-                                                    } else if (focusedKey == key) {
-                                                        focusedKey = null
-                                                    }
-                                                },
-                                                onActive = { if (!tvLayout) hoveredKey = key },
-                                                badge = state.badgeFor(series),
-                                                showTitle = !tvLayout,
-                                            )
+                                        // En rubrik per samling när alla tre visas, serierna först i kortfilmerna.
+                                        for (section in DisneyShelf.entries) {
+                                            if (disneyShelf != null && section != disneyShelf) continue
+                                            val sectionMovies = movies.filter { state.disney.shelfOf(it) == section }
+                                            val sectionSeries = disneySeries.filter { state.disney.shelfOf(it) == section }
+                                            if (sectionMovies.isEmpty() && sectionSeries.isEmpty()) continue
+                                            if (disneyShelf == null) {
+                                                item(key = HEADER_PREFIX + section.name, span = { GridItemSpan(maxLineSpan) }) {
+                                                    DisneySectionHeader(section, sectionMovies.size + sectionSeries.size)
+                                                }
+                                            }
+                                            gridItems(sectionSeries, key = { "serie-" + it.key }) { series ->
+                                                val key = "serie-" + series.key
+                                                PosterCard(
+                                                    title = state.titleOf(series),
+                                                    images = state.posterCandidates(series),
+                                                    meta = seriesMeta(state, series),
+                                                    onClick = {
+                                                        openedKey = key
+                                                        seriesFromHere = true
+                                                        state.showSeries(series)
+                                                    },
+                                                    modifier = (if (key == openedKey) Modifier.focusRequester(restore) else Modifier)
+                                                        .then(entry.mark(key)),
+                                                    onFocusChange = { has ->
+                                                        if (has) {
+                                                            focusedKey = key
+                                                            entry.last = key
+                                                        } else if (focusedKey == key) {
+                                                            focusedKey = null
+                                                        }
+                                                    },
+                                                    onActive = { if (!tvLayout) hoveredKey = key },
+                                                    badge = state.badgeFor(series),
+                                                    showTitle = !tvLayout,
+                                                )
+                                            }
+                                            gridItems(sectionMovies, key = { it.key }) { movie -> movieCell(movie) }
                                         }
-                                        gridItems(sectionMovies, key = { it.key }) { movie -> movieCell(movie) }
                                     }
                                 }
                             }
+                            Scrollbar(gridState, modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 6.dp, bottom = 12.dp))
                         }
-                        Scrollbar(gridState, modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 6.dp, bottom = 12.dp))
                     }
                 }
             }
-        }
+            }
         }
     }
 }
@@ -453,7 +454,8 @@ internal fun MovieDetail(state: AppState, movie: Movie) {
     }
     TvFocusFallback { runCatching { playFocus.requestFocus() }.isSuccess }
 
-    Box(Modifier.fillMaxSize()) {
+    // Premiär: ridån glider isär när filmen öppnas och står sedan samlad i kanterna.
+    BetweenCurtains(Modifier.fillMaxSize(), opening = true, paused = state.nowPlaying != null && !state.miniPlayer) {
         // Bilden över hela skärmen, i full storlek: TMDB:s först, den är skarpast.
         DetailBackdrop(
             candidates = listOfNotNull(
@@ -592,8 +594,6 @@ internal fun MovieDetail(state: AppState, movie: Movie) {
             modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
             emphasized = true,
         )
-        // Premiär: ridån glider isär när filmen öppnas.
-        if (cinemaOn()) CurtainReveal()
     }
 }
 
@@ -692,8 +692,6 @@ private fun DetailBackdrop(candidates: List<String>, running: Boolean, modifier:
                 ),
             ),
         )
-        // Premiär: röken från scenen nedtill.
-        if (cinemaOn()) CinemaHaze()
     }
 }
 
@@ -831,9 +829,8 @@ fun SeriesScreen(state: AppState) {
             look = GroupLook(MenuAccents.series, "Serier", Glyphs.Series),
             covers = covers.orEmpty(),
         )
-        Box(Modifier.weight(1f).fillMaxHeight()) {
-            // Premiär: röken från scenen nedtill, som i menyn.
-            if (cinemaOn()) CinemaHaze()
+        // Premiär: sidan står mellan ridåerna, som samlats i kanterna.
+        BetweenCurtains(Modifier.weight(1f).fillMaxHeight()) {
             if (spotlight != null) {
                 val tmdb = state.tmdbFor(spotlight)
                 SpotlightBackdrop(
@@ -890,7 +887,7 @@ fun SeriesScreen(state: AppState) {
                                 columns = GridCells.Adaptive(if (tvLayout) TV_POSTER_MIN else 152.dp),
                                 state = gridState,
                                 contentPadding = if (tvLayout) {
-                                    PaddingValues(start = 40.dp, end = 40.dp, top = 14.dp, bottom = 40.dp)
+                                    PaddingValues(start = gridSide, end = gridSide, top = 14.dp, bottom = 40.dp)
                                 } else {
                                     PaddingValues(start = 20.dp, end = 28.dp, bottom = 28.dp)
                                 },
@@ -945,7 +942,8 @@ internal fun SeriesDetail(state: AppState, series: Series) {
         }
     }
     TvFocusFallback { runCatching { primaryFocus.requestFocus() }.isSuccess }
-    Box(Modifier.fillMaxSize()) {
+    // Premiär: ridån glider isär när serien öppnas och står sedan samlad i kanterna.
+    BetweenCurtains(Modifier.fillMaxSize(), opening = true, paused = state.nowPlaying != null && !state.miniPlayer) {
         Column(Modifier.fillMaxSize()) {
             // Huvudet: bakgrundsbild tonad mot svart, omslag och fakta.
             Box(Modifier.fillMaxWidth().height(if (all.size > 1) 400.dp else 350.dp)) {
@@ -1061,8 +1059,6 @@ internal fun SeriesDetail(state: AppState, series: Series) {
                 is EpisodesState.Loaded -> EpisodeList(state, series, episodes.episodes)
             }
         }
-        // Premiär: ridån glider isär när serien öppnas.
-        if (cinemaOn()) CurtainReveal()
     }
 }
 
@@ -1372,13 +1368,15 @@ internal fun SpotlightBackdrop(url: String?, fallback: String?, running: Boolean
                 contentScale = ContentScale.Crop,
             )
         }
-        // Premiär: projektorns ljus och dammet i det, över bilden.
-        if (cinemaOn()) ProjectorBeam(running)
     }
 }
 
 /** Tv: minsta omslagsbredd. Med infälld meny och kategorier blir det sex omslag i bredd vid 1600. */
 internal val TV_POSTER_MIN = 200.dp
+
+/** Tv: luften på sidorna av omslagen. I Premiär står ridåerna där, så det räcker med mindre. */
+private val gridSide: androidx.compose.ui.unit.Dp
+    @Composable get() = if (cinemaOn()) 20.dp else 40.dp
 
 /** Tv: så länge markeringen ska stå still innan bakgrunden och texten överst byts. */
 internal const val SPOTLIGHT_SETTLE_MS = 420L

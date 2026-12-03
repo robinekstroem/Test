@@ -2519,4 +2519,434 @@ void main() {
     fragColor = clamp(mainImage(fc), 0.0, 1.0);
 }
 """
+
+    /** rida.agsl för Skia (Windows). */
+    val RIDA_SKSL: String = """
+uniform float2 uRes;
+
+uniform float4 uFrame;
+
+uniform float uOpen;
+
+uniform float uLag;
+
+uniform float uStack;
+
+float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+}
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float vnoise(float x) {
+    float i = floor(x);
+    float f = fract(x);
+    float u = f * f * (3.0 - 2.0 * f);
+    return mix(hash11(i), hash11(i + 1.0), u);
+}
+
+float vnoise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float softplus(float z, float k) {
+    float s = z / k;
+    if (s > 12.0) return z;
+    if (s < -12.0) return k * exp(s);
+    return k * log(1.0 + exp(s));
+}
+
+float sigmoid(float z, float k) {
+    return 1.0 / (1.0 + exp(-clamp(z / k, -30.0, 30.0)));
+}
+
+const float FLARE = 0.3;
+
+vec4 cloth(float x, float y, float ec, float s, float e, float lag, float n, float seed, float px) {
+    float spread = ec / n;
+
+    float xb = ec * (e - s) / max(ec - s, 1e-4);
+    float tau = 0.32 * spread * smoothstep(0.0, 0.03, ec - e) + 0.002;
+    float yy = clamp(y, 0.0, 1.2);
+    float lagB = lag * pow(yy, 1.25);
+    float flare = FLARE * pow(yy, 1.6);
+    float wide = 0.5 * spread;
+
+    float X = x;
+    for (int i = 0; i < 3; i++) {
+        X = x - lagB * sigmoid(X - xb + 0.6 * spread, wide) - flare * softplus(X - xb, tau);
+    }
+    float gathered = sigmoid(X - xb, tau);
+    float u = X / ec + (1.0 / s - 1.0 / ec) * softplus(X - xb, tau);
+    float m = sigmoid(X - xb + 0.6 * spread, wide);
+    float dxdX = 1.0 + lagB * m * (1.0 - m) / wide + flare * gathered;
+    float dudX = 1.0 / ec + (1.0 / s - 1.0 / ec) * gathered;
+    float dxdu = dxdX / dudX;
+
+    float w = dxdu / n;
+    float arc = 1.4 * spread;
+    float depth = 0.5 * sqrt(max(arc * arc - w * w, 0.0));
+
+    depth = min(depth, 0.65 * w);
+    float f0 = n * u;
+    depth *= 0.72 + 0.56 * vnoise(f0 * 0.6 + seed * 13.0);
+
+    depth *= 0.8 + 0.2 * smoothstep(0.0, 0.3, yy);
+
+    float irregular = 0.1 * sin(6.2831853 * (f0 * 0.29 + seed)) + 0.06 * sin(6.2831853 * (f0 * 0.63 + seed * 1.7));
+    float wander = 0.08 * sin(6.2831853 * (yy * 0.62 + f0 * 0.23 + seed * 0.37)) + 0.035 * sin(6.2831853 * (yy * 1.5 + f0 * 0.41 + seed * 0.71));
+    float f = f0 + irregular + wander;
+
+    float pressed = clamp(1.0 - w / spread, 0.0, 1.0);
+    float prof = pow(max(0.5 + 0.5 * cos(6.2831853 * f), 0.0), mix(1.1, 0.75, pressed));
+
+    float sharp = smoothstep(1.8, 4.5, w / px);
+    prof = mix(0.55, prof, sharp);
+
+    float split = smoothstep(0.45, 1.0, yy) * 0.18 * (0.5 + 0.5 * cos(12.566371 * f + 1.3 + seed));
+    float uneven = 0.06 * (vnoise2(vec2(f * 2.3 + seed * 5.0, yy * 5.0)) - 0.5);
+    float h = depth * (prof + (split + uneven) * sharp);
+    return vec4(h, depth, u, dxdu);
+}
+
+vec2 velvet(vec3 nrm, vec3 pos, vec3 lpos) {
+    vec3 l = normalize(lpos - pos);
+    float ndl = dot(nrm, l);
+
+    float diffuse = clamp((ndl + 0.18) / 1.18, 0.0, 1.0);
+    vec3 hv = normalize(l + vec3(0.0, 0.0, 1.0));
+    float nh = clamp(dot(nrm, hv), 0.0, 1.0);
+    float sin2 = 1.0 - nh * nh;
+
+    float sheen = sin2 * sin2 * clamp(ndl + 0.2, 0.0, 1.0);
+    return vec2(diffuse, sheen);
+}
+
+vec4 drape(vec2 fc, float side, float seed) {
+    vec4 frame = uFrame.w > 0.0 ? uFrame : vec4(0.0, 0.0, uRes.x, uRes.y);
+    float H = frame.w;
+    float W = frame.z;
+    vec2 q = (fc + frame.xy) / H;
+    float aspect = W / H;
+
+    float x = side < 0.5 ? q.x : aspect - q.x;
+    float y = q.y;
+    float px = 1.0 / H;
+    float ec = aspect * 0.5 + 0.006;
+    float s = max(uStack / H, 0.01) / (1.0 + FLARE);
+    float e = mix(ec, s, clamp(uOpen, 0.0, 1.0));
+    float lag = uLag * (ec - s);
+    float n = 9.0;
+
+    vec4 c0 = cloth(x, y, ec, s, e, lag, n, seed, px);
+
+    float beyond = (c0.z - 1.0) * c0.w;
+    if (beyond > 0.1) return vec4(0.0);
+    float cover = 1.0 - smoothstep(-0.8 * px, 0.8 * px, beyond);
+    float shadow = (0.5 * exp(-max(beyond, 0.0) / 0.012) + 0.2 * exp(-max(beyond, 0.0) / 0.032)) * (1.0 - cover);
+    if (cover <= 0.0) return vec4(0.0, 0.0, 0.0, shadow);
+
+    float h = c0.x;
+    float depth = max(c0.y, 1e-4);
+    float eps = 0.9 * px;
+
+    float dhx = (cloth(x + eps, y, ec, s, e, lag, n, seed, px).x - h) / eps;
+    float dhy = (cloth(x, y + eps, ec, s, e, lag, n, seed, px).x - h) / eps;
+    if (side > 0.5) dhx = -dhx;
+    vec3 nrm = normalize(vec3(-dhx, -dhy, 1.0));
+
+    float sx = side < 0.5 ? x : aspect - x;
+    vec3 pos = vec3(sx, y, h);
+    vec3 keyPos = vec3(aspect * 0.5, -0.5, 1.6);
+    vec3 sideNear = vec3(aspect * 0.5 + (side < 0.5 ? 1.0 : -1.0) * aspect * 0.62, 0.15, 0.75);
+    vec3 sideFar = vec3(aspect * 0.5 - (side < 0.5 ? 1.0 : -1.0) * aspect * 0.62, 0.15, 0.75);
+    vec3 footPos = vec3(sx, 1.12, 0.45);
+    vec2 vk = velvet(nrm, pos, keyPos);
+    vec2 vc = velvet(nrm, pos, sideNear);
+    vec2 vo = velvet(nrm, pos, sideFar);
+    vec2 vf = velvet(nrm, pos, footPos);
+    float ndv = clamp(nrm.z, 0.0, 1.0);
+
+    float d = 0.5 * c0.w / n;
+    float riseIn = cloth(x + d, y, ec, s, e, lag, n, seed, px).x - h - d * 0.55;
+    float riseOut = cloth(x - d, y, ec, s, e, lag, n, seed, px).x - h - d * 0.55;
+    float litIn = 1.0 - smoothstep(0.0, 0.3 * depth, riseIn) * 0.85;
+    float litOut = 1.0 - smoothstep(0.0, 0.3 * depth, riseOut) * 0.85;
+    float litKey = 0.55 + 0.45 * min(litIn, litOut);
+
+    float ao = mix(0.03, 1.0, pow(clamp(h / depth, 0.0, 1.0), 1.2));
+
+    float poolX = (sx - aspect * 0.5) / (aspect * 0.38);
+    float poolY = (y - 0.6) / 0.42;
+    float pool = exp(-poolX * poolX - poolY * poolY);
+    float key = 0.75 * (0.03 + 0.97 * pool);
+    float foot = 0.6 * exp(-(1.0 - y) * 3.6);
+    float near = 0.16 / (1.0 + 0.9 * dot(sideNear - pos, sideNear - pos));
+    float far = 0.07 / (1.0 + 0.9 * dot(sideFar - pos, sideFar - pos));
+
+    float vertical = 0.05 + 0.95 * smoothstep(0.0, 0.3, y);
+
+    vec3 body = vec3(0.18, 0.005, 0.008);
+    vec3 sheenCol = vec3(0.95, 0.21, 0.1);
+    float pile = 0.6 * vnoise2(vec2(c0.z * 34.0, y * 9.0) + seed * 7.0) + 0.4 * vnoise2(vec2(c0.z * 125.0, y * 30.0) + seed * 3.0);
+    float diffuse = vk.x * key * litKey + vc.x * near * litIn + vo.x * far * litOut + vf.x * foot;
+    float sheen = vk.y * key * litKey + vc.y * near * litIn + vo.y * far * litOut + vf.y * foot;
+    float rim = pow(1.0 - ndv, 3.0) * (0.4 * key + near);
+    vec3 col = body * (0.8 * diffuse + 0.015) * ao * (0.9 + 0.2 * pile);
+    col += sheenCol * (0.5 * sheen + 0.12 * rim) * ao * (0.7 + 0.6 * pile) * 0.6;
+    col *= vertical;
+
+    col *= 0.5 + 0.5 * smoothstep(0.0, 0.007, -beyond);
+
+    col *= 0.97 + 0.06 * hash12(fc + seed * 31.0);
+
+    col = vec3(1.0) - exp(-col * 2.3);
+    col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+    return vec4(col * cover, cover);
+}
+
+vec4 mainImage(vec2 fc) {
+    vec4 left = drape(fc, 0.0, 0.31);
+    vec4 right = drape(fc, 1.0, 0.77);
+
+    return right + left * (1.0 - right.a);
+}
+
+half4 main(float2 fragCoord) {
+    return half4(mainImage(fragCoord));
+}
+"""
+
+    /** rida.agsl för OpenGL ES (Shield). */
+    val RIDA_GLSL: String = """
+#version 300 es
+precision highp float;
+precision highp int;
+
+uniform vec2 uRes;
+
+uniform vec4 uFrame;
+
+uniform float uOpen;
+
+uniform float uLag;
+
+uniform float uStack;
+
+float hash11(float p) {
+    p = fract(p * 0.1031);
+    p *= p + 33.33;
+    p *= p + p;
+    return fract(p);
+}
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float vnoise(float x) {
+    float i = floor(x);
+    float f = fract(x);
+    float u = f * f * (3.0 - 2.0 * f);
+    return mix(hash11(i), hash11(i + 1.0), u);
+}
+
+float vnoise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float softplus(float z, float k) {
+    float s = z / k;
+    if (s > 12.0) return z;
+    if (s < -12.0) return k * exp(s);
+    return k * log(1.0 + exp(s));
+}
+
+float sigmoid(float z, float k) {
+    return 1.0 / (1.0 + exp(-clamp(z / k, -30.0, 30.0)));
+}
+
+const float FLARE = 0.3;
+
+vec4 cloth(float x, float y, float ec, float s, float e, float lag, float n, float seed, float px) {
+    float spread = ec / n;
+
+    float xb = ec * (e - s) / max(ec - s, 1e-4);
+    float tau = 0.32 * spread * smoothstep(0.0, 0.03, ec - e) + 0.002;
+    float yy = clamp(y, 0.0, 1.2);
+    float lagB = lag * pow(yy, 1.25);
+    float flare = FLARE * pow(yy, 1.6);
+    float wide = 0.5 * spread;
+
+    float X = x;
+    for (int i = 0; i < 3; i++) {
+        X = x - lagB * sigmoid(X - xb + 0.6 * spread, wide) - flare * softplus(X - xb, tau);
+    }
+    float gathered = sigmoid(X - xb, tau);
+    float u = X / ec + (1.0 / s - 1.0 / ec) * softplus(X - xb, tau);
+    float m = sigmoid(X - xb + 0.6 * spread, wide);
+    float dxdX = 1.0 + lagB * m * (1.0 - m) / wide + flare * gathered;
+    float dudX = 1.0 / ec + (1.0 / s - 1.0 / ec) * gathered;
+    float dxdu = dxdX / dudX;
+
+    float w = dxdu / n;
+    float arc = 1.4 * spread;
+    float depth = 0.5 * sqrt(max(arc * arc - w * w, 0.0));
+
+    depth = min(depth, 0.65 * w);
+    float f0 = n * u;
+    depth *= 0.72 + 0.56 * vnoise(f0 * 0.6 + seed * 13.0);
+
+    depth *= 0.8 + 0.2 * smoothstep(0.0, 0.3, yy);
+
+    float irregular = 0.1 * sin(6.2831853 * (f0 * 0.29 + seed)) + 0.06 * sin(6.2831853 * (f0 * 0.63 + seed * 1.7));
+    float wander = 0.08 * sin(6.2831853 * (yy * 0.62 + f0 * 0.23 + seed * 0.37)) + 0.035 * sin(6.2831853 * (yy * 1.5 + f0 * 0.41 + seed * 0.71));
+    float f = f0 + irregular + wander;
+
+    float pressed = clamp(1.0 - w / spread, 0.0, 1.0);
+    float prof = pow(max(0.5 + 0.5 * cos(6.2831853 * f), 0.0), mix(1.1, 0.75, pressed));
+
+    float sharp = smoothstep(1.8, 4.5, w / px);
+    prof = mix(0.55, prof, sharp);
+
+    float split = smoothstep(0.45, 1.0, yy) * 0.18 * (0.5 + 0.5 * cos(12.566371 * f + 1.3 + seed));
+    float uneven = 0.06 * (vnoise2(vec2(f * 2.3 + seed * 5.0, yy * 5.0)) - 0.5);
+    float h = depth * (prof + (split + uneven) * sharp);
+    return vec4(h, depth, u, dxdu);
+}
+
+vec2 velvet(vec3 nrm, vec3 pos, vec3 lpos) {
+    vec3 l = normalize(lpos - pos);
+    float ndl = dot(nrm, l);
+
+    float diffuse = clamp((ndl + 0.18) / 1.18, 0.0, 1.0);
+    vec3 hv = normalize(l + vec3(0.0, 0.0, 1.0));
+    float nh = clamp(dot(nrm, hv), 0.0, 1.0);
+    float sin2 = 1.0 - nh * nh;
+
+    float sheen = sin2 * sin2 * clamp(ndl + 0.2, 0.0, 1.0);
+    return vec2(diffuse, sheen);
+}
+
+vec4 drape(vec2 fc, float side, float seed) {
+    vec4 frame = uFrame.w > 0.0 ? uFrame : vec4(0.0, 0.0, uRes.x, uRes.y);
+    float H = frame.w;
+    float W = frame.z;
+    vec2 q = (fc + frame.xy) / H;
+    float aspect = W / H;
+
+    float x = side < 0.5 ? q.x : aspect - q.x;
+    float y = q.y;
+    float px = 1.0 / H;
+    float ec = aspect * 0.5 + 0.006;
+    float s = max(uStack / H, 0.01) / (1.0 + FLARE);
+    float e = mix(ec, s, clamp(uOpen, 0.0, 1.0));
+    float lag = uLag * (ec - s);
+    float n = 9.0;
+
+    vec4 c0 = cloth(x, y, ec, s, e, lag, n, seed, px);
+
+    float beyond = (c0.z - 1.0) * c0.w;
+    if (beyond > 0.1) return vec4(0.0);
+    float cover = 1.0 - smoothstep(-0.8 * px, 0.8 * px, beyond);
+    float shadow = (0.5 * exp(-max(beyond, 0.0) / 0.012) + 0.2 * exp(-max(beyond, 0.0) / 0.032)) * (1.0 - cover);
+    if (cover <= 0.0) return vec4(0.0, 0.0, 0.0, shadow);
+
+    float h = c0.x;
+    float depth = max(c0.y, 1e-4);
+    float eps = 0.9 * px;
+
+    float dhx = (cloth(x + eps, y, ec, s, e, lag, n, seed, px).x - h) / eps;
+    float dhy = (cloth(x, y + eps, ec, s, e, lag, n, seed, px).x - h) / eps;
+    if (side > 0.5) dhx = -dhx;
+    vec3 nrm = normalize(vec3(-dhx, -dhy, 1.0));
+
+    float sx = side < 0.5 ? x : aspect - x;
+    vec3 pos = vec3(sx, y, h);
+    vec3 keyPos = vec3(aspect * 0.5, -0.5, 1.6);
+    vec3 sideNear = vec3(aspect * 0.5 + (side < 0.5 ? 1.0 : -1.0) * aspect * 0.62, 0.15, 0.75);
+    vec3 sideFar = vec3(aspect * 0.5 - (side < 0.5 ? 1.0 : -1.0) * aspect * 0.62, 0.15, 0.75);
+    vec3 footPos = vec3(sx, 1.12, 0.45);
+    vec2 vk = velvet(nrm, pos, keyPos);
+    vec2 vc = velvet(nrm, pos, sideNear);
+    vec2 vo = velvet(nrm, pos, sideFar);
+    vec2 vf = velvet(nrm, pos, footPos);
+    float ndv = clamp(nrm.z, 0.0, 1.0);
+
+    float d = 0.5 * c0.w / n;
+    float riseIn = cloth(x + d, y, ec, s, e, lag, n, seed, px).x - h - d * 0.55;
+    float riseOut = cloth(x - d, y, ec, s, e, lag, n, seed, px).x - h - d * 0.55;
+    float litIn = 1.0 - smoothstep(0.0, 0.3 * depth, riseIn) * 0.85;
+    float litOut = 1.0 - smoothstep(0.0, 0.3 * depth, riseOut) * 0.85;
+    float litKey = 0.55 + 0.45 * min(litIn, litOut);
+
+    float ao = mix(0.03, 1.0, pow(clamp(h / depth, 0.0, 1.0), 1.2));
+
+    float poolX = (sx - aspect * 0.5) / (aspect * 0.38);
+    float poolY = (y - 0.6) / 0.42;
+    float pool = exp(-poolX * poolX - poolY * poolY);
+    float key = 0.75 * (0.03 + 0.97 * pool);
+    float foot = 0.6 * exp(-(1.0 - y) * 3.6);
+    float near = 0.16 / (1.0 + 0.9 * dot(sideNear - pos, sideNear - pos));
+    float far = 0.07 / (1.0 + 0.9 * dot(sideFar - pos, sideFar - pos));
+
+    float vertical = 0.05 + 0.95 * smoothstep(0.0, 0.3, y);
+
+    vec3 body = vec3(0.18, 0.005, 0.008);
+    vec3 sheenCol = vec3(0.95, 0.21, 0.1);
+    float pile = 0.6 * vnoise2(vec2(c0.z * 34.0, y * 9.0) + seed * 7.0) + 0.4 * vnoise2(vec2(c0.z * 125.0, y * 30.0) + seed * 3.0);
+    float diffuse = vk.x * key * litKey + vc.x * near * litIn + vo.x * far * litOut + vf.x * foot;
+    float sheen = vk.y * key * litKey + vc.y * near * litIn + vo.y * far * litOut + vf.y * foot;
+    float rim = pow(1.0 - ndv, 3.0) * (0.4 * key + near);
+    vec3 col = body * (0.8 * diffuse + 0.015) * ao * (0.9 + 0.2 * pile);
+    col += sheenCol * (0.5 * sheen + 0.12 * rim) * ao * (0.7 + 0.6 * pile) * 0.6;
+    col *= vertical;
+
+    col *= 0.5 + 0.5 * smoothstep(0.0, 0.007, -beyond);
+
+    col *= 0.97 + 0.06 * hash12(fc + seed * 31.0);
+
+    col = vec3(1.0) - exp(-col * 2.3);
+    col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+    return vec4(col * cover, cover);
+}
+
+vec4 mainImage(vec2 fc) {
+    vec4 left = drape(fc, 0.0, 0.31);
+    vec4 right = drape(fc, 1.0, 0.77);
+
+    return right + left * (1.0 - right.a);
+}
+
+out vec4 fragColor;
+
+void main() {
+    // Bilden ritas uppifrån som i Skia: y nedåt, mitt i bildpunkten.
+    vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+    fragColor = clamp(mainImage(fc), 0.0, 1.0);
+}
+"""
 }

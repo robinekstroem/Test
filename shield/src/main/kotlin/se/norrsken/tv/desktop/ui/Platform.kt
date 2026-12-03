@@ -517,6 +517,28 @@ internal fun StadiumView(fx: StadiumFx, modifier: Modifier, running: Boolean = t
 private const val STADIUM_FADE_MS = 220
 
 /**
+ * Ridån i Premiär ([fx]) i ytan, som ligger på sidan där [page] säger: OpenGL ES
+ * ritar rida.agsl i en genomskinlig TextureView, i varje bild medan [running],
+ * annars en gång. [onDrawn] körs när första bilden är ritad.
+ */
+@Composable
+internal fun CurtainView(fx: CurtainFx, page: CurtainPage, modifier: Modifier, running: Boolean, onDrawn: () -> Unit) {
+    val link = remember { SceneLink() }
+    val drawn = androidx.compose.runtime.rememberUpdatedState(onDrawn)
+    link.onStarted = { drawn.value() }
+    SideEffect { link.update(GlContent.Curtain(fx, page), running) }
+    AndroidView(
+        factory = { context ->
+            android.view.TextureView(context).also {
+                it.isOpaque = false
+                link.bind(it)
+            }
+        },
+        modifier = modifier,
+    )
+}
+
+/**
  * En egen bild som lever ([image], med himlen [sky]): OpenGL ES ritar skuggaren
  * levande.agsl med bilden som textur, i en TextureView som tonas fram när första
  * bilden är klar. Står still när [running] är falskt.

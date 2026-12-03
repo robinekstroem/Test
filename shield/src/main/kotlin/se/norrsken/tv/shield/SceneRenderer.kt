@@ -16,6 +16,8 @@ import android.os.Looper
 import android.os.Process
 import android.util.Log
 import android.view.Choreographer
+import se.norrsken.tv.desktop.ui.CurtainFx
+import se.norrsken.tv.desktop.ui.CurtainPage
 import se.norrsken.tv.desktop.ui.FireFx
 import se.norrsken.tv.desktop.ui.LiveScene
 import se.norrsken.tv.desktop.ui.SceneClock
@@ -40,6 +42,9 @@ internal sealed class GlContent {
 
     /** Fotbollssidans kväll i Midnatt: strålkastarna, dammet och blixtarna. */
     data class Stadium(val fx: StadiumFx) : GlContent()
+
+    /** Ridån i Premiär: genomskinligt utanför tyget. [page]: var ytan ligger på sidan. */
+    data class Curtain(val fx: CurtainFx, val page: CurtainPage) : GlContent()
 }
 
 /**
@@ -94,6 +99,13 @@ internal object SceneRenderer {
     private val PICTURE_BACKDROP = listOf(Level(0.85f, 2), Level(0.7f, 2), Level(0.5f, 2))
     /** Strålkastarna bakom fotbollen: 30 bilder i sekunden, i full upplösning så länge det går (dammet är fint). */
     private val STADIUM = listOf(Level(1f, 2), Level(0.8f, 2), Level(0.65f, 2), Level(0.5f, 2))
+    /**
+     * Ridån som öppnas: alltid 60 bilder i sekunden, så att tyget glider mjukt, i
+     * lägre upplösning (sammet har inga skarpa detaljer). Ridåerna i kanterna ritas
+     * en gång, skarpt.
+     */
+    private val CURTAIN = listOf(Level(0.6f, 1), Level(0.5f, 1), Level(0.42f, 1), Level(0.42f, 2))
+    private val CURTAIN_STILL = listOf(Level(1f, 1))
 
     private fun levels(content: GlContent): List<Level> = when (content) {
         is GlContent.Scene -> when (content.look) {
@@ -108,6 +120,7 @@ internal object SceneRenderer {
             SceneLook.MINI -> SMALL
         }
         is GlContent.Stadium -> STADIUM
+        is GlContent.Curtain -> if (content.fx.opening) CURTAIN else CURTAIN_STILL
     }
 
     /** Vilken sorts vy, för att komma ihåg vilken nivå som räckte. */
@@ -116,6 +129,7 @@ internal object SceneRenderer {
         is GlContent.Fx -> "gnistor"
         is GlContent.Picture -> "bild-${content.look}"
         is GlContent.Stadium -> "stadion"
+        is GlContent.Curtain -> if (content.fx.opening) "rida" else "rida-kant"
     }
 
     /** Den nivå som senast räckte för varje sorts vy: nästa vy börjar där. */
@@ -402,6 +416,21 @@ internal object SceneRenderer {
                     GLES30.glUniform1f(p.loc("uTime"), content.fx.time(nanos))
                     GLES30.glUniform1f(p.loc("uIgnite"), content.fx.ignite(nanos))
                     GLES30.glUniform1f(p.loc("uAmount"), 1f)
+                }
+                is GlContent.Curtain -> {
+                    val p = program("rida", SceneShaders.RIDA_GLSL) ?: return fail(target, "ridån")
+                    GLES30.glUseProgram(p.id)
+                    val fx = content.fx
+                    val page = content.page
+                    fx.begin(nanos)
+                    // Sidan i ytans bildpunkter: ytan kan vara ritad i lägre upplösning.
+                    val sx = w / target.width
+                    val sy = h / target.height
+                    GLES30.glUniform2f(p.loc("uRes"), w, h)
+                    GLES30.glUniform4f(p.loc("uFrame"), page.x * sx, page.y * sy, page.width * sx, page.height * sy)
+                    GLES30.glUniform1f(p.loc("uOpen"), fx.open(nanos))
+                    GLES30.glUniform1f(p.loc("uLag"), fx.lag(nanos))
+                    GLES30.glUniform1f(p.loc("uStack"), page.stack * sx)
                 }
             }
             GLES30.glViewport(0, 0, target.bufferWidth, target.bufferHeight)

@@ -428,6 +428,42 @@ internal fun StadiumView(fx: StadiumFx, modifier: Modifier, running: Boolean = t
 }
 
 /**
+ * Ridån i Premiär ([fx]) i ytan, som ligger på sidan där [page] säger: Skia kör
+ * rida.agsl på grafikkortet i varje bildruta medan [running], annars en gång.
+ * [onDrawn] körs när första bilden är ritad. Kan Skia inte bygga skuggaren syns
+ * det som ligger under.
+ */
+@Composable
+internal fun CurtainView(fx: CurtainFx, page: CurtainPage, modifier: Modifier, running: Boolean, onDrawn: () -> Unit) {
+    val holder = remember { ShaderHolder.create("rida", SceneShaders.RIDA_SKSL) }
+    DisposableEffect(holder) {
+        onDispose { holder?.close() }
+    }
+    val frame = shaderFrames(running, 0L)
+    val drawn = androidx.compose.runtime.rememberUpdatedState(onDrawn)
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        drawn.value()
+    }
+    Canvas(modifier) {
+        val width = size.width
+        val height = size.height
+        val nanos = frame.longValue
+        fx.begin(nanos)
+        val paint = holder?.paint { b ->
+            b.uniform("uRes", width, height)
+            b.uniform("uFrame", page.x, page.y, page.width, page.height)
+            b.uniform("uOpen", fx.open(nanos))
+            b.uniform("uLag", fx.lag(nanos))
+            b.uniform("uStack", page.stack)
+        } ?: return@Canvas
+        if (width > 0f && height > 0f) {
+            drawIntoCanvas { it.nativeCanvas.drawRect(SkRect.makeWH(width, height), paint) }
+        }
+    }
+}
+
+/**
  * En egen bild som lever ([image], med himlen [sky]): Skia kör skuggaren
  * levande.agsl på grafikkortet, med bilden som barnskuggare, i fönstrets egen
  * upplösning. Står still när [running] är falskt.
