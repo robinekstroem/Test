@@ -613,6 +613,14 @@ internal val menuCondensedFont: FontFamily =
         menuFont("tv_condensed_bold.ttf", FontWeight.Bold),
     ).takeIf { it.isNotEmpty() }?.let { FontFamily(it) } ?: FontFamily.SansSerif
 
+/** Premiär: Jost, en geometrisk sans som filmbolagens loggor, för menyns namn och klocka. */
+internal val premiereFont: FontFamily =
+    listOfNotNull(
+        menuFont("jost_light.ttf", FontWeight.Light),
+        menuFont("jost_medium.ttf", FontWeight.Medium),
+        menuFont("jost_semibold.ttf", FontWeight.SemiBold),
+    ).takeIf { it.isNotEmpty() }?.let { FontFamily(it) } ?: FontFamily.SansSerif
+
 private object MenuFonts
 
 private fun menuFont(name: String, weight: FontWeight): Font? =

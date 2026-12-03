@@ -122,6 +122,7 @@ enum class MenuStyle(val label: String, val description: String, val fresh: Bool
     MULTIVERSE("Multiversum", "Ett hjul av omslag i 3D som snurrar fram, som Marvels intro.", true),
     STARK("Stark", "Ett hologram i 3D med ringar som snurrar, som i Iron Mans hjälm.", true),
     NORRSKEN("Norrsken", "Norrsken och stjärnor som rör sig långsamt; valet lyser som ett norrskensband.", true),
+    PREMIERE("Premiär", "Som när filmen börjar på bio: blankt rött krom, rök och scenljus i rött och blått.", true),
 }
 
 /** En rad i de nya menyerna: samma delar, i samma ordning, som i Original. */
@@ -350,6 +351,7 @@ internal fun StyledSidebar(state: AppState, style: MenuStyle, tv: Boolean) {
             MenuStyle.MULTIVERSE -> MultiverseMenu(ctx)
             MenuStyle.STARK -> StarkMenu(ctx)
             MenuStyle.NORRSKEN -> NorrskenMenu(ctx)
+            MenuStyle.PREMIERE -> PremiereMenu(ctx)
             MenuStyle.ORIGINAL -> Unit
         }
     }
@@ -359,6 +361,7 @@ internal fun MenuStyle.tvWidth() = when (this) {
     MenuStyle.MULTIVERSE -> 440.dp
     MenuStyle.STARK -> 400.dp
     MenuStyle.NORRSKEN -> 380.dp
+    MenuStyle.PREMIERE -> 400.dp
     else -> 340.dp
 }
 
@@ -366,6 +369,7 @@ private fun MenuStyle.deskWidth() = when (this) {
     MenuStyle.MULTIVERSE -> 300.dp
     MenuStyle.STARK -> 270.dp
     MenuStyle.NORRSKEN -> 260.dp
+    MenuStyle.PREMIERE -> 270.dp
     else -> 250.dp
 }
 
@@ -405,13 +409,14 @@ private fun DrawScope.styledBackdrop(style: MenuStyle) {
             }
         }
         // Himlen ritas av menyn själv (NorrskenMenu): den rör sig.
-        MenuStyle.NORRSKEN, MenuStyle.ORIGINAL -> Unit
+        MenuStyle.NORRSKEN, MenuStyle.PREMIERE, MenuStyle.ORIGINAL -> Unit
     }
     // En tunn kant mot innehållet.
     val edge = when (style) {
         MenuStyle.MULTIVERSE -> MARVEL_RED.copy(alpha = 0.35f)
         MenuStyle.STARK -> STARK_CYAN.copy(alpha = 0.30f)
         MenuStyle.NORRSKEN -> AURORA_TEAL.copy(alpha = 0.22f)
+        MenuStyle.PREMIERE -> PREMIERE_HOT.copy(alpha = 0.32f)
         else -> Color.White.copy(alpha = 0.08f)
     }
     val x = size.width - 0.75.dp.toPx()
@@ -1723,6 +1728,233 @@ private fun NorrskenPeek(peeks: List<PeekInfo?>, index: Int) {
     }
 }
 
+// --- Premiär --------------------------------------------------------------------------
+
+private val PREMIERE_DAY = DateTimeFormatter.ofPattern("EEEE", Locale.forLanguageTag("sv-SE"))
+private val PREMIERE_DATE = DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("sv-SE"))
+
+/**
+ * Premiär: som när filmen börjar på bio (Premiere.kt). Rök i rött, violett
+ * och blått bakom raderna, ridåns veck och filmkorn. Klockan står i en tunn
+ * blank ring av rött krom, och raden man står på lyser i rött krom med ljusa
+ * kanter och ett rött sken, en ljusglimt som sveper över och en stjärnglimt
+ * som blinkar till. Skenet bakom raden glider dit och studsar lite när det
+ * stannar. De andra raderna står i glesa versaler, dämpat röda.
+ */
+@Composable
+private fun PremiereMenu(ctx: MenuContext) {
+    val nav = ctx.nav
+    val phase = rememberPremierePhase()
+    val liveMatches = ctx.state.footballMatches.count { it.state == MatchState.LIVE }
+    val spotHeight = if (ctx.tv) 54.dp else 40.dp
+    // Scenen och skenet ritas om varje bildruta medan menyn syns; raderna ligger i ett
+    // eget lager ovanpå och ritas bara om när de ändras.
+    Box(
+        Modifier
+            .fillMaxSize()
+            .drawWithCache {
+                val spot = spotHeight.toPx()
+                onDrawBehind {
+                    drawPremiereStage(phase.value)
+                    if (nav.target >= 0 && !nav.centers[nav.target].isNaN()) {
+                        val lit = if (ctx.hasFocus || !ctx.tv) 1f else 0.55f
+                        drawPremiereSpot(nav.markerY.value, spot, size.width * 0.92f, lit)
+                    }
+                }
+            },
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer()
+                .padding(start = if (ctx.tv) 34.dp else 22.dp, end = 16.dp, top = if (ctx.tv) 26.dp else 20.dp, bottom = 20.dp),
+        ) {
+            StyledMiniPlayer(ctx)
+            PremiereHeader(ctx, phase)
+            Spacer(Modifier.height(if (ctx.tv) 22.dp else 16.dp))
+            for (i in 0..FOOTBALL_ROW) PremiereRow(ctx, i, if (i == FOOTBALL_ROW && liveMatches > 0) liveMatches else null, phase)
+            Spacer(Modifier.height(if (ctx.tv) 14.dp else 10.dp))
+            for (i in FOOTBALL_ROW + 1 until TOP10_ROW) PremiereRow(ctx, i, null, phase)
+            Spacer(Modifier.height(if (ctx.tv) 14.dp else 10.dp))
+            StyledTopTen(ctx, Modifier.padding(end = if (ctx.tv) 54.dp else 12.dp))
+            Spacer(Modifier.height(if (ctx.tv) 10.dp else 6.dp))
+            PremiereRow(ctx, MUSIC_ROW, null, phase)
+            PremiereRow(ctx, FIRE_ROW, null, phase)
+            Spacer(Modifier.weight(1f))
+            if (ctx.state.importingId != null) {
+                ImportIndicator(ctx.state.importState)
+                Spacer(Modifier.height(8.dp))
+            }
+            if (ctx.tv && ctx.hasFocus) {
+                val peeks = rememberMenuPeeks(ctx.state)
+                PremierePeek(peeks, ctx.active)
+                Spacer(Modifier.height(10.dp))
+            }
+            PremiereRow(ctx, SETTINGS_ROW, null, phase)
+        }
+    }
+}
+
+@Composable
+private fun PremiereHeader(ctx: MenuContext, phase: State<Float>) {
+    if (ctx.tv) {
+        val time = Instant.ofEpochMilli(ctx.state.clock).atZone(ZoneId.systemDefault())
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            PremiereRingClock(time.format(STYLED_TIME), phase, size = 112.dp, fontSize = 27f)
+            Spacer(Modifier.width(16.dp))
+            Column(verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)) {
+                ChromeText(
+                    time.format(PREMIERE_DAY).uppercase(SWEDISH_UPPER),
+                    TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 21.sp, letterSpacing = 4.5.sp),
+                    glow = 0.75f,
+                    sweep = phase,
+                )
+                Text(
+                    time.format(PREMIERE_DATE).uppercase(SWEDISH_UPPER),
+                    style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 12.sp, letterSpacing = 3.6.sp),
+                    color = PREMIERE_ROSE.copy(alpha = 0.78f),
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
+    } else {
+        ChromeText(
+            "TV",
+            TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 32.sp, letterSpacing = 5.sp),
+            sweep = phase,
+        )
+        Text(
+            "FÖR ${platformName.uppercase()}",
+            style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 10.sp, letterSpacing = 3.sp),
+            color = PREMIERE_ROSE.copy(alpha = 0.7f),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun PremiereRow(ctx: MenuContext, index: Int, liveCount: Int?, phase: State<Float>) {
+    val row = MENU_ROWS[index]
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    val isActive = ctx.active == index
+    val lit by animateFloatAsState(if (isActive) 1f else 0f, tween(220), label = "premiär-rad")
+    val label = row.label.uppercase(SWEDISH_UPPER)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(if (ctx.tv) 46.dp else 34.dp)
+            .onGloballyPositioned { ctx.nav.placed(index, it.positionInRoot().y + it.size.height / 2f - ctx.nav.top) }
+            .hoverable(interaction)
+            .then(ctx.row(index, interaction))
+            .pointerHoverIcon(PointerIcon.Hand),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(contentAlignment = Alignment.CenterStart) {
+            if (lit < 0.99f) {
+                Text(
+                    label,
+                    style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = if (ctx.tv) 19.sp else 15.sp, letterSpacing = if (ctx.tv) 3.sp else 2.2.sp),
+                    color = PREMIERE_ROSE.copy(alpha = if (hovered) 0.85f else 0.6f),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.graphicsLayer { alpha = 1f - lit },
+                )
+            }
+            if (lit > 0.01f) {
+                // Eget lager: glimten blinkar, resten av menyn ritas inte om för det.
+                Box(
+                    Modifier
+                        .graphicsLayer { alpha = lit }
+                        .drawWithContent {
+                            drawContent()
+                            drawFlare(Offset(size.width - 4.dp.toPx(), 7.dp.toPx()), 120.dp.toPx(), flarePulse(phase.value, 0.35f) * lit)
+                        },
+                ) {
+                    ChromeText(
+                        label,
+                        TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.SemiBold, fontSize = if (ctx.tv) 25.sp else 18.sp, letterSpacing = if (ctx.tv) 3.8.sp else 2.6.sp),
+                        sweep = phase,
+                    )
+                }
+            }
+        }
+        if (liveCount != null) {
+            Spacer(Modifier.width(14.dp))
+            Box(Modifier.size(7.dp).clip(CircleShape).background(PREMIERE_HOT))
+            Spacer(Modifier.width(7.dp))
+            Text(
+                "$liveCount LIVE",
+                style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.SemiBold, fontSize = 11.sp, letterSpacing = 2.sp),
+                color = PREMIERE_PINK,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PremierePeek(peeks: List<PeekInfo?>, index: Int) {
+    AnimatedContent(
+        targetState = index,
+        transitionSpec = { (fadeIn(tween(240)) + slideInHorizontally(tween(260)) { it / 14 }) togetherWith fadeOut(tween(120)) },
+        label = "premiär-glimt",
+    ) { at ->
+        val info = peeks.getOrNull(at)
+        if (info == null || at == SETTINGS_ROW) {
+            Spacer(Modifier.height(0.dp))
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (info.image != null) {
+                    Box(
+                        Modifier
+                            .size(width = if (info.poster) 40.dp else 64.dp, height = if (info.poster) 60.dp else 36.dp)
+                            .background(Color.White.copy(alpha = 0.06f))
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(PREMIERE_HOT.copy(alpha = 0.85f), style = androidx.compose.ui.graphics.drawscope.Stroke(1.2.dp.toPx()))
+                            },
+                    ) {
+                        RemoteImage(
+                            url = info.image,
+                            modifier = Modifier.fillMaxSize(),
+                            maxSide = 200,
+                            contentScale = if (info.poster) ContentScale.Crop else ContentScale.Fit,
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                }
+                Column {
+                    Text(
+                        info.kicker,
+                        style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.SemiBold, fontSize = 9.sp, letterSpacing = 2.8.sp),
+                        color = PREMIERE_ROSE,
+                        maxLines = 1,
+                    )
+                    Text(
+                        info.title.uppercase(SWEDISH_UPPER),
+                        style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 15.sp, letterSpacing = 1.5.sp),
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                    info.line?.takeIf { it.isNotBlank() }?.let {
+                        Text(
+                            it,
+                            style = TextStyle(fontFamily = premiereFont, fontSize = 11.sp, letterSpacing = 0.6.sp),
+                            color = PREMIERE_ROSE.copy(alpha = 0.65f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 // --- Inställningarnas små bilder --------------------------------------------------------
 
 /** En liten bild av varje meny, i valet i Inställningar. */
@@ -1776,6 +2008,16 @@ internal fun DrawScope.menuMiniature(style: MenuStyle) {
                     drawCircle(STARK_CYAN, radius = h * 0.035f, center = Offset(w * 0.1f, y + h * 0.015f), style = Stroke(width = 1.5f))
                 }
                 drawRect(Color.White.copy(alpha = if (lit) 1f else 0.5f), topLeft = Offset(w * 0.17f, y), size = Size(w * 0.26f, h * 0.035f))
+            }
+        }
+        MenuStyle.PREMIERE -> {
+            drawPremiereStage(0.3f, grain = false)
+            drawCircle(Brush.sweepGradient(PREMIERE_RIM_COLORS, center = Offset(w * 0.17f, h * 0.2f)), radius = h * 0.12f, center = Offset(w * 0.17f, h * 0.2f), style = Stroke(width = 1.6f))
+            for (k in 0 until 5) {
+                val y = h * 0.42f + k * h * 0.11f
+                val lit = k == 2
+                if (lit) drawPremiereSpot(y + h * 0.017f, h * 0.12f, w * 0.85f, 1f, line = false)
+                drawRect(if (lit) PREMIERE_PINK else PREMIERE_ROSE.copy(alpha = 0.5f), topLeft = Offset(w * 0.1f, y), size = Size(w * (if (lit) 0.36f else 0.3f), h * 0.035f))
             }
         }
         MenuStyle.NORRSKEN -> {

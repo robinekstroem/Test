@@ -934,6 +934,30 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             settleMs = 3_500L,
             content = app,
         ),
+        // Premiär: menyn, och kategorierna i samma stil.
+        Scene(
+            "meny-premiar",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectWallStyle(WallStyle.WALL)
+                state.selectMenuStyle(MenuStyle.PREMIERE)
+            },
+            after = { TvNav.openMenu() },
+            each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
+            settleMs = 3_500L,
+            content = app,
+        ),
+        Scene(
+            "filmer-kategorier-premiar",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.PREMIERE)
+            },
+            after = { TvNav.openCategories() },
+            each = { if (TvNav.drawer != TvDrawer.CATEGORIES) TvNav.openCategories() },
+            settleMs = 3_500L,
+            content = app,
+        ),
         Scene(
             "meny-original-igen",
             before = {

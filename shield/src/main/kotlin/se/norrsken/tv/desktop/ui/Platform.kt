@@ -627,6 +627,13 @@ internal val menuCondensedFont: FontFamily = FontFamily(
     Font(R.font.tv_condensed_bold, FontWeight.Bold),
 )
 
+/** Premiär: Jost, en geometrisk sans som filmbolagens loggor, för menyns namn och klocka. */
+internal val premiereFont: FontFamily = FontFamily(
+    Font(R.font.jost_light, FontWeight.Light),
+    Font(R.font.jost_medium, FontWeight.Medium),
+    Font(R.font.jost_semibold, FontWeight.SemiBold),
+)
+
 /** Under appens namn i sidomenyn. */
 internal const val platformName = "Shield"
 
