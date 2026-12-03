@@ -60,13 +60,13 @@ internal fun rememberNorrskenPhase(): State<Float> =
         label = "norrsken-fas",
     )
 
-private class Star(val x: Float, val y: Float, val radius: Float, val offset: Float, val speed: Int)
+private class AuroraStar(val x: Float, val y: Float, val radius: Float, val offset: Float, val speed: Int)
 
 /** Stjärnorna: samma himmel varje gång. */
-private val STARS: List<Star> = run {
+private val AURORA_STARS: List<AuroraStar> = run {
     val random = java.util.Random(1977)
     List(44) {
-        Star(
+        AuroraStar(
             x = random.nextFloat(),
             y = random.nextFloat() * 0.9f,
             radius = 0.5f + random.nextFloat() * 0.9f,
@@ -75,8 +75,6 @@ private val STARS: List<Star> = run {
         )
     }
 }
-
-private val TAU = (2 * PI).toFloat()
 
 /** Natthimlen: mörkblå övertoning, norrskenet upp till [auroraHeight] och stjärnorna. */
 internal fun DrawScope.drawNorrskenSky(phase: Float, auroraHeight: Float) {
@@ -135,7 +133,7 @@ private fun DrawScope.drawStars(phase: Float) {
     val w = size.width
     val h = size.height
     val unit = 1.dp.toPx()
-    for (star in STARS) {
+    for (star in AURORA_STARS) {
         val twinkle = 0.25f + 0.75f * (0.5f + 0.5f * sin((phase * star.speed + star.offset) * TAU))
         drawCircle(Color.White, radius = star.radius * unit, center = Offset(star.x * w, star.y * h), alpha = 0.85f * twinkle)
     }
