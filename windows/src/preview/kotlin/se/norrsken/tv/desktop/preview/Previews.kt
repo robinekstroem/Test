@@ -966,7 +966,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             before = {
                 screen(Screen.MOVIES)()
                 state.selectMenuStyle(MenuStyle.PREMIERE)
-                state.setMenuLogo(previewLogo("mork"))
+                state.setMenuLogo(previewLogo("blankt"))
             },
             after = { TvNav.openMenu() },
             each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
@@ -989,7 +989,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             "installningar-meny-premiar",
             before = {
                 state.selectMenuStyle(MenuStyle.PREMIERE)
-                state.setMenuLogo(previewLogo("mork"))
+                state.setMenuLogo(previewLogo("blankt"))
             },
             settleMs = 2_000L,
             content = {
@@ -1655,47 +1655,46 @@ private fun previewPanorama(): File {
 
 /**
  * Provbilder till den egna bilden högst upp i Premiär-menyn, i egna enkla
- * former: en stjärna med dis i rött och blått på svart ("mork"), och ett
- * märke med mörka streck som text på vitt ("vit").
+ * former: en blank röd sexhörning med sken och dis i rött och blått på
+ * nästan svart ("blankt"), och ett märke med mörka streck som text på vitt ("vit").
  */
 private fun previewLogo(kind: String): File {
     val file = File(System.getProperty("java.io.tmpdir"), "tv-provbild-$kind.png")
-    val dark = kind == "mork"
-    val w = if (dark) 960 else 800
-    val h = if (dark) 540 else 360
+    val dark = kind == "blankt"
+    val w = if (dark) 1280 else 800
+    val h = if (dark) 720 else 360
     val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
     val g = image.createGraphics()
     g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
     if (dark) {
-        g.color = Color.BLACK
+        g.color = Color(6, 2, 8)
         g.fillRect(0, 0, w, h)
         fun haze(cx: Float, cy: Float, radius: Float, color: Color) {
             g.paint = java.awt.RadialGradientPaint(cx, cy, radius, floatArrayOf(0f, 1f), arrayOf(color, Color(color.red, color.green, color.blue, 0)))
             g.fillRect(0, 0, w, h)
         }
-        haze(w * 0.3f, h * 0.38f, w * 0.42f, Color(210, 40, 30, 170))
-        haze(w * 0.8f, h * 0.8f, w * 0.38f, Color(40, 80, 240, 150))
-        haze(w * 0.5f, h * 0.42f, h * 0.38f, Color(255, 230, 190, 190))
+        haze(w * 0.75f, h * 0.4f, w * 0.5f, Color(220, 30, 40, 180))
+        haze(w * 0.1f, h * 0.95f, w * 0.45f, Color(30, 60, 255, 205))
+        haze(w * 0.4f, h * 0.55f, w * 0.4f, Color(140, 30, 140, 90))
         val cx = w * 0.5f
-        val cy = h * 0.42f
-        val star = Path2D.Float()
-        for (k in 0 until 10) {
-            val radius = if (k % 2 == 0) h * 0.24f else h * 0.1f
-            val angle = -Math.PI / 2 + k * Math.PI / 5
+        val cy = h * 0.48f
+        val radius = h * 0.3f
+        haze(cx, cy, radius * 1.5f, Color(255, 40, 40, 150))
+        val hexagon = Path2D.Float()
+        for (k in 0 until 6) {
+            val angle = Math.PI / 6 + k * Math.PI / 3
             val x = cx + radius * kotlin.math.cos(angle).toFloat()
             val y = cy + radius * sin(angle).toFloat()
-            if (k == 0) star.moveTo(x, y) else star.lineTo(x, y)
+            if (k == 0) hexagon.moveTo(x, y) else hexagon.lineTo(x, y)
         }
-        star.closePath()
-        g.paint = GradientPaint(0f, cy - h * 0.24f, Color(255, 246, 214), 0f, cy + h * 0.2f, Color(226, 160, 36))
-        g.fill(star)
-        g.color = Color(236, 232, 226)
-        val widths = floatArrayOf(0.07f, 0.05f, 0.08f, 0.06f, 0.07f)
-        var x = w * 0.5f - widths.sum() * w / 2f - 2 * w * 0.012f
-        for (bw in widths) {
-            g.fill(RoundRectangle2D.Float(x, h * 0.74f, bw * w, h * 0.06f, h * 0.03f, h * 0.03f))
-            x += bw * w + w * 0.012f
-        }
+        hexagon.closePath()
+        g.paint = java.awt.LinearGradientPaint(
+            0f, cy - radius,
+            0f, cy + radius,
+            floatArrayOf(0f, 0.28f, 0.5f, 0.7f, 1f),
+            arrayOf(Color(255, 216, 216), Color(255, 102, 102), Color(230, 12, 26), Color(140, 0, 6), Color(255, 128, 128)),
+        )
+        g.fill(hexagon)
     } else {
         g.color = Color.WHITE
         g.fillRect(0, 0, w, h)

@@ -39,8 +39,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import se.norrsken.tv.desktop.AppState
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -50,9 +52,11 @@ import kotlin.math.sqrt
  *
  * Den egna bilden anpassas en gång när den läses in, så att den smälter in i
  * menyn i stället för att ligga som en ruta ovanpå: en svart eller mörk
- * bakgrund blir genomskinlig så att det ljusa lyser som på bioduken, en
- * enfärgad bakgrund tas bort, det som ändå når kanten tonar ut, och tomma
- * kanter klipps bort så att bilden fyller sin plats.
+ * bakgrund blir genomskinlig så att det ljusa lyser som på bioduken och diset
+ * tonar ut runt loggan, en enfärgad bakgrund runt loggan tas bort (samma färg
+ * inne i loggan blir kvar), mörk text direkt mot menyn ljusas upp, ett foto
+ * tonar ut mot kanterna, och tomma kanter klipps bort så att bilden fyller
+ * sin plats.
  */
 
 /** Högst upp i Premiär-menyn. */
@@ -207,50 +211,47 @@ internal fun PremiereMarkPreview(state: AppState, modifier: Modifier = Modifier)
 /** Bildpunkter som ARGB utan förmultiplicerad alfa, rad för rad. */
 internal class LogoPixels(val pixels: IntArray, val width: Int, val height: Int)
 
-/** Vad bildens kant säger om bakgrunden. */
-internal enum class LogoEdge {
-    /** Redan genomskinlig: en utklippt logga. */
-    CLEAR,
-
-    /** En färg rakt igenom, till exempel vitt: den färgen tas bort. */
-    FLAT,
-
-    /** Mörk med dis eller sken: svart blir genomskinligt och det ljusa lyser, som på bioduken. */
-    DARK,
-
-    /** Ljus och full av detaljer, som ett foto: bara kanterna tonar ut. */
-    PHOTO,
-}
-
 /** Kantens bredd, av den kortaste sidan. */
 private const val EDGE_BAND = 0.03f
 
 /** Så lite får kantens färger skilja sig för att räknas som en enda färg. */
 private const val FLAT_SPREAD = 0.05
 
-/** Ljus kant som skiljer sig lite mer (en mjuk övertoning) räknas också som enfärgad. */
+/** En ljus kant som skiljer sig lite mer (en mjuk övertoning) räknas också som bakgrund att ta bort. */
 private const val LIGHT_SPREAD = 0.12
 
 /** Under så här ljus kant (den starkaste färgen i snitt) räknas bakgrunden som mörk. */
 private const val DARK_EDGE = 0.6
 
-/** Över så här ljus kant kan en mjuk övertoning tas bort som en enda färg. */
+/** Över så här ljus kant kan en mjuk övertoning tas bort som bakgrund. */
 private const val LIGHT_EDGE = 0.75
 
-/** Det svagaste som blir kvar; svagare blir genomskinligt (brus i jpeg). */
+/** En enfärgad bakgrund mörkare än så här behandlas som mörk: sken runt loggan får lysa. */
+private const val DARK_KEY = 0.15
+
+/** Hur nära bakgrundsfärgen en punkt ska vara för att höra till bakgrunden (största skillnaden i en kanal). */
+private const val FLAT_TOLERANCE = 0.12f
+
+/** Det svagaste som blir kvar av en mörk bakgrund; svagare blir genomskinligt (brus i jpeg). */
 private const val DARK_FLOOR = 0.04f
+
+/** Dis och sken dämpas lite mer än det som lyser starkt, så att loggan står ut. */
+private const val HAZE_GAMMA = 1.3
 
 /** Det som syns räknas från så här mycket täckning, när tomma kanter klipps bort. */
 private const val KEEP_ALPHA = 0.06f
 
-/** Hur långt in kanterna tonar ut, av bredden och höjden. */
-private const val FADE_X = 0.16f
-private const val FADE_Y = 0.2f
+/** Ovalen i mitten där inget tonar ut, av halva bredden och höjden: mörk bild och foto. */
+private const val VIGNETTE_DARK = 0.4f
+private const val VIGNETTE_PHOTO = 0.42f
+
+/** Starkt ljus skyddas mot uttoningen ända ut hit; sedan tonar allt ut mot kanten. */
+private const val GUARD = 0.82f
 
 /** Mörkare än så här är svårt att se mot menyns mörka scen. */
 private const val DARK_CONTENT = 0.3f
 
-/** Hur mycket mörka delar av en utklippt logga ljusas upp. */
+/** Hur mycket mörka delar direkt mot menyn ljusas upp. */
 private const val LIFT = 0.85f
 
 /**
@@ -302,68 +303,145 @@ internal fun meltIntoMenu(src: IntArray, width: Int, height: Int): LogoPixels {
         }
     }
     val opaque = count - clear
-    val edge: LogoEdge
     if (opaque <= 0 || clear * 2 >= count) {
-        edge = LogoEdge.CLEAR
-    } else {
-        val mr = sr / opaque
-        val mg = sg / opaque
-        val mb = sb / opaque
-        val spread = maxOf(deviation(qr, mr, opaque), deviation(qg, mg, opaque), deviation(qb, mb, opaque))
-        val value = sv / opaque
-        edge = when {
-            spread < FLAT_SPREAD -> LogoEdge.FLAT
-            value < DARK_EDGE -> LogoEdge.DARK
-            value > LIGHT_EDGE && spread < LIGHT_SPREAD -> LogoEdge.FLAT
-            else -> LogoEdge.PHOTO
+        // Redan utklippt.
+        liftExposedDark(r, g, b, a, width, height)
+        return trimmed(r, g, b, a, width, height)
+    }
+    val mr = sr / opaque
+    val mg = sg / opaque
+    val mb = sb / opaque
+    val spread = maxOf(deviation(qr, mr, opaque), deviation(qg, mg, opaque), deviation(qb, mb, opaque))
+    val value = sv / opaque
+    val flat = spread < FLAT_SPREAD && maxOf(mr, mg, mb) >= DARK_KEY
+    val gradient = !flat && value > LIGHT_EDGE && spread < LIGHT_SPREAD
+    when {
+        flat || gradient -> {
+            val tolerance = if (flat) FLAT_TOLERANCE else min(0.3f, (0.06 + 2.5 * spread).toFloat())
+            removeBackground(r, g, b, a, width, height, mr.toFloat(), mg.toFloat(), mb.toFloat(), tolerance)
+            liftExposedDark(r, g, b, a, width, height)
         }
-        when (edge) {
-            LogoEdge.FLAT -> {
-                val strongest = maxOf(mr, mg, mb).toFloat()
-                // En exakt färg (spread liten) tål en låg tröskel; en mjuk övertoning behöver en högre.
-                val floor = if (spread < FLAT_SPREAD) 0.06f + 0.06f * strongest else 0.2f
-                keyOut(r, g, b, a, mr.toFloat(), mg.toFloat(), mb.toFloat(), floor)
+        value < DARK_EDGE -> {
+            // Som på bioduken: svart blir genomskinligt, det ljusa lyser och diset dämpas lite.
+            for (i in 0 until n) {
+                keyOutPixel(r, g, b, a, i, 0f, 0f, 0f, DARK_FLOOR)
+                if (a[i] > 0f) a[i] = a[i].toDouble().pow(HAZE_GAMMA).toFloat()
             }
-            LogoEdge.DARK -> keyOut(r, g, b, a, 0f, 0f, 0f, DARK_FLOOR)
-            else -> Unit
+            var edgeAlpha = 0.0
+            for (y in 0 until height) {
+                for (x in 0 until width) {
+                    if (onEdge(x, y)) edgeAlpha += a[y * width + x]
+                }
+            }
+            if (edgeAlpha / count > 0.04) vignette(a, width, height, VIGNETTE_DARK, protectLight = true)
         }
+        else -> vignette(a, width, height, VIGNETTE_PHOTO, protectLight = false)
     }
-
-    // Det som fortfarande når kanten tonar ut, så att ingen rak kant syns i menyn.
-    var edgeAlpha = 0.0
-    for (y in 0 until height) {
-        for (x in 0 until width) {
-            if (onEdge(x, y)) edgeAlpha += a[y * width + x]
-        }
-    }
-    if (count > 0 && edgeAlpha / count > 0.08) fadeEdges(a, width, height)
-
-    // En utklippt logga med mörka delar (svart text): de ljusas upp, annars syns de inte mot scenen.
-    if (edge == LogoEdge.CLEAR || edge == LogoEdge.FLAT) liftDark(r, g, b, a)
-
     return trimmed(r, g, b, a, width, height)
 }
 
 private fun deviation(sumSquares: Double, mean: Double, n: Int): Double = sqrt(max(0.0, sumSquares / n - mean * mean))
 
 /**
- * Färgen (kr, kg, kb) blir genomskinlig, och det som blandats med den får
- * tillbaka sin egen färg: en kant mot vitt blir halvgenomskinlig i loggans
- * färg i stället för ljusrosa. [floor]: det svagaste som blir kvar.
+ * Bakgrunden runt loggan tas bort: allt i bakgrundsfärgen som hänger ihop med
+ * bildens kant. Samma färg inne i loggan (vitt i ett märke) blir kvar. Kanten
+ * mot loggan blir halvgenomskinlig i loggans egen färg, inte ljus (keyOutPixel).
  */
-private fun keyOut(r: FloatArray, g: FloatArray, b: FloatArray, a: FloatArray, kr: Float, kg: Float, kb: Float, floor: Float) {
-    for (i in a.indices) {
-        if (a[i] <= 0f) continue
-        val alpha = max(channelAlpha(r[i], kr), max(channelAlpha(g[i], kg), channelAlpha(b[i], kb)))
-        if (alpha <= 0.0001f) {
-            a[i] = 0f
-            continue
-        }
-        r[i] = ((r[i] - kr) / alpha + kr).coerceIn(0f, 1f)
-        g[i] = ((g[i] - kg) / alpha + kg).coerceIn(0f, 1f)
-        b[i] = ((b[i] - kb) / alpha + kb).coerceIn(0f, 1f)
-        a[i] *= ((alpha - floor) / (1f - floor)).coerceIn(0f, 1f)
+private fun removeBackground(
+    r: FloatArray,
+    g: FloatArray,
+    b: FloatArray,
+    a: FloatArray,
+    width: Int,
+    height: Int,
+    kr: Float,
+    kg: Float,
+    kb: Float,
+    tolerance: Float,
+) {
+    val n = width * height
+    val background = BooleanArray(n)
+    val queue = IntArray(n)
+    var tail = 0
+    fun visit(i: Int) {
+        if (background[i]) return
+        val near = a[i] < 0.5f || (abs(r[i] - kr) <= tolerance && abs(g[i] - kg) <= tolerance && abs(b[i] - kb) <= tolerance)
+        if (!near) return
+        background[i] = true
+        queue[tail++] = i
     }
+    for (x in 0 until width) {
+        visit(x)
+        visit((height - 1) * width + x)
+    }
+    for (y in 0 until height) {
+        visit(y * width)
+        visit(y * width + width - 1)
+    }
+    var head = 0
+    while (head < tail) {
+        val i = queue[head++]
+        val x = i % width
+        val y = i / width
+        if (x > 0) visit(i - 1)
+        if (x < width - 1) visit(i + 1)
+        if (y > 0) visit(i - width)
+        if (y < height - 1) visit(i + width)
+    }
+    // Loggans kant: två punkter in från bakgrunden.
+    val edge = grow(grow(background, width, height), width, height)
+    for (i in 0 until n) {
+        if (background[i]) {
+            a[i] = 0f
+        } else if (edge[i]) {
+            keyOutPixel(r, g, b, a, i, kr, kg, kb, 0.06f)
+        }
+    }
+}
+
+/** Masken ett steg större åt alla håll. */
+private fun grow(mask: BooleanArray, width: Int, height: Int): BooleanArray {
+    val out = mask.copyOf()
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            val i = y * width + x
+            if (mask[i]) continue
+            var hit = false
+            for (dy in -1..1) {
+                val yy = y + dy
+                if (yy < 0 || yy >= height) continue
+                for (dx in -1..1) {
+                    val xx = x + dx
+                    if (xx < 0 || xx >= width) continue
+                    if (mask[yy * width + xx]) {
+                        hit = true
+                        break
+                    }
+                }
+                if (hit) break
+            }
+            out[i] = hit
+        }
+    }
+    return out
+}
+
+/**
+ * Färgen (kr, kg, kb) blir genomskinlig i punkten [i], och det som blandats
+ * med den får tillbaka sin egen färg: en kant mot vitt blir halvgenomskinlig i
+ * loggans färg i stället för ljusrosa. [floor]: det svagaste som blir kvar.
+ */
+private fun keyOutPixel(r: FloatArray, g: FloatArray, b: FloatArray, a: FloatArray, i: Int, kr: Float, kg: Float, kb: Float, floor: Float) {
+    if (a[i] <= 0f) return
+    val alpha = max(channelAlpha(r[i], kr), max(channelAlpha(g[i], kg), channelAlpha(b[i], kb)))
+    if (alpha <= 0.0001f) {
+        a[i] = 0f
+        return
+    }
+    r[i] = ((r[i] - kr) / alpha + kr).coerceIn(0f, 1f)
+    g[i] = ((g[i] - kg) / alpha + kg).coerceIn(0f, 1f)
+    b[i] = ((b[i] - kb) / alpha + kb).coerceIn(0f, 1f)
+    a[i] *= ((alpha - floor) / (1f - floor)).coerceIn(0f, 1f)
 }
 
 /** Hur mycket av en kanal som inte är bakgrundsfärgen. */
@@ -373,14 +451,31 @@ private fun channelAlpha(c: Float, k: Float): Float = when {
     else -> 0f
 }
 
-private fun fadeEdges(a: FloatArray, width: Int, height: Int) {
-    val fx = max(1f, width * FADE_X)
-    val fy = max(1f, height * FADE_Y)
-    val across = FloatArray(width) { x -> smooth(min(x, width - 1 - x) / fx) }
+/**
+ * Tonar ut mot kanterna i en mjuk oval, så att ingen rak kant syns i menyn.
+ * [protectLight]: det som lyser starkt (loggan) får stå kvar längre ut än
+ * diset runt den; ytterst mot kanten tonar allt ut.
+ */
+private fun vignette(a: FloatArray, width: Int, height: Int, inner: Float, protectLight: Boolean) {
+    val cx = (width - 1) / 2f
+    val cy = (height - 1) / 2f
+    val rx = max(1f, width / 2f)
+    val ry = max(1f, height / 2f)
     for (y in 0 until height) {
-        val down = smooth(min(y, height - 1 - y) / fy)
-        val row = y * width
-        for (x in 0 until width) a[row + x] *= down * across[x]
+        val dy = (y - cy) / ry
+        for (x in 0 until width) {
+            val i = y * width + x
+            if (a[i] <= 0f) continue
+            val dx = (x - cx) / rx
+            val d = sqrt(dx * dx + dy * dy)
+            val keep = 1f - smooth((d - inner) / (1f - inner))
+            a[i] *= if (protectLight) {
+                val guard = 1f - smooth((d - GUARD) / (1f - GUARD))
+                keep + (1f - keep) * a[i] * a[i] * guard
+            } else {
+                keep
+            }
+        }
     }
 }
 
@@ -389,11 +484,48 @@ private fun smooth(t: Float): Float {
     return c * c * (3f - 2f * c)
 }
 
-private fun liftDark(r: FloatArray, g: FloatArray, b: FloatArray, a: FloatArray) {
-    for (i in a.indices) {
-        if (a[i] <= 0f) continue
+/**
+ * Mörka delar som ligger direkt mot menyn (svart text på en utklippt logga)
+ * ljusas upp, annars syns de inte mot den mörka scenen. Mörkt inne i ett ljust
+ * märke rörs inte: det har sin egen bakgrund runt sig.
+ */
+private fun liftExposedDark(r: FloatArray, g: FloatArray, b: FloatArray, a: FloatArray, width: Int, height: Int) {
+    val n = width * height
+    val dark = BooleanArray(n) { i -> a[i] > 0.02f && 0.2126f * r[i] + 0.7152f * g[i] + 0.0722f * b[i] < DARK_CONTENT }
+    val exposed = BooleanArray(n)
+    val queue = IntArray(n)
+    var tail = 0
+    fun open(i: Int) = a[i] < 0.1f
+    for (y in 0 until height) {
+        for (x in 0 until width) {
+            val i = y * width + x
+            if (!dark[i]) continue
+            val touches = x == 0 || y == 0 || x == width - 1 || y == height - 1 ||
+                open(i - 1) || open(i + 1) || open(i - width) || open(i + width)
+            if (touches) {
+                exposed[i] = true
+                queue[tail++] = i
+            }
+        }
+    }
+    fun reach(j: Int) {
+        if (!dark[j] || exposed[j]) return
+        exposed[j] = true
+        queue[tail++] = j
+    }
+    var head = 0
+    while (head < tail) {
+        val i = queue[head++]
+        val x = i % width
+        val y = i / width
+        if (x > 0) reach(i - 1)
+        if (x < width - 1) reach(i + 1)
+        if (y > 0) reach(i - width)
+        if (y < height - 1) reach(i + width)
+    }
+    for (i in 0 until n) {
+        if (!exposed[i]) continue
         val lum = 0.2126f * r[i] + 0.7152f * g[i] + 0.0722f * b[i]
-        if (lum >= DARK_CONTENT) continue
         val t = LIFT * (DARK_CONTENT - lum) / DARK_CONTENT
         r[i] += (1f - r[i]) * t
         g[i] += (1f - g[i]) * t
