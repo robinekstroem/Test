@@ -11,13 +11,21 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
 import kotlin.math.sin
@@ -29,9 +37,10 @@ import kotlin.math.sin
  * som ett norrskensband: ett grönt sken, en ljuspelare till vänster och ett
  * streck under namnet där färgerna flyter.
  *
- * Allt ritas med övertoningar och raka former — ingen suddning, inga bilder —
- * så att det går lätt även på Shield. Rörelsen läses först när det ritas:
- * bara ritningen görs om, inget mäts eller byggs om.
+ * Allt ritas med övertoningar och en enda liten bild av en mjuk stråle som
+ * sträcks ut och färgas — ingen suddning — så att det går lätt även på
+ * Shield. Rörelsen läses först när det ritas: bara ritningen görs om, inget
+ * mäts eller byggs om.
  */
 
 internal val AURORA_GREEN = Color(0xFF3DFFB0)
@@ -84,48 +93,85 @@ internal fun DrawScope.drawNorrskenSky(phase: Float, auroraHeight: Float) {
 }
 
 /**
- * Norrskenet: två draperier av strålar, ett grönt och ett violett, som böljar
- * åt sidan och blir längre och kortare. Varje stråle är två smala rektanglar
- * — en bred och svag, en smal och ljus — med en övertoning som är ljusast
- * nertill och tonar ut uppåt, som ett draperi av ljus.
+ * Norrskenet: två draperier av mjuka strålar, ett grönt och ett violett, som
+ * böljar åt sidan, blir längre och kortare och lyser upp och ner. Strålarna
+ * läggs på varandra som ljus (Screen), så att de blir ljusare där de möts.
  */
 internal fun DrawScope.drawAurora(phase: Float, height: Float) {
     if (height <= 0f) return
-    curtain(phase, height, AURORA_GREEN, AURORA_TEAL, rays = 20, seed = 0f, tilt = -9f, strength = 0.62f)
-    curtain(phase, height * 0.8f, AURORA_VIOLET, AURORA_TEAL, rays = 14, seed = 2.3f, tilt = 7f, strength = 0.46f)
+    curtain(phase, height, GREEN_TINTS, rays = 22, seed = 0f, tilt = -8f, strength = 0.7f)
+    curtain(phase, height * 0.82f, VIOLET_TINTS, rays = 15, seed = 2.3f, tilt = 7f, strength = 0.5f)
 }
 
-private fun DrawScope.curtain(phase: Float, h: Float, main: Color, edge: Color, rays: Int, seed: Float, tilt: Float, strength: Float) {
+private val GREEN_TINTS = arrayOf(ColorFilter.tint(AURORA_GREEN), ColorFilter.tint(AURORA_TEAL), ColorFilter.tint(AURORA_GREEN), ColorFilter.tint(NORRSKEN_MINT))
+private val VIOLET_TINTS = arrayOf(ColorFilter.tint(AURORA_VIOLET), ColorFilter.tint(Color(0xFFB28CFF)), ColorFilter.tint(AURORA_TEAL))
+
+private fun DrawScope.curtain(phase: Float, h: Float, tints: Array<ColorFilter>, rays: Int, seed: Float, tilt: Float, strength: Float) {
     val w = size.width
     val t = phase * TAU
-    val band = Brush.verticalGradient(
-        0f to Color.Transparent,
-        0.5f to main.copy(alpha = 0.32f),
-        0.84f to main,
-        0.92f to edge,
-        1f to Color.Transparent,
-        startY = 0f,
-        endY = h,
-    )
+    val ray = RAY
     rotate(tilt, pivot = Offset(w * 0.5f, h * 0.5f)) {
         val span = w * 1.3f
         val step = span / rays
         for (i in 0 until rays) {
             val k = i.toFloat()
-            // Hela phasens varv går jämnt upp i alla sinus: ingen skarv.
+            // Fasens varv går jämnt upp i alla sinus: rörelsen går runt utan skarv.
             val x = -w * 0.15f + k * step + sin(t + k * 0.55f + seed) * step * 1.5f
-            val top = h * (0.06f + 0.34f * (0.5f + 0.5f * sin(2f * t + k * 1.27f + seed)))
-            val bottom = h * (0.86f + 0.07f * sin(3f * t + k * 0.8f + seed))
+            val top = h * (0.04f + 0.3f * (0.5f + 0.5f * sin(2f * t + k * 1.27f + seed)))
+            val bottom = h * (0.9f + 0.06f * sin(3f * t + k * 0.8f + seed))
             val glow = 0.3f + 0.7f * (0.5f + 0.5f * sin(3f * t + k * 2.1f + seed * 1.7f))
-            val across = ((x + step * 0.3f) / w).coerceIn(0f, 1f)
-            val edgeFade = 0.3f + 0.7f * sin(across * PI.toFloat()).coerceAtLeast(0f)
+            val across = (x / w).coerceIn(0f, 1f)
+            val edgeFade = 0.35f + 0.65f * sin(across * PI.toFloat()).coerceAtLeast(0f)
             val alpha = (strength * glow * edgeFade).coerceIn(0f, 1f)
+            val width = step * (1.7f + 0.9f * (0.5f + 0.5f * sin(t + k * 3.3f + seed)))
             val tall = bottom - top
-            if (tall <= 0f) continue
-            drawRect(band, topLeft = Offset(x - step * 0.45f, top), size = Size(step * 1.5f, tall), alpha = alpha * 0.28f)
-            drawRect(band, topLeft = Offset(x, top), size = Size(step * 0.55f, tall), alpha = alpha)
+            if (tall <= 0f || alpha < 0.01f) continue
+            withTransform({
+                translate(x - width / 2f, top)
+                scale(width / RAY_W, tall / RAY_H, pivot = Offset.Zero)
+            }) {
+                drawImage(ray, alpha = alpha, colorFilter = tints[i % tints.size], blendMode = BlendMode.Screen)
+            }
         }
     }
+}
+
+private const val RAY_W = 64
+private const val RAY_H = 256
+
+/**
+ * En stråle: vit, mjuk åt sidorna, ljusast nertill och tonar ut uppåt. Ritas
+ * en gång; sedan sträcks den ut och färgas för varje stråle i draperiet.
+ */
+private val RAY: ImageBitmap by lazy {
+    val image = ImageBitmap(RAY_W, RAY_H)
+    CanvasDrawScope().draw(Density(1f), LayoutDirection.Ltr, Canvas(image), Size(RAY_W.toFloat(), RAY_H.toFloat())) {
+        drawRect(
+            Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.35f to Color.White.copy(alpha = 0.1f),
+                0.7f to Color.White.copy(alpha = 0.5f),
+                0.88f to Color.White,
+                0.94f to Color.White.copy(alpha = 0.65f),
+                1f to Color.Transparent,
+            ),
+        )
+        drawRect(
+            Brush.horizontalGradient(
+                0f to Color.Transparent,
+                0.18f to Color.White.copy(alpha = 0.07f),
+                0.32f to Color.White.copy(alpha = 0.32f),
+                0.42f to Color.White.copy(alpha = 0.78f),
+                0.5f to Color.White,
+                0.58f to Color.White.copy(alpha = 0.78f),
+                0.68f to Color.White.copy(alpha = 0.32f),
+                0.82f to Color.White.copy(alpha = 0.07f),
+                1f to Color.Transparent,
+            ),
+            blendMode = BlendMode.DstIn,
+        )
+    }
+    image
 }
 
 /** Stjärnorna, som blinkar var i sin takt. */

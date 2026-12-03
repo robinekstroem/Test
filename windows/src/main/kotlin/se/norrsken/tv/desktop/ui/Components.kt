@@ -1241,7 +1241,7 @@ private fun Modifier.norrskenPanel(shown: Boolean, phase: State<Float>): Modifie
     } else {
         drawBehind {
             val p = phase.value
-            drawNorrskenSky(p, auroraHeight = minOf(size.height * 0.42f, 380.dp.toPx()))
+            drawNorrskenSky(p, auroraHeight = minOf(size.height * 0.36f, 330.dp.toPx()))
             val edge = 2.dp.toPx()
             val glow = 14.dp.toPx()
             drawRect(
