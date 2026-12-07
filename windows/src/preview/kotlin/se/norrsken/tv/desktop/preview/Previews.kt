@@ -1055,9 +1055,61 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             settleMs = 3_500L,
             content = app,
         ),
+        // Det man har sett: avsnitt med bock och tonad bild, ett påbörjat med en linje,
+        // och säsongen märkt när allt i den är sett.
+        Scene(
+            "serie-sedd",
+            before = {
+                state.closeMovie()
+                screen(Screen.SERIES)()
+                state.selectMenuStyle(MenuStyle.PREMIERE)
+                TvNav.drawer = TvDrawer.NONE
+                val show = data.content.series[0]
+                state.showSeries(show)
+                state.previewEpisodes(
+                    (1..6).map { n ->
+                        se.norrsken.tv.data.xtream.XtreamEpisode("pe$n", 1, n, "Avsnitt $n", "mp4", "Vad som händer i avsnitt $n, i några meningar.", null, 2_700)
+                    },
+                )
+                state.previewWatched(
+                    seen = setOf("EPISODE:${show.sourceId}:pe1", "EPISODE:${show.sourceId}:pe2", "SERIES:${show.sourceId}:${show.seriesId}"),
+                    started = listOf(
+                        WatchEntry(
+                            kind = WatchKind.EPISODE,
+                            sourceId = show.sourceId,
+                            itemId = "pe3",
+                            title = show.name,
+                            subtitle = "S1 E3",
+                            image = null,
+                            watchedAtUtc = System.currentTimeMillis(),
+                            positionMs = 1_300_000L,
+                            durationMs = 2_700_000L,
+                            seriesId = show.seriesId,
+                            season = 1,
+                            episode = 3,
+                        ),
+                    ),
+                )
+            },
+            settleMs = 3_000L,
+            content = app,
+        ),
+        // Serien man har sett något av: bocken på omslaget.
+        Scene(
+            "serier-sedd",
+            before = {
+                state.closeSeries()
+                screen(Screen.SERIES)()
+                state.selectMenuStyle(MenuStyle.PREMIERE)
+                TvNav.drawer = TvDrawer.NONE
+            },
+            settleMs = 2_500L,
+            content = app,
+        ),
         Scene(
             "meny-original-igen",
             before = {
+                state.previewWatched(emptySet(), emptyList())
                 state.closeMovie()
                 state.closeSeries()
                 screen(Screen.MOVIES)()

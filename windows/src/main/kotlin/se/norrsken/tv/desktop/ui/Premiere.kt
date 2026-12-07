@@ -43,11 +43,11 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /*
- * Premiär: menyns och kategoriernas utseende när Premiär är valt. Som när
- * filmen börjar på bio: rök i rött från höger, violett i mitten och blått nere
- * i hörnet, ridåns veck där ljuset faller, och filmkorn. Namnen står i blankt
- * rött krom med ljusa kanter och ett rött sken runt om; en ljusglimt sveper
- * över dem och en stjärnglimt blinkar till.
+ * Premiär: menyns och kategoriernas utseende när Premiär är valt. Som en kväll
+ * på bio: salongen nästan svart, ett varmt rött sken som från ridån, ridåns
+ * mjuka veck som glider sakta och ett fint filmkorn. Matt, utan blank yta:
+ * namnen står i elfenben med glesa versaler, och det man står på får en tunn
+ * linje i mässing. Inga glimtar, inget krom.
  *
  * Inga andras loggor: bara materialet och ljuset, och appens eget Tv-märke
  * (PremiereEmblem). Allt ritas med övertoningar och två små bilder som ritas
@@ -55,27 +55,22 @@ import kotlin.math.sin
  * Shield. Rörelsen läses först när det ritas.
  */
 
-internal val PREMIERE_RED = Color(0xFFE8141E)
-internal val PREMIERE_HOT = Color(0xFFFF2A2A)
-internal val PREMIERE_DEEP = Color(0xFF6A0008)
-internal val PREMIERE_PINK = Color(0xFFFFC8C8)
-internal val PREMIERE_ROSE = Color(0xFFFF8A8A)
-private val STAGE = Color(0xFF0B0308)
-private val STAGE_VIOLET = Color(0xFF96208C)
-private val STAGE_BLUE = Color(0xFF1C48FF)
+/** Röd sammet: Spela, och små röda prickar. */
+internal val PREMIERE_RED = Color(0xFFA8131C)
+/** Det varma röda skenet, svagt: bakom det man står på och i salongens ljus. */
+internal val PREMIERE_HOT = Color(0xFFB0222B)
+internal val PREMIERE_DEEP = Color(0xFF3A0509)
+/** Elfenben: namnen man står på, titlar och skyltar. */
+internal val PREMIERE_IVORY = Color(0xFFF1E6D3)
+/** Dämpad champagne: de andra raderna och det som står i bakgrunden. */
+internal val PREMIERE_STONE = Color(0xFFC7B49A)
+/** Mässing: tunna linjer, ramar och små rubriker. */
+internal val PREMIERE_GOLD = Color(0xFFC9A266)
+private val STAGE = Color(0xFF0A0506)
+private val STAGE_WARM = Color(0xFF5C0A13)
 
-/** Det blanka röda kromet: ljust i överkanten, djupt rött i mitten och ljusare igen nertill. */
-internal val PREMIERE_CHROME: Brush = Brush.verticalGradient(
-    0f to Color(0xFFFFE0E0),
-    0.16f to Color(0xFFFF6464),
-    0.4f to PREMIERE_RED,
-    0.64f to Color(0xFFA1000B),
-    0.84f to Color(0xFFE81822),
-    1f to Color(0xFFFF9E9E),
-)
-
-/** Kromet längs en linje eller en ring: vitt där ljuset slår i, rött och djupt rött emellan. */
-internal val PREMIERE_RIM_COLORS = listOf(Color.White, Color(0xFFFF7070), PREMIERE_RED, PREMIERE_DEEP, PREMIERE_HOT, PREMIERE_PINK, Color.White)
+/** Mässingen längs en linje eller en ram: nästan jämn, bara lite ljusare där ljuset faller. */
+internal val PREMIERE_RIM_COLORS = listOf(Color(0xFFDCC08D), PREMIERE_GOLD, Color(0xFFA8864F), PREMIERE_GOLD, Color(0xFFDCC08D))
 
 private const val CYCLE_MS = 20_000
 
@@ -90,30 +85,29 @@ internal fun rememberPremierePhase(): State<Float> =
     )
 
 /**
- * Scenen bakom menyn och kategorierna: rök i rött från höger, violett i mitten
- * och blått nere till vänster, ridåns ljusa och mörka veck som glider sakta,
- * mörkt upptill och nertill, och filmkorn ([grain]).
+ * Scenen bakom menyn och kategorierna: salongen nästan svart, ett varmt rött
+ * sken från höger som från ridån, ridåns mjuka veck som glider sakta, mörkare
+ * upptill och nertill, och filmkorn ([grain]).
  */
 internal fun DrawScope.drawPremiereStage(phase: Float, grain: Boolean = true) {
     val w = size.width
     val h = size.height
     drawRect(STAGE)
-    drawRect(Brush.radialGradient(listOf(PREMIERE_HOT.copy(alpha = 0.5f), Color.Transparent), center = Offset(w * 1.08f, h * 0.36f), radius = max(w, h) * 0.62f))
-    drawRect(Brush.radialGradient(listOf(STAGE_VIOLET.copy(alpha = 0.34f), Color.Transparent), center = Offset(w * 0.28f, h * 0.56f), radius = w * 0.85f))
-    drawRect(Brush.radialGradient(listOf(STAGE_BLUE.copy(alpha = 0.72f), Color.Transparent), center = Offset(0f, h), radius = w * 0.78f))
+    drawRect(Brush.radialGradient(listOf(STAGE_WARM.copy(alpha = 0.62f), Color.Transparent), center = Offset(w * 1.1f, h * 0.4f), radius = max(w, h) * 0.72f))
+    drawRect(Brush.radialGradient(listOf(STAGE_WARM.copy(alpha = 0.22f), Color.Transparent), center = Offset(w * 0.1f, h * 0.95f), radius = w * 0.9f))
     drawFolds(phase)
     drawRect(
         Brush.verticalGradient(
-            0f to Color.Black.copy(alpha = 0.5f),
-            0.22f to Color.Transparent,
-            0.8f to Color.Transparent,
-            1f to Color.Black.copy(alpha = 0.35f),
+            0f to Color.Black.copy(alpha = 0.55f),
+            0.24f to Color.Transparent,
+            0.78f to Color.Transparent,
+            1f to Color.Black.copy(alpha = 0.45f),
         ),
     )
-    if (grain) drawRect(GRAIN_BRUSH, alpha = 0.07f)
+    if (grain) drawRect(GRAIN_BRUSH, alpha = 0.05f)
 }
 
-private val FOLD_LIGHT = ColorFilter.tint(PREMIERE_HOT)
+private val FOLD_LIGHT = ColorFilter.tint(Color(0xFF8A1A22))
 private val FOLD_DARK = ColorFilter.tint(Color.Black)
 
 /** Ridåns veck: mjuka ljusa och mörka band uppifrån och ner, som glider sakta åt sidan. */
@@ -128,10 +122,10 @@ private fun DrawScope.drawFolds(phase: Float) {
         val k = i.toFloat()
         val x = -w * 0.1f + (k + 0.5f) * step + sin(t + k * 1.9f) * step * 0.45f
         val width = step * (0.7f + 0.4f * (0.5f + 0.5f * sin(2f * t + k * 2.7f)))
-        val light = 0.1f + 0.14f * (0.5f + 0.5f * sin(t + k * 1.3f))
+        val light = 0.06f + 0.08f * (0.5f + 0.5f * sin(t + k * 1.3f))
         drawBand(band, x - width / 2f, 0f, width, h, light, FOLD_LIGHT, BlendMode.Screen)
         val shadowX = x + step * 0.5f
-        drawBand(band, shadowX - width * 0.45f, 0f, width * 0.9f, h, 0.34f, FOLD_DARK, BlendMode.SrcOver)
+        drawBand(band, shadowX - width * 0.45f, 0f, width * 0.9f, h, 0.3f, FOLD_DARK, BlendMode.SrcOver)
     }
 }
 
@@ -193,163 +187,77 @@ private val GRAIN_BRUSH: Brush by lazy {
 }
 
 /**
- * Glimten, som en lampa i kameran: en ljus punkt med en lång stråle åt
- * sidorna och en kortare upp och ner. [strength]: 0 till 1.
- */
-internal fun DrawScope.drawFlare(center: Offset, length: Float, strength: Float) {
-    if (strength <= 0.01f) return
-    val core = length * 0.07f
-    drawCircle(
-        Brush.radialGradient(listOf(Color.White, PREMIERE_PINK.copy(alpha = 0.75f), PREMIERE_HOT.copy(alpha = 0f)), center = center, radius = core * 2.6f),
-        radius = core * 2.6f,
-        center = center,
-        alpha = strength,
-    )
-    val thin = 1.6.dp.toPx()
-    val half = length / 2f
-    drawRect(
-        Brush.horizontalGradient(listOf(Color.Transparent, Color(0xFFFFECEC), Color.Transparent), startX = center.x - half, endX = center.x + half),
-        topLeft = Offset(center.x - half, center.y - thin / 2f),
-        size = Size(length, thin),
-        alpha = strength,
-    )
-    val tall = length * 0.34f
-    drawRect(
-        Brush.verticalGradient(listOf(Color.Transparent, Color(0xFFFFECEC), Color.Transparent), startY = center.y - tall / 2f, endY = center.y + tall / 2f),
-        topLeft = Offset(center.x - thin / 2f, center.y - tall / 2f),
-        size = Size(thin, tall),
-        alpha = strength,
-    )
-}
-
-/** Hur starkt glimten lyser: blinkar till fem gånger per varv, fort upp och långsamt ner. */
-internal fun flarePulse(phase: Float, offset: Float = 0f): Float {
-    val p = (phase * 5f + offset) % 1f
-    return if (p < 0.1f) p / 0.1f else (1f - (p - 0.1f) / 0.45f).coerceAtLeast(0f)
-}
-
-/**
- * Skenet bakom det man står på: rött rök som tonar ut åt höger, och ett tunt
- * krom­streck under namnet, vitt i mitten där ljuset slår i. [lit]: 0 till 1.
+ * Det man står på: ett svagt varmt sken som tonar ut åt höger, och en tunn
+ * linje i mässing under namnet som tonar ut i ändarna. [lit]: 0 till 1.
  */
 internal fun DrawScope.drawPremiereSpot(centerY: Float, height: Float, width: Float, lit: Float, line: Boolean = true) {
     if (lit <= 0.001f) return
     val radius = height * 0.9f
     withTransform({ scale(width / radius, 1f, pivot = Offset(0f, centerY)) }) {
         drawCircle(
-            Brush.radialGradient(listOf(PREMIERE_HOT.copy(alpha = 0.36f), PREMIERE_HOT.copy(alpha = 0.1f), Color.Transparent), center = Offset(0f, centerY), radius = radius),
+            Brush.radialGradient(listOf(PREMIERE_HOT.copy(alpha = 0.2f), PREMIERE_HOT.copy(alpha = 0.06f), Color.Transparent), center = Offset(0f, centerY), radius = radius),
             radius = radius,
             center = Offset(0f, centerY),
             alpha = lit,
         )
     }
     if (!line) return
-    val y = centerY + height * 0.34f
-    val length = width * 0.9f
+    val y = centerY + height * 0.36f
+    val length = width * 0.82f
     drawRect(
-        Brush.horizontalGradient(0f to Color.Transparent, 0.5f to PREMIERE_HOT.copy(alpha = 0.55f), 1f to Color.Transparent, startX = 0f, endX = length),
-        topLeft = Offset(0f, y - 3.dp.toPx()),
-        size = Size(length, 8.dp.toPx()),
-        alpha = lit * 0.6f,
-    )
-    drawRect(
-        Brush.horizontalGradient(0f to PREMIERE_DEEP, 0.36f to PREMIERE_HOT, 0.5f to Color.White, 0.64f to PREMIERE_HOT, 1f to Color.Transparent, startX = 0f, endX = length),
+        Brush.horizontalGradient(0f to PREMIERE_GOLD, 0.55f to PREMIERE_GOLD.copy(alpha = 0.7f), 1f to Color.Transparent, startX = 0f, endX = length),
         topLeft = Offset(0f, y),
-        size = Size(length, 2.dp.toPx()),
+        size = Size(length, 1.5.dp.toPx()),
         alpha = lit,
     )
 }
 
 /**
- * Text i blankt rött krom: ett rött sken runt om, kromets övertoning i
- * bokstäverna och en ljus kant runt dem. [sweep]: en ljusglimt sveper över
- * bokstäverna då och då (fasen läses när det ritas, i ett eget lager).
+ * Text i Premiär: matt elfenben med en mjuk mörk skugga, så att den står
+ * stilla och läsbar mot salongen. Inget sken och ingen blank yta.
  */
 @Composable
-internal fun ChromeText(text: String, style: TextStyle, modifier: Modifier = Modifier, glow: Float = 1f, sweep: State<Float>? = null) {
-    val rim = with(LocalDensity.current) { 1.1.dp.toPx() }
-    Box(modifier) {
-        // Skenet.
-        Text(
-            text,
-            style = style.copy(color = PREMIERE_RED, shadow = Shadow(PREMIERE_HOT.copy(alpha = 0.85f * glow), blurRadius = 26f)),
-            maxLines = 1,
-            softWrap = false,
-        )
-        Box(
-            Modifier
-                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    val phase = sweep ?: return@drawWithContent
-                    // Glimten sveper förbi en gång var femte sekund.
-                    val p = (phase.value * 4f) % 1f
-                    val x = (p * 2.4f - 0.7f) * size.width
-                    val slant = size.height
-                    drawRect(
-                        Brush.linearGradient(
-                            listOf(Color.Transparent, Color.White.copy(alpha = 0.85f), Color.Transparent),
-                            start = Offset(x - slant, 0f),
-                            end = Offset(x + slant * 0.3f, size.height),
-                        ),
-                        blendMode = BlendMode.SrcAtop,
-                    )
-                },
-        ) {
-            Text(text, style = style.copy(brush = PREMIERE_CHROME), maxLines = 1, softWrap = false)
-            Text(text, style = style.copy(color = PREMIERE_PINK.copy(alpha = 0.9f), drawStyle = Stroke(width = rim)), maxLines = 1, softWrap = false)
-        }
-    }
+internal fun PremiereText(text: String, style: TextStyle, modifier: Modifier = Modifier, color: Color = PREMIERE_IVORY) {
+    Text(
+        text,
+        style = style.copy(color = color, shadow = Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 1f), 6f)),
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier,
+    )
 }
 
 /**
- * Tv-märket: appens namn i blankt rött krom, med ett tunt kromstreck under
- * bokstäverna, vitt där ljuset slår i, och en glimt som blinkar till uppe vid
- * V:et. Appens eget märke, ritat av samma material som resten av Premiär.
+ * Tv-märket: appens namn i elfenben med glesa bokstäver, och en tunn linje i
+ * mässing under som tonar ut i ändarna. Appens eget märke, i samma material
+ * som resten av Premiär.
  */
 @Composable
-internal fun PremiereEmblem(phase: State<Float>, fontSize: TextUnit, modifier: Modifier = Modifier) {
+internal fun PremiereEmblem(fontSize: TextUnit, modifier: Modifier = Modifier) {
     Box(
-        modifier
-            // Eget lager: glimten blinkar utan att resten av menyn ritas om.
-            .graphicsLayer()
-            .drawWithContent {
-                drawContent()
-                // Jost: versalerna står mellan 0,37 och 1,07 av storleken från radens topp.
-                val em = fontSize.toPx()
-                val w = size.width
-                val y = em * 1.2f
-                val start = -w * 0.08f
-                val length = w * 1.16f
-                drawRect(
-                    Brush.horizontalGradient(0f to Color.Transparent, 0.5f to PREMIERE_HOT.copy(alpha = 0.55f), 1f to Color.Transparent, startX = start, endX = start + length),
-                    topLeft = Offset(start, y - 3.dp.toPx()),
-                    size = Size(length, 8.dp.toPx()),
-                    alpha = 0.7f,
-                )
-                drawRect(
-                    Brush.horizontalGradient(
-                        0f to Color.Transparent,
-                        0.16f to PREMIERE_DEEP,
-                        0.4f to PREMIERE_HOT,
-                        0.5f to Color.White,
-                        0.6f to PREMIERE_HOT,
-                        0.84f to PREMIERE_DEEP,
-                        1f to Color.Transparent,
-                        startX = start,
-                        endX = start + length,
-                    ),
-                    topLeft = Offset(start, y),
-                    size = Size(length, 2.dp.toPx()),
-                )
-                drawFlare(Offset(w - em * 0.14f, em * 0.42f), w * 1.15f, flarePulse(phase.value, 0.6f))
-            },
+        modifier.drawWithContent {
+            drawContent()
+            // Jost: versalerna står mellan 0,37 och 1,07 av storleken från radens topp.
+            val em = fontSize.toPx()
+            val w = size.width
+            val y = em * 1.24f
+            drawRect(
+                Brush.horizontalGradient(
+                    0f to Color.Transparent,
+                    0.12f to PREMIERE_GOLD,
+                    0.88f to PREMIERE_GOLD,
+                    1f to Color.Transparent,
+                    startX = 0f,
+                    endX = w,
+                ),
+                topLeft = Offset(0f, y),
+                size = Size(w, 1.5.dp.toPx()),
+            )
+        },
     ) {
-        ChromeText(
+        PremiereText(
             "TV",
-            TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.SemiBold, fontSize = fontSize, letterSpacing = fontSize * 0.16f),
-            glow = 1f,
-            sweep = phase,
+            TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = fontSize, letterSpacing = fontSize * 0.2f),
         )
     }
 }

@@ -64,6 +64,7 @@ import se.norrsken.tv.desktop.data.MovieFacts
 import se.norrsken.tv.desktop.data.HistoryStore
 import se.norrsken.tv.desktop.data.WatchKind
 import se.norrsken.tv.desktop.data.WatchEntry
+import se.norrsken.tv.desktop.data.WatchedStore
 import se.norrsken.tv.desktop.ui.AppTheme
 import se.norrsken.tv.desktop.ui.FootballLook
 import se.norrsken.tv.desktop.ui.MenuLogo
@@ -706,11 +707,13 @@ class AppState {
     private suspend fun loadFromDisk() {
         val loaded = withContext(Dispatchers.IO) {
             val savedSources = storage.loadSources()
-            Triple(
-                savedSources,
-                savedSources.mapNotNull { source -> storage.loadContent(source.id)?.let { source.id to it } },
-                storage.loadSettings(),
-            )
+            // Källornas bibliotek läses samtidigt: med flera källor går starten fortare.
+            val saved = coroutineScope {
+                val settings = async { storage.loadSettings() }
+                val libraries = savedSources.map { source -> async { storage.loadContent(source.id)?.let { source.id to it } } }
+                libraries.awaitAll().filterNotNull() to settings.await()
+            }
+            Triple(savedSources, saved.first, saved.second)
         }
         sources = loaded.first
         loaded.second.forEach { (id, content) -> contents[id] = content }
@@ -753,11 +756,20 @@ class AppState {
         }
         rebuildLibrary()
         loading = false
+        // Det som syns först (Fortsätt titta, Min lista) läses först; resten läses
+        // samtidigt och fylls i när det är klart.
+        val factsLoad = scope.async(Dispatchers.IO) { factsStore.load() }
+        val tmdbLoad = scope.async(Dispatchers.IO) { tmdbStore.load() }
+        val extrasLoad = scope.async(Dispatchers.IO) { extrasStore.load() }
+        val marksLoad = scope.async(Dispatchers.IO) { marksStore.load() }
+        val watchedLoad = scope.async(Dispatchers.IO) { watchedStore.load() }
         history = withContext(Dispatchers.IO) { historyStore.load() }
+        // Det som setts klart: det sparade, och det historiken minns som klart.
+        watched = watchedLoad.await() + finishedIn(history)
         myList = withContext(Dispatchers.IO) { myListStore.load() }
-        movieFacts = withContext(Dispatchers.IO) { factsStore.load() }
-        tmdbFacts = withContext(Dispatchers.IO) { tmdbStore.load() }
-        val extras = withContext(Dispatchers.IO) { extrasStore.load() }
+        movieFacts = factsLoad.await()
+        tmdbFacts = tmdbLoad.await()
+        val extras = extrasLoad.await()
         tmdbLogos = extras.logos
         trending = extras.trending
         trendingAt = extras.trendingAt
@@ -777,7 +789,7 @@ class AppState {
             val reel = withContext(Dispatchers.Default) { runCatching { computeIntroReel() }.getOrDefault(emptyList()) }
             if (reel.isNotEmpty()) introReel = reel
         }
-        seriesMarks = withContext(Dispatchers.IO) { marksStore.load() }
+        seriesMarks = marksLoad.await()
         scope.launch {
             while (true) {
                 refreshTrending()
@@ -2469,6 +2481,18 @@ class AppState {
         guides[source.id] = guide
         rebuildLibrary()
         loading = false
+    }
+
+    /** Förhandsbilder: avsnitten i den öppna serien, utan att något hämtas. */
+    internal fun previewEpisodes(list: List<XtreamEpisode>) {
+        episodesJob?.cancel()
+        episodes = EpisodesState.Loaded(list)
+    }
+
+    /** Förhandsbilder: det som är sett klart ([seen]) och det som är påbörjat ([started]). */
+    internal fun previewWatched(seen: Set<String>, started: List<WatchEntry>) {
+        watched = seen
+        history = started
     }
 
     /** Förhandsbilder: filmväggen med just de här omslagen, som i en app med ett stort bibliotek. */
@@ -4347,6 +4371,8 @@ class AppState {
             if (it.identity == entry.identity) it.copy(positionMs = status.timeMs, durationMs = maxOf(status.lengthMs, it.durationMs)) else it
         }
         persistHistory()
+        // Nio tiondelar in räknas det som sett, också när eftertexterna inte ses.
+        if (status.lengthMs > 0 && status.timeMs >= status.lengthMs * WATCHED_AT) markWatched(entry)
         // Nästan slut på ett avsnitt: nästa avsnitt föreslås i Fortsätt titta.
         if (entry.kind == WatchKind.EPISODE && status.lengthMs > 0 && status.timeMs >= status.lengthMs * 0.95) queueNextEpisode(entry)
     }
@@ -4373,6 +4399,84 @@ class AppState {
         val player = videoPlayer ?: return
         if (player.status.value.phase == VideoPlayer.Phase.PLAYING) player.togglePause()
     }
+
+    // --- Sett --------------------------------------------------------------------------
+
+    /**
+     * Det man har sett klart (se WatchedStore): filmer och avsnitt från nio
+     * tiondelar, och serier där något avsnitt är sett. Omslagen och avsnitten
+     * visar det med en bock; det som är påbörjat med en linje för hur långt.
+     */
+    var watched by mutableStateOf<Set<String>>(emptySet())
+        private set
+    private val watchedStore = WatchedStore()
+    private val watchedWrites = kotlinx.coroutines.channels.Channel<Set<String>>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private val watchedWriter = scope.launch(Dispatchers.IO) {
+        for (keys in watchedWrites) watchedStore.save(keys)
+    }
+
+    private fun watchedKeys(entry: WatchEntry): List<String> = buildList {
+        add(entry.identity)
+        if (entry.kind == WatchKind.EPISODE && entry.seriesId != null) add("SERIES:${entry.sourceId}:${entry.seriesId}")
+    }
+
+    /** Det historiken minns som sett klart. */
+    private fun finishedIn(list: List<WatchEntry>): Set<String> {
+        val keys = HashSet<String>()
+        for (entry in list) {
+            if (entry.kind != WatchKind.LIVE && entry.progress >= WATCHED_AT) keys += watchedKeys(entry)
+        }
+        return keys
+    }
+
+    private fun markWatched(entry: WatchEntry) {
+        if (entry.kind == WatchKind.LIVE) return
+        val keys = watchedKeys(entry)
+        if (watched.containsAll(keys)) return
+        watched = watched + keys
+        watchedWrites.trySend(watched)
+    }
+
+    private var historyIndexCache: Pair<List<WatchEntry>, Map<String, WatchEntry>>? = null
+
+    /** Historiken per sak (WatchEntry.identity), den senaste först. */
+    private fun historyIndex(): Map<String, WatchEntry> {
+        val list = history
+        historyIndexCache?.let { (cachedFor, map) -> if (cachedFor === list) return map }
+        val map = HashMap<String, WatchEntry>(list.size * 2)
+        for (entry in list) map.putIfAbsent(entry.identity, entry)
+        historyIndexCache = list to map
+        return map
+    }
+
+    /** 1 sett klart, däremellan påbörjat (så långt), null inte sett. */
+    private fun progressOf(key: String): Float? {
+        if (key in watched) return 1f
+        val entry = historyIndex()[key] ?: return null
+        return when {
+            entry.progress >= WATCHED_AT -> 1f
+            entry.resumable -> entry.progress
+            else -> null
+        }
+    }
+
+    /** Hur mycket man sett av filmen, i någon av dess versioner: 1 sett, däremellan påbörjad, null inte sett. */
+    fun watchedOf(movie: Movie): Float? {
+        var best: Float? = null
+        for (version in versions.versionsOf(movie)) {
+            val progress = progressOf("MOVIE:${version.sourceId}:${version.streamId}") ?: continue
+            if (progress >= 1f) return 1f
+            if (best == null || progress > best) best = progress
+        }
+        return best
+    }
+
+    /** Serien: 1 när man har sett något avsnitt klart, annars null. */
+    fun watchedOf(series: Series): Float? =
+        if (versions.versionsOf(series).any { "SERIES:${it.sourceId}:${it.seriesId}" in watched }) 1f else null
+
+    /** Avsnittet i [series]: 1 sett, däremellan påbörjat, null inte sett. */
+    fun watchedOf(series: Series, episode: XtreamEpisode): Float? = progressOf("EPISODE:${series.sourceId}:${episode.id}")
 
     // --- Min lista -------------------------------------------------------------------
 
@@ -4946,6 +5050,9 @@ private val HLG_TAG = Regex("""(?i)(?<![a-z0-9])hlg(?![a-z0-9])""")
 private val SDR_TAG = Regex("""(?i)(?<![a-z0-9])sdr(?![a-z0-9])""")
 
 private const val MAX_HISTORY = 300
+
+/** Så långt in i en film eller ett avsnitt räknas det som sett. */
+private const val WATCHED_AT = 0.9f
 private const val FACTS_PACE_MS = 500L
 /** Hur ofta en vilande hämtning tittar om spelaren stängts. */
 private const val WATCH_REST_MS = 3_000L

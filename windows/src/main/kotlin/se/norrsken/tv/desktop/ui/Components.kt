@@ -311,14 +311,14 @@ fun PrimaryButton(
     val shape = RoundedCornerShape(22.dp)
     val interaction = remember { MutableInteractionSource() }
     val focused by interaction.collectIsFocusedAsState()
-    // Premiär: rött krom, som bion i resten av appen.
+    // Premiär: matt röd sammet, och en ram i elfenben när den är markerad.
     val cinema = LocalMenuStyle.current == MenuStyle.PREMIERE
     Box(
         modifier
             .glow(
                 when {
                     !enabled -> Color.Transparent
-                    cinema -> PREMIERE_HOT.copy(alpha = 0.55f)
+                    cinema -> if (focused) PREMIERE_RED.copy(alpha = 0.32f) else Color.Transparent
                     else -> palette.glowOf(0.45f)
                 },
                 shape,
@@ -328,18 +328,18 @@ fun PrimaryButton(
             .then(
                 when {
                     !enabled -> Modifier.background(palette.surfaceRaised)
-                    cinema -> Modifier.background(CINEMA_BUTTON)
+                    cinema -> Modifier.background(if (focused) CINEMA_BUTTON_LIT else CINEMA_BUTTON)
                     else -> Modifier.background(palette.focus)
                 },
             )
-            .then(if (focused) Modifier.border(3.dp, if (cinema) PREMIERE_PINK else palette.textPrimary, shape) else Modifier)
+            .then(if (focused) Modifier.border(if (cinema) 2.dp else 3.dp, if (cinema) PREMIERE_IVORY else palette.textPrimary, shape) else Modifier)
             .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
             .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
             .heightIn(min = 40.dp)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        ButtonContent(text, icon, if (!enabled) palette.textTertiary else if (cinema) Color.White else palette.onFocus)
+        ButtonContent(text, icon, if (!enabled) palette.textTertiary else if (cinema) PREMIERE_IVORY else palette.onFocus)
     }
 }
 
@@ -628,7 +628,7 @@ internal fun GroupColumn(
         Text(
             title,
             style = MaterialTheme.typography.labelSmall,
-            color = if (norrsken) NORRSKEN_MINT else if (premiere) PREMIERE_ROSE else palette.textTertiary,
+            color = if (norrsken) NORRSKEN_MINT else if (premiere) PREMIERE_STONE else palette.textTertiary,
             modifier = Modifier.padding(start = 24.dp, top = 28.dp, bottom = 10.dp),
         )
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -682,8 +682,8 @@ private fun GroupRow(
             val ink = when {
                 norrsken && selected -> Color.White
                 norrsken -> NORRSKEN_ICE.copy(alpha = 0.72f)
-                premiere && selected -> PREMIERE_PINK
-                premiere -> PREMIERE_ROSE.copy(alpha = 0.72f)
+                premiere && selected -> PREMIERE_IVORY
+                premiere -> PREMIERE_STONE.copy(alpha = 0.72f)
                 selected -> palette.textPrimary
                 else -> palette.textSecondary
             }
@@ -1455,9 +1455,9 @@ private fun NorrskenGroupRow(
 private const val NORRSKEN_SELECTED_TONE = 0.32f
 
 /**
- * Premiär: listans bakgrund är menyns scen — rök, ridåns veck och filmkorn
- * (Premiere.kt) — och kanten mot innehållet en tunn linje av rött krom, vit
- * där ljuset slår i. [shown]: utfälld (annars genomskinlig).
+ * Premiär: listans bakgrund är menyns scen — salongens mörker, ridåns veck och
+ * filmkorn (Premiere.kt) — och kanten mot innehållet en tunn linje i mässing
+ * som tonar ut upptill och nertill. [shown]: utfälld (annars genomskinlig).
  */
 private fun Modifier.premierePanel(shown: Boolean, phase: State<Float>): Modifier =
     if (!shown) {
@@ -1465,22 +1465,16 @@ private fun Modifier.premierePanel(shown: Boolean, phase: State<Float>): Modifie
     } else {
         drawBehind {
             drawPremiereStage(phase.value)
-            val edge = 2.dp.toPx()
-            val glow = 16.dp.toPx()
+            val edge = 1.dp.toPx()
             drawRect(
-                Brush.horizontalGradient(listOf(Color.Transparent, PREMIERE_HOT.copy(alpha = 0.3f)), startX = size.width - glow, endX = size.width),
-                topLeft = Offset(size.width - glow, 0f),
-                size = androidx.compose.ui.geometry.Size(glow, size.height),
-            )
-            drawRect(
-                Brush.verticalGradient(PREMIERE_RIM_COLORS),
+                Brush.verticalGradient(0f to Color.Transparent, 0.2f to PREMIERE_GOLD.copy(alpha = 0.45f), 0.8f to PREMIERE_GOLD.copy(alpha = 0.45f), 1f to Color.Transparent),
                 topLeft = Offset(size.width - edge, 0f),
                 size = androidx.compose.ui.geometry.Size(edge, size.height),
             )
         }
     }
 
-/** Premiär: vad listan är i små glesa versaler, och delens namn i rött krom under. */
+/** Premiär: vad listan är i små glesa versaler i mässing, och delens namn i elfenben under. */
 @Composable
 private fun PremiereGroupHeading(title: String, heading: String?, shown: () -> Float, phase: State<Float>) {
     Column(
@@ -1490,24 +1484,23 @@ private fun PremiereGroupHeading(title: String, heading: String?, shown: () -> F
         Text(
             title.uppercase(),
             style = androidx.compose.ui.text.TextStyle(fontFamily = premiereFont, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 5.sp),
-            color = PREMIERE_ROSE,
+            color = PREMIERE_GOLD,
             maxLines = 1,
             softWrap = false,
         )
         if (heading != null) {
-            ChromeText(
+            PremiereText(
                 heading.uppercase(),
                 androidx.compose.ui.text.TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 30.sp, letterSpacing = 4.sp),
-                sweep = phase,
             )
         }
     }
 }
 
 /**
- * Premiär: en rad i listan, i glesa versaler, dämpat röd. Markerad står den i
- * en ram av blankt rött krom med ett rött sken, namnet i krom och en glimt
- * som blinkar till i ramens hörn. Kategorin man är i lyser ljust rosa.
+ * Premiär: en rad i listan, i glesa versaler, dämpad champagne. Markerad står
+ * den på en mörk yta med en tunn ram i mässing och namnet i elfenben.
+ * Kategorin man är i står i elfenben, med en liten prick i mässing.
  */
 @Composable
 private fun PremiereGroupRow(
@@ -1534,7 +1527,7 @@ private fun PremiereGroupRow(
                     .fillMaxWidth()
                     .height(2.dp)
                     .graphicsLayer { alpha = shown() * 0.55f }
-                    .background(Brush.horizontalGradient(listOf(Color.Transparent, PREMIERE_HOT, Color.White, PREMIERE_HOT, Color.Transparent))),
+                    .background(Brush.horizontalGradient(listOf(Color.Transparent, PREMIERE_GOLD.copy(alpha = 0.55f), Color.Transparent))),
             )
         }
         Box(
@@ -1547,18 +1540,15 @@ private fun PremiereGroupRow(
                 .drawWithContent {
                     val on = lit.value * shown()
                     if (on > 0.001f) {
-                        val radius = androidx.compose.ui.geometry.CornerRadius(14.dp.toPx())
-                        drawRoundRect(PREMIERE_HOT.copy(alpha = 0.22f * on), cornerRadius = radius, style = Stroke(10.dp.toPx()))
+                        val radius = androidx.compose.ui.geometry.CornerRadius(12.dp.toPx())
                         drawRoundRect(
-                            Brush.horizontalGradient(listOf(Color(0xF23C040A), Color(0xEB140105))),
+                            Brush.horizontalGradient(listOf(Color(0xE62A0A0E), Color(0xD9120507))),
                             cornerRadius = radius,
                             alpha = on,
                         )
-                        drawRoundRect(Brush.linearGradient(PREMIERE_RIM_COLORS), cornerRadius = radius, style = Stroke(2.dp.toPx()), alpha = on)
+                        drawRoundRect(PREMIERE_GOLD, cornerRadius = radius, style = Stroke(1.5.dp.toPx()), alpha = on * 0.9f)
                     }
                     drawContent()
-                    // Glimten i ramens hörn: bara på raden som lyser läses fasen.
-                    if (on > 0.01f) drawFlare(Offset(size.width - 18.dp.toPx(), 2.dp.toPx()), 130.dp.toPx(), flarePulse(phase.value, 0.6f) * on)
                 }
                 .hoverable(interaction)
                 .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -1572,21 +1562,21 @@ private fun PremiereGroupRow(
                     .graphicsLayer { alpha = shown() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GroupCover(entry, label.name, coverStyle, PREMIERE_HOT, Color.White, focused)
+                GroupCover(entry, label.name, coverStyle, PREMIERE_GOLD, PREMIERE_IVORY, focused)
                 Spacer(Modifier.width(16.dp))
                 val name = label.name.uppercase()
                 val style = androidx.compose.ui.text.TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 16.sp, letterSpacing = 1.8.sp)
                 Box(Modifier.weight(1f, fill = false)) {
                     if (focused) {
-                        ChromeText(name, style.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp), sweep = phase)
+                        PremiereText(name, style.copy(fontWeight = FontWeight.SemiBold, fontSize = 17.sp))
                     } else {
                         Text(
                             name,
                             style = style,
                             color = when {
-                                selected -> PREMIERE_PINK
-                                hovered -> PREMIERE_ROSE.copy(alpha = 0.9f)
-                                else -> PREMIERE_ROSE.copy(alpha = 0.62f)
+                                selected -> PREMIERE_IVORY
+                                hovered -> PREMIERE_STONE.copy(alpha = 0.92f)
+                                else -> PREMIERE_STONE.copy(alpha = 0.66f)
                             },
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -1606,7 +1596,7 @@ private fun PremiereGroupRow(
                         .size(7.dp)
                         .graphicsLayer { alpha = shown() }
                         .clip(CircleShape)
-                        .background(PREMIERE_HOT),
+                        .background(PREMIERE_GOLD),
                 )
             }
         }

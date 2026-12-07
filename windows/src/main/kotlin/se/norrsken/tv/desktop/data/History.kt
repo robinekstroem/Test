@@ -101,6 +101,31 @@ class HistoryStore {
     }
 }
 
+/**
+ * Det man har sett klart, som "MOVIE:källa:id", "EPISODE:källa:id" och
+ * "SERIES:källa:serie-id" (en serie där något avsnitt är sett). Sparas för
+ * sig i %APPDATA%, så att det finns kvar när historiken (de senaste 300) har
+ * gått vidare. Bara id:n, inga adresser.
+ */
+class WatchedStore {
+    private val file: File get() = File(AppDirs.config, "watched.json")
+
+    fun load(): Set<String> = runCatching {
+        val current = file
+        if (!current.isFile) return emptySet()
+        val array = JSONArray(current.readText(Charsets.UTF_8))
+        (0 until array.length()).mapNotNull { index -> array.optString(index, "").ifEmpty { null } }.toHashSet()
+    }.getOrDefault(emptySet())
+
+    fun save(keys: Set<String>) {
+        runCatching {
+            val array = JSONArray()
+            keys.forEach { array.put(it) }
+            writeFileSafely(file, array.toString().toByteArray(Charsets.UTF_8))
+        }
+    }
+}
+
 /** Skriv via en tillfällig fil, så att en krasch aldrig lämnar en halv fil efter sig. */
 internal fun writeFileSafely(target: File, bytes: ByteArray) {
     target.parentFile?.mkdirs()

@@ -516,14 +516,14 @@ fun AppRoot(state: AppState) {
                 PlayerHost(state, collapse = { if (state.footballPreview != null && state.miniPlayer) 1f else collapse.value })
             }
         }
-        // Starten: tv:n slås på medan biblioteket laddas och startsidan ordnas
-        // bakom. Klar när startsidan har sina rader, eller när något annat visas
-        // i stället (inget bibliotek, inställningarna vid första starten).
+        // Starten: rakt in i appen. Det svarta tonar bort på ett ögonblick, och
+        // biblioteket från förra gången fylls i medan man redan är inne; det som
+        // behöver hämtas på nytt hämtas sedan i bakgrunden.
         if (!state.introDone) {
-            val library = state.library
-            val nothing = library.movies.isEmpty() && library.series.isEmpty() && library.channels.isEmpty()
-            val ready = state.homeShown || (!state.loading && (state.screen != Screen.HOME || nothing)) || state.nowPlaying != null
-            StartIntro(state = state, wall = wall, morph = morph, ready = ready, skip = state.introSkipped, onFinished = { state.introDone = true })
+            QuickStart(onFinished = {
+                morph.finish(intro = true)
+                state.introDone = true
+            })
         }
         // Skärmsläckaren, överst: omslagsväggen, brasan eller en scen, det som är valt.
         if (saver.shown) {
@@ -1478,4 +1478,28 @@ private fun Modifier.touchDrawers(state: AppState): Modifier = pointerInput(stat
             }
         }
     }
+}
+
+/** Så länge det svarta tonar bort när appen startar (ms). */
+private const val QUICK_START_MS = 380
+
+/**
+ * Starten: svart som tonar bort direkt när appen har ritat sin första bild,
+ * så att man kommer rakt in, utan att något blixtrar till.
+ */
+@Composable
+private fun QuickStart(onFinished: () -> Unit) {
+    val dark = remember { Animatable(1f) }
+    val finished = rememberUpdatedState(onFinished)
+    LaunchedEffect(Unit) {
+        withFrameNanos { }
+        dark.animateTo(0f, tween(QUICK_START_MS, easing = FastOutSlowInEasing))
+        finished.value()
+    }
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer { alpha = dark.value }
+            .background(Color.Black),
+    )
 }

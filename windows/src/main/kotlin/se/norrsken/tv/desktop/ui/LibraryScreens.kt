@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -357,6 +358,7 @@ fun MoviesScreen(state: AppState) {
                                             },
                                             onActive = { if (!tvLayout) hoveredKey = movie.key },
                                             badge = state.badgeFor(movie),
+                                            watched = state.watchedOf(movie),
                                             showTitle = !tvLayout,
                                         )
                                     }
@@ -404,6 +406,7 @@ fun MoviesScreen(state: AppState) {
                                                     },
                                                     onActive = { if (!tvLayout) hoveredKey = key },
                                                     badge = state.badgeFor(series),
+                                                    watched = state.watchedOf(series),
                                                     showTitle = !tvLayout,
                                                 )
                                             }
@@ -621,7 +624,7 @@ private fun MovieFacts(info: XtreamVodInfo?, swedishPlot: String?) {
                 Text(
                     plot,
                     style = detailPlotStyle(),
-                    color = palette.textPrimary.copy(alpha = 0.88f),
+                    color = palette.textPrimary.copy(alpha = 0.96f),
                     modifier = Modifier.widthIn(max = 780.dp),
                 )
             }
@@ -637,14 +640,14 @@ private fun Credit(label: String, value: String) {
     Row(Modifier.widthIn(max = 780.dp), verticalAlignment = Alignment.Top) {
         Text(
             label.uppercase(),
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp),
-            color = palette.textTertiary,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp, shadow = LEGIBLE_SHADOW),
+            color = if (cinemaOn()) PREMIERE_GOLD else palette.textSecondary,
             modifier = Modifier.width(140.dp).padding(top = 2.dp),
         )
         Text(
             value,
-            style = MaterialTheme.typography.bodyMedium,
-            color = palette.textPrimary.copy(alpha = 0.8f),
+            style = MaterialTheme.typography.bodyMedium.copy(shadow = LEGIBLE_SHADOW),
+            color = palette.textPrimary.copy(alpha = 0.92f),
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
@@ -669,14 +672,15 @@ private fun DetailBackdrop(candidates: List<String>, running: Boolean, modifier:
                 alignment = Alignment.TopCenter,
             )
         }
-        // Mörkt där texten står, bilden fri till höger.
+        // Mörkt där texten står, också där den slutar till höger, och bilden fri längst ut.
         Box(
             Modifier.fillMaxSize().background(
                 Brush.horizontalGradient(
-                    0f to palette.background.copy(alpha = 0.94f),
-                    0.34f to palette.background.copy(alpha = 0.76f),
-                    0.64f to palette.background.copy(alpha = 0.24f),
-                    1f to palette.background.copy(alpha = 0.04f),
+                    0f to palette.background.copy(alpha = 0.95f),
+                    0.4f to palette.background.copy(alpha = 0.86f),
+                    0.62f to palette.background.copy(alpha = 0.6f),
+                    0.82f to palette.background.copy(alpha = 0.22f),
+                    1f to palette.background.copy(alpha = 0.05f),
                 ),
             ),
         )
@@ -695,7 +699,7 @@ private fun DetailBackdrop(candidates: List<String>, running: Boolean, modifier:
     }
 }
 
-/** Titeln när loggan saknas: stor och fet, med en svag skugga mot bilden. Premiär: Jost med rött sken. */
+/** Titeln när loggan saknas: stor och fet, med en svag skugga mot bilden. Premiär: Jost i elfenben. */
 @Composable
 private fun detailTitleStyle(): TextStyle =
     if (cinemaOn()) {
@@ -707,21 +711,24 @@ private fun detailTitleStyle(): TextStyle =
         )
     }
 
-/** Kanten runt omslaget på film- och seriesidan: tunn och ljus, eller rött krom i Premiär. */
+/** Kanten runt omslaget på film- och seriesidan: tunn och ljus, i Premiär som en svag linje i mässing. */
 @Composable
 private fun Modifier.detailFrame(shape: androidx.compose.ui.graphics.Shape): Modifier =
     if (cinemaOn()) {
-        border(2.dp, Brush.linearGradient(PREMIERE_RIM_COLORS), shape)
+        border(1.dp, PREMIERE_GOLD.copy(alpha = 0.45f), shape)
     } else {
         border(1.dp, Color.White.copy(alpha = 0.10f), shape)
     }
 
-/** Handlingen: luftig och lätt att läsa från soffan. */
+/** Handlingen: luftig och lätt att läsa från soffan, med en mjuk skugga mot ljusa bilder. */
 @Composable
 private fun detailPlotStyle(): TextStyle {
     val base = MaterialTheme.typography.bodyLarge
-    return base.copy(lineHeight = base.fontSize * 1.55f)
+    return base.copy(lineHeight = base.fontSize * 1.55f, shadow = LEGIBLE_SHADOW)
 }
+
+/** Skuggan som håller text läsbar ovanpå en bild. */
+private val LEGIBLE_SHADOW = Shadow(Color.Black.copy(alpha = 0.85f), Offset(0f, 1f), 10f)
 
 /** Betyget med en guldstjärna, sedan år, genre och längd, med prickar emellan. */
 @Composable
@@ -746,8 +753,8 @@ private fun DetailFacts(parts: List<String>, rating: Double?) {
             }
             Text(
                 part,
-                style = MaterialTheme.typography.titleSmall,
-                color = palette.textPrimary.copy(alpha = 0.82f),
+                style = MaterialTheme.typography.titleSmall.copy(shadow = LEGIBLE_SHADOW),
+                color = palette.textPrimary.copy(alpha = 0.9f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
@@ -915,6 +922,7 @@ fun SeriesScreen(state: AppState) {
                                         },
                                         onActive = { if (!tvLayout) hoveredKey = item.key },
                                         badge = state.badgeFor(item),
+                                        watched = state.watchedOf(item),
                                         showTitle = !tvLayout,
                                     )
                                 }
@@ -1002,7 +1010,7 @@ internal fun SeriesDetail(state: AppState, series: Series) {
                             Text(
                                 plot,
                                 style = detailPlotStyle(),
-                                color = palette.textPrimary.copy(alpha = 0.88f),
+                                color = palette.textPrimary.copy(alpha = 0.96f),
                                 maxLines = if (all.size > 1) 2 else 4,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.widthIn(max = 780.dp),
@@ -1070,6 +1078,8 @@ private fun EpisodeList(state: AppState, series: Series, episodes: List<XtreamEp
     var season by remember(series.key) { mutableStateOf(started ?: seasons.first()) }
     val shown = remember(episodes, season) { episodes.filter { it.season == season }.sortedBy { it.episode } }
     val listState = rememberLazyListState()
+    // Säsonger där alla avsnitt är sedda.
+    val seenSeasons = seasons.filter { number -> episodes.filter { it.season == number }.all { state.watchedOf(series, it) == 1f } }
 
     Column(Modifier.fillMaxSize()) {
         if (seasons.size > 1) {
@@ -1078,7 +1088,7 @@ private fun EpisodeList(state: AppState, series: Series, episodes: List<XtreamEp
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(seasons, key = { it }) { number ->
-                    Chip("Säsong $number", selected = number == season, onClick = { season = number })
+                    Chip(if (number in seenSeasons) "Säsong $number · sedd" else "Säsong $number", selected = number == season, onClick = { season = number })
                 }
             }
         }
@@ -1094,6 +1104,7 @@ private fun EpisodeList(state: AppState, series: Series, episodes: List<XtreamEp
                         episode,
                         series,
                         aired = state.episodeDates[episode.season to episode.episode],
+                        progress = state.watchedOf(series, episode),
                         onClick = { state.playEpisode(series, episode) },
                     )
                 }
@@ -1103,10 +1114,15 @@ private fun EpisodeList(state: AppState, series: Series, episodes: List<XtreamEp
     }
 }
 
-/** Ett avsnitt: bilden, numret, längden och när det sändes ([aired], från TMDB), namnet och handlingen. */
+/**
+ * Ett avsnitt: bilden, numret, längden och när det sändes ([aired], från TMDB),
+ * namnet och handlingen. [progress]: sett (bock, och bilden tonad), påbörjat
+ * (en linje för hur långt) eller null.
+ */
 @Composable
-private fun EpisodeRow(episode: XtreamEpisode, series: Series, aired: String?, onClick: () -> Unit) {
+private fun EpisodeRow(episode: XtreamEpisode, series: Series, aired: String?, progress: Float?, onClick: () -> Unit) {
     val palette = LocalPalette.current
+    val seen = progress != null && progress >= 1f
     Pressable(onClick = onClick, modifier = Modifier.fillMaxWidth()) { hovered ->
         Row(
             Modifier.fillMaxWidth().padding(10.dp),
@@ -1122,7 +1138,7 @@ private fun EpisodeRow(episode: XtreamEpisode, series: Series, aired: String?, o
             ) {
                 RemoteImage(
                     url = episode.thumbnail ?: series.backdrop,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (seen) 0.5f else 1f },
                     maxSide = 400,
                     placeholder = {
                         Text(
@@ -1140,19 +1156,26 @@ private fun EpisodeRow(episode: XtreamEpisode, series: Series, aired: String?, o
                         Icon(Glyphs.Play, contentDescription = "Spela", tint = Color.White, modifier = Modifier.size(26.dp))
                     }
                 }
+                if (progress != null) WatchedMark(progress)
             }
             Spacer(Modifier.width(18.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val duration = episode.durationSeconds?.takeIf { it > 0 }?.let { " · ${(it + 30) / 60} min" }.orEmpty()
                 val date = airedText(aired)?.let { " · $it" }.orEmpty()
+                val status = when {
+                    seen -> " · Sett"
+                    progress != null -> " · Påbörjat"
+                    else -> ""
+                }
                 Text(
-                    "Avsnitt ${episode.episode}$duration$date",
+                    "Avsnitt ${episode.episode}$duration$date$status",
                     style = MaterialTheme.typography.labelMedium,
                     color = palette.textTertiary,
                 )
                 Text(
                     episode.title.ifBlank { "Avsnitt ${episode.episode}" },
                     style = MaterialTheme.typography.titleSmall,
+                    color = if (seen) palette.textSecondary else Color.Unspecified,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1197,6 +1220,8 @@ internal fun PosterCard(
     badge: String? = null,
     /** Titeln under omslaget. Tv:ns filmer och serier visar den stort ovanför i stället. */
     showTitle: Boolean = true,
+    /** Sett: 1 klart (en bock), däremellan påbörjat (en linje), null inte sett. */
+    watched: Float? = null,
 ) {
     val palette = LocalPalette.current
     var focused by remember { mutableStateOf(false) }
@@ -1229,9 +1254,8 @@ internal fun PosterCard(
         glowing = false,
     ) { hovered ->
         LaunchedEffect(hovered) { if (hovered) onActive() }
-        // Premiär: en ram i rött krom, och ett ljussvep och en stjärnglimt när det blir markerat.
+        // Premiär: en tunn ram i elfenben och ett svagt varmt sken, utan svep och glimtar.
         val cinema = cinemaOn()
-        val chrome = if (cinema) rememberChromeShine(hovered) else null
         // Kristall: ljussvep och en kant som vandrar, i stället för den stilla kanten.
         val shine = if (cinema) null else rememberCardShine(hovered)
         val shape = RoundedCornerShape(10.dp)
@@ -1245,18 +1269,17 @@ internal fun PosterCard(
                     .glow(
                         when {
                             !hovered -> Color.Transparent
-                            chrome != null -> PREMIERE_HOT.copy(alpha = 0.7f * glowAlpha)
+                            cinema -> PREMIERE_IVORY.copy(alpha = 0.18f * glowAlpha)
                             else -> palette.glowOf(glowAlpha)
                         },
                         shape,
                         glowRadius,
                     )
-                    .then(if (hovered && chrome != null) Modifier.chromeGlint(chrome) else Modifier)
                     .clip(shape)
                     .background(palette.surfaceRaised)
-                    .then(if (hovered && shine == null && chrome == null) Modifier.focusRing(palette, ring, shape, ringAlpha) else Modifier)
+                    .then(if (hovered && shine == null && !cinema) Modifier.focusRing(palette, ring, shape, ringAlpha) else Modifier)
                     .then(if (hovered) Modifier.cardShine(shine, palette, ring, shape) else Modifier)
-                    .then(if (hovered && chrome != null) Modifier.chromeFrame(chrome, ring, shape) else Modifier),
+                    .then(if (hovered && cinema) Modifier.cinemaFrame(ring, shape) else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Artwork(
@@ -1275,10 +1298,11 @@ internal fun PosterCard(
                             .padding(horizontal = 6.dp, vertical = 2.dp),
                     ) {
                         // "Ny" och "Nytt avsnitt" i accentfärgen, "4K" i vitt.
-                        val fresh = if (cinema) PREMIERE_PINK else palette.focus
+                        val fresh = if (cinema) PREMIERE_GOLD else palette.focus
                         Text(badge, style = MaterialTheme.typography.labelSmall, color = if (badge.startsWith("Ny")) fresh else Color.White)
                     }
                 }
+                if (watched != null) WatchedMark(watched)
             }
             if (showTitle) {
                 // Alla kort i en rad lika höga: två rader titel och en rad under, också när
@@ -1288,6 +1312,41 @@ internal fun PosterCard(
                 Text(title, style = MaterialTheme.typography.bodyMedium, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(meta.orEmpty(), style = MaterialTheme.typography.labelSmall, color = palette.textTertiary, maxLines = 1)
             }
+        }
+    }
+}
+
+/**
+ * Sett: en bock i en mörk rund bricka uppe i vänstra hörnet. Påbörjat: en
+ * tunn linje längst ner som visar hur långt man kommit.
+ */
+@Composable
+internal fun BoxScope.WatchedMark(progress: Float) {
+    val palette = LocalPalette.current
+    val accent = if (cinemaOn()) PREMIERE_GOLD else palette.focus
+    if (progress >= 1f) {
+        val side = if (tvLayout) 28.dp else 22.dp
+        Box(
+            Modifier
+                .align(Alignment.TopStart)
+                .padding(6.dp)
+                .size(side)
+                .clip(CircleShape)
+                .background(Color.Black.copy(alpha = 0.74f))
+                .border(1.dp, accent.copy(alpha = 0.75f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(Glyphs.Check, contentDescription = "Sett", tint = accent, modifier = Modifier.size(side * 0.62f))
+        }
+    } else {
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(if (tvLayout) 5.dp else 4.dp)
+                .background(Color.Black.copy(alpha = 0.62f)),
+        ) {
+            Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0.03f, 1f)).background(accent))
         }
     }
 }
@@ -1416,7 +1475,7 @@ internal fun SpotlightInfo(state: AppState, kind: String, tmdbId: Int?, title: S
             Text(
                 meta,
                 style = if (tvLayout) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
-                color = if (cinemaOn()) PREMIERE_PINK else palette.focus,
+                color = if (cinemaOn()) PREMIERE_GOLD else palette.focus,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -1689,12 +1748,11 @@ private fun TvLibraryBar(
     ) {
         val cinema = cinemaOn()
         if (cinema) {
-            // Premiär: rubriken i rött krom, som menyns namn.
-            ChromeText(
+            // Premiär: rubriken i elfenben, som menyns namn.
+            PremiereText(
                 title.uppercase(),
                 TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 16.sp, letterSpacing = 3.2.sp),
                 modifier = Modifier.weight(1f, fill = false),
-                glow = 0.6f,
             )
         } else {
             Text(
@@ -1709,7 +1767,7 @@ private fun TvLibraryBar(
         Text(
             position,
             style = MaterialTheme.typography.labelLarge,
-            color = if (cinema) PREMIERE_ROSE.copy(alpha = 0.8f) else palette.textTertiary,
+            color = if (cinema) PREMIERE_STONE.copy(alpha = 0.8f) else palette.textTertiary,
             maxLines = 1,
         )
         Spacer(Modifier.weight(1f))

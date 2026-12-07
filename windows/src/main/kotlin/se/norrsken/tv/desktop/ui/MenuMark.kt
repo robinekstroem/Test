@@ -121,45 +121,30 @@ internal fun rememberMenuLogo(path: String?): MenuLogoState {
  * Tv-märket. Medan bilden läses in står rutan tom, så att märket inte blinkar förbi.
  */
 @Composable
-internal fun PremiereMarkBox(logo: MenuLogoState, phase: State<Float>, emblemSize: TextUnit, modifier: Modifier = Modifier) {
+internal fun PremiereMarkBox(logo: MenuLogoState, emblemSize: TextUnit, modifier: Modifier = Modifier) {
     Box(modifier, contentAlignment = Alignment.CenterStart) {
         val image = logo.image
         when {
-            image != null -> MenuLogoImage(image, phase, Modifier.fillMaxSize())
+            image != null -> MenuLogoImage(image, Modifier.fillMaxSize())
             logo.loading -> Unit
-            else -> PremiereEmblem(phase, emblemSize)
+            else -> PremiereEmblem(emblemSize)
         }
     }
 }
 
 /**
- * Den egna bilden, så stor den får plats utan att beskäras. Samma ljusglimt
- * som över menyns namn sveper över den då och då; bara där bilden syns.
+ * Den egna bilden, så stor den får plats utan att beskäras. Står stilla, som
+ * resten av Premiär.
  */
 @Composable
-internal fun MenuLogoImage(image: ImageBitmap, phase: State<Float>, modifier: Modifier = Modifier) {
+internal fun MenuLogoImage(image: ImageBitmap, modifier: Modifier = Modifier) {
     Image(
         bitmap = image,
         contentDescription = null,
         alignment = Alignment.CenterStart,
         contentScale = ContentScale.Fit,
         filterQuality = FilterQuality.High,
-        modifier = modifier
-            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-            .drawWithContent {
-                drawContent()
-                val p = (phase.value * 4f + 0.15f) % 1f
-                val x = (p * 2.4f - 0.7f) * size.width
-                val slant = size.height
-                drawRect(
-                    Brush.linearGradient(
-                        listOf(Color.Transparent, Color.White.copy(alpha = 0.55f), Color.Transparent),
-                        start = Offset(x - slant, 0f),
-                        end = Offset(x + slant * 0.3f, size.height),
-                    ),
-                    blendMode = BlendMode.SrcAtop,
-                )
-            },
+        modifier = modifier,
     )
 }
 
@@ -170,8 +155,6 @@ internal fun MenuLogoImage(image: ImageBitmap, phase: State<Float>, modifier: Mo
  */
 @Composable
 internal fun PremiereMarkPreview(state: AppState, modifier: Modifier = Modifier) {
-    // Här står ljusglimten utanför bilden och namnet.
-    val phase = remember { mutableFloatStateOf(0.22f) }
     val logo = rememberMenuLogo(if (state.menuMark == MenuMark.OWN) state.menuLogo else null)
     Box(
         modifier
@@ -184,15 +167,15 @@ internal fun PremiereMarkPreview(state: AppState, modifier: Modifier = Modifier)
             state.menuMark == MenuMark.NONE -> Text(
                 "Menyn börjar direkt med raderna",
                 style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 1.6.sp),
-                color = PREMIERE_ROSE.copy(alpha = 0.8f),
+                color = PREMIERE_STONE.copy(alpha = 0.8f),
             )
-            else -> PremiereMarkBox(logo, phase, 40.sp, Modifier.fillMaxWidth().height(92.dp))
+            else -> PremiereMarkBox(logo, 40.sp, Modifier.fillMaxWidth().height(92.dp))
         }
         if (state.menuMark == MenuMark.OWN && state.menuLogo == null) {
             Text(
                 "Ingen bild vald än",
                 style = TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 10.sp, letterSpacing = 1.6.sp),
-                color = PREMIERE_ROSE.copy(alpha = 0.8f),
+                color = PREMIERE_STONE.copy(alpha = 0.8f),
                 modifier = Modifier.align(Alignment.BottomEnd),
             )
         }

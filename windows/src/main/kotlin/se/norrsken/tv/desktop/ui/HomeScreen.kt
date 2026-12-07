@@ -709,6 +709,7 @@ private fun HomeRowView(
                             modifier = focus,
                             onActive = { onActive(item) },
                             badge = state.badgeFor(item.movie),
+                            watched = state.watchedOf(item.movie),
                         )
                     }
                     is SeriesItem -> Box(Modifier.width(cardWidth)) {
@@ -723,6 +724,7 @@ private fun HomeRowView(
                             modifier = focus,
                             onActive = { onActive(item) },
                             badge = state.badgeFor(item.series),
+                            watched = state.watchedOf(item.series),
                         )
                     }
                     is ResumeItem -> {

@@ -333,6 +333,7 @@ internal fun CollectionPage(
                                     modifier = (if (film.key == openedKey) Modifier.focusRequester(restore) else Modifier).then(track),
                                     onActive = { if (!tvLayout) hoveredKey = key },
                                     badge = state.badgeFor(film),
+                                    watched = state.watchedOf(film),
                                     showTitle = !tvLayout,
                                 )
                             } else {

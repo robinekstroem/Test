@@ -205,6 +205,7 @@ fun GenreScreen(state: AppState) {
                                         modifier = entry.mark(item.key),
                                         onFocusChange = { has -> if (has) entry.last = item.key },
                                         badge = state.badgeFor(item),
+                                        watched = state.watchedOf(item),
                                     )
                                 }
                             } else {
@@ -217,6 +218,7 @@ fun GenreScreen(state: AppState) {
                                         modifier = entry.mark(item.key),
                                         onFocusChange = { has -> if (has) entry.last = item.key },
                                         badge = state.badgeFor(item),
+                                        watched = state.watchedOf(item),
                                     )
                                 }
                             }
