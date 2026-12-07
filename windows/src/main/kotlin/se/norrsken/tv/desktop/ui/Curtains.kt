@@ -1,20 +1,26 @@
 package se.norrsken.tv.desktop.ui
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,9 +34,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
+import se.norrsken.tv.desktop.AppState
+import se.norrsken.tv.desktop.player.VideoPlayer
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -41,12 +53,12 @@ import kotlin.math.min
  * (Skia i Windows, OpenGL ES på Shield) i varje bild medan den rör sig.
  *
  * På film- och seriesidorna står ridåerna samlade i kanterna och sidan står
- * mellan dem; de ritas en gång, i två smala ytor. När man öppnar en film eller
- * serie är salongen först mörk, ridån tonar fram stängd och glider sedan isär:
- * tyget samlas i veck vid framkanten och följer med den, resten hänger stilla
- * tills samlingen når fram, och nederkanten släpar efter och gungar till när
- * ridån stannar. Den slutar precis som ridåerna i kanterna, som då tar över.
- * Med ett annat utseende för menyn är sidorna som vanligt.
+ * mellan dem; de ritas en gång, i två smala ytor. När en film eller ett
+ * avsnitt startas drar ridån för framför bilden medan filmen laddar, och när
+ * bilden har kommit glider den isär: tyget samlas i veck vid framkanten och
+ * följer med den, resten hänger stilla tills samlingen når fram, och
+ * nederkanten släpar efter och gungar till när ridån stannar. Ridåerna samlas
+ * utanför bilden, som på bio. Med ett annat utseende för menyn syns ingen ridå.
  */
 
 /** Den samlade ridåns bredd nedtill, där den är bredast. Sidan flyttas in så mycket. */
@@ -62,11 +74,9 @@ private val THEATRE_DARK = Color(0xFF070203)
 /** Så länge salongen tonas upp när ridån syns (ms): under tiden ridån står stängd. */
 private const val LIGHTS_UP_MS = 320
 
-/** Kommer ingen bild av ridån på så här länge (ingen OpenGL) står sidan fri. */
+/** Kommer ingen bild av ridån på så här länge (ingen OpenGL) går mörkret bort ändå. */
 private const val START_TIMEOUT_MS = 900L
 
-/** Så länge den som rört sig väntar på att ridåerna i kanterna ska ritas. */
-private const val STRIPS_TIMEOUT_MS = 1_200L
 
 /**
  * Ridåns rörelse, räknad en gång (samma som ridaprov.py). Framkanten upptill
@@ -148,11 +158,17 @@ internal object CurtainMotion {
 
 /**
  * En ridå som öppnas ([opening]) eller står samlad i kanterna. Tiden börjar när
- * första bilden är ritad, i den tråd som ritar. [fixed]: förhandsbilderna, stilla där.
+ * första bilden är ritad, i den tråd som ritar. [gated]: ridån står stängd tills
+ * [release] (filmen har börjat), och glider sedan isär. [fixed]: förhandsbilderna,
+ * stilla där.
  */
-internal class CurtainFx(val opening: Boolean, private val fixed: Float? = null) {
+internal class CurtainFx(val opening: Boolean, private val fixed: Float? = null, gated: Boolean = false) {
     @Volatile
     private var start = 0L
+
+    /** -1: går av sig själv från första bilden. 0: väntar på [release]. Annars: när den släpptes. */
+    @Volatile
+    private var go = if (gated) 0L else -1L
 
     @Volatile
     private var finished = !opening
@@ -162,18 +178,31 @@ internal class CurtainFx(val opening: Boolean, private val fixed: Float? = null)
         if (start == 0L) start = nanos
     }
 
+    /** Filmen har börjat: ridån går upp nu. */
+    fun release(nanos: Long) {
+        if (go == 0L) go = nanos
+    }
+
     /** Hoppar till slutet: ridån står samlad i kanterna. */
     fun finish() {
         finished = true
     }
 
-    private fun seconds(nanos: Long): Float = if (start == 0L) 0f else ((nanos - start).coerceAtLeast(0L) / 1e9).toFloat()
+    /** Sekunder in i rörelsen, eller null medan den väntar. */
+    private fun seconds(nanos: Long): Float? {
+        val from = when {
+            go > 0L -> go
+            go == 0L -> return null
+            else -> start
+        }
+        return if (from == 0L) 0f else ((nanos - from).coerceAtLeast(0L) / 1e9).toFloat()
+    }
 
-    fun open(nanos: Long): Float = fixed ?: if (finished) 1f else CurtainMotion.top(seconds(nanos))
+    fun open(nanos: Long): Float = fixed ?: if (finished) 1f else seconds(nanos)?.let { CurtainMotion.top(it) } ?: 0f
 
-    fun lag(nanos: Long): Float = if (fixed != null || finished) 0f else CurtainMotion.lag(seconds(nanos))
+    fun lag(nanos: Long): Float = if (fixed != null || finished) 0f else seconds(nanos)?.let { CurtainMotion.lag(it) } ?: 0f
 
-    fun done(nanos: Long): Boolean = fixed == null && (finished || (start != 0L && seconds(nanos) >= CurtainMotion.doneSeconds))
+    fun done(nanos: Long): Boolean = fixed == null && (finished || (seconds(nanos)?.let { it >= CurtainMotion.doneSeconds } ?: false))
 }
 
 /** Var en yta med ridån ligger på sidan och hur bred den samlade ridån är nedtill, i bildpunkter. */
@@ -185,15 +214,11 @@ internal var curtainPreviewOpen: Float? = null
 
 /**
  * Premiär: sidan mellan ridåerna. Innehållet flyttas in och ridåerna står
- * samlade i kanterna. [opening]: salongen är mörk när sidan visas, ridån tonar
- * fram stängd och glider isär. [paused]: något spelas över sidan, ridån står
- * då genast öppen. Med ett annat utseende bara en vanlig ruta.
+ * samlade i kanterna. Med ett annat utseende bara en vanlig ruta.
  */
 @Composable
 internal fun BetweenCurtains(
     modifier: Modifier = Modifier,
-    opening: Boolean = false,
-    paused: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     if (!cinemaOn()) {
@@ -206,7 +231,7 @@ internal fun BetweenCurtains(
         Box(Modifier.fillMaxSize().padding(horizontal = drape), content = content)
         if (constraints.hasBoundedWidth && constraints.hasBoundedHeight && constraints.maxWidth > 0 && constraints.maxHeight > 0) {
             val stack = with(LocalDensity.current) { drape.toPx() }
-            CurtainLayers(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), stack, opening, paused)
+            EdgeDrapes(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), stack)
         }
     }
 }
@@ -224,88 +249,149 @@ private fun BoxScope.DrapeShadows(drape: Dp) {
     )
 }
 
+/** Ridåerna samlade i kanterna, i två smala ytor som ritas en gång. */
 @Composable
-private fun BoxScope.CurtainLayers(width: Float, height: Float, stack: Float, opening: Boolean, paused: Boolean) {
-    val whole = CurtainPage(0f, 0f, width, height, stack)
-    // Förhandsbilderna: ridån stilla mitt i rörelsen.
-    val preview = if (SceneClock.frozen && opening) curtainPreviewOpen else null
-    if (preview != null) {
-        val fx = remember { CurtainFx(opening = true, fixed = preview) }
-        CurtainView(fx, whole, Modifier.matchParentSize(), running = false, onDrawn = {})
-        return
-    }
-    val moving = remember { opening && !SceneClock.frozen }
-    val fx = remember { CurtainFx(opening = moving) }
-    // Ridån har stannat (eller får inte röra sig): ridåerna i kanterna tar över.
-    var settled by remember { mutableStateOf(!moving) }
-    var movingDrawn by remember { mutableStateOf(false) }
-    var stripsDrawn by remember { mutableIntStateOf(0) }
-    // Den som rörde sig är borta: bara ridåerna i kanterna är kvar.
-    var gone by remember { mutableStateOf(!moving) }
+private fun BoxScope.EdgeDrapes(width: Float, height: Float, stack: Float) {
+    val still = remember { CurtainFx(opening = false) }
+    val strip = min(ceil(stack + SHADOW_REACH * height + 2f), ceil(width / 2f))
+    val stripWidth = with(LocalDensity.current) { strip.toDp() }
+    CurtainView(
+        still,
+        CurtainPage(0f, 0f, width, height, stack),
+        Modifier.align(Alignment.CenterStart).width(stripWidth).fillMaxHeight(),
+        running = false,
+        onDrawn = {},
+    )
+    CurtainView(
+        still,
+        CurtainPage(width - strip, 0f, width, height, stack),
+        Modifier.align(Alignment.CenterEnd).width(stripWidth).fillMaxHeight(),
+        running = false,
+        onDrawn = {},
+    )
+}
 
-    LaunchedEffect(paused) {
-        if (paused && !settled) {
-            fx.finish()
-            settled = true
-        }
-    }
-    if (moving) {
-        LaunchedEffect(Unit) {
-            val started = withTimeoutOrNull(START_TIMEOUT_MS) {
-                while (!movingDrawn) withFrameNanos { }
-                true
-            }
-            if (started == null) {
-                fx.finish()
-                settled = true
-                gone = true
-                return@LaunchedEffect
-            }
-            while (!fx.done(System.nanoTime())) withFrameNanos { }
-            settled = true
-        }
-        LaunchedEffect(settled) {
-            if (!settled || gone) return@LaunchedEffect
-            withTimeoutOrNull(STRIPS_TIMEOUT_MS) {
-                while (stripsDrawn < 2) withFrameNanos { }
-            }
-            // En bild till, så att ridåerna i kanterna säkert syns innan den andra försvinner.
-            withFrameNanos { }
-            gone = true
-        }
-    }
+/** Den tomma spelaren när förhandsbilderna inte har någon. */
+private val NO_STATUS = kotlinx.coroutines.flow.MutableStateFlow(VideoPlayer.Status())
 
-    if (settled) {
-        val still = remember { CurtainFx(opening = false) }
-        val strip = min(ceil(stack + SHADOW_REACH * height + 2f), ceil(width / 2f))
-        val stripWidth = with(LocalDensity.current) { strip.toDp() }
-        CurtainView(
-            still,
-            CurtainPage(0f, 0f, width, height, stack),
-            Modifier.align(Alignment.CenterStart).width(stripWidth).fillMaxHeight(),
-            running = false,
-            onDrawn = { stripsDrawn++ },
-        )
-        CurtainView(
-            still,
-            CurtainPage(width - strip, 0f, width, height, stack),
-            Modifier.align(Alignment.CenterEnd).width(stripWidth).fillMaxHeight(),
-            running = false,
-            onDrawn = { stripsDrawn++ },
-        )
-    }
-    if (!gone) {
-        CurtainView(fx, whole, Modifier.matchParentSize(), running = !settled, onDrawn = { movingDrawn = true })
-    }
-    if (moving) {
-        // Salongen är mörk tills ridån syns, och tonas sedan upp.
-        val dark = remember { Animatable(1f) }
-        LaunchedEffect(movingDrawn, gone) {
-            if (movingDrawn || gone) dark.animateTo(0f, tween(LIGHTS_UP_MS))
+/**
+ * Premiär: ridån framför bilden när en film eller ett avsnitt startas (se
+ * AppState.curtainCall). Läggs ovanpå spelaren. Inget när spelaren ligger i
+ * hörnet, eller när ridån redan gått upp.
+ */
+@Composable
+internal fun PlayerCurtain(state: AppState) {
+    val call = state.curtainCall
+    if (call == 0 || state.curtainDone >= call || state.nowPlaying == null || state.miniPlayer) return
+    key(call) { CurtainCall(state, call) }
+}
+
+/**
+ * Ridån för en start: salongen mörk tills ridån syns, ridån stängd medan
+ * filmen laddar (titeln tonar fram på den om det dröjer), och isär när bilden
+ * har kommit — eller när filmen inte gick att starta, så att felet syns.
+ * Ridåerna samlas utanför bilden; när de stannat tonas det sista bort.
+ */
+@Composable
+private fun CurtainCall(state: AppState, call: Int) {
+    val density = LocalDensity.current
+    val stackDp = drapeWidth()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight || constraints.maxWidth <= 0 || constraints.maxHeight <= 0) return@BoxWithConstraints
+        val width = constraints.maxWidth.toFloat()
+        val height = constraints.maxHeight.toFloat()
+        val stack = with(density) { stackDp.toPx() }
+        // Scenen är bredare än bilden: ridåerna samlas utanför, med skuggan.
+        val margin = stack + 0.05f * height
+        val page = CurtainPage(margin, 0f, width + 2f * margin, height, stack)
+        val preview = if (SceneClock.frozen) curtainPreviewOpen else null
+        val fx = remember { CurtainFx(opening = true, fixed = preview, gated = true) }
+        var drawn by remember { mutableStateOf(false) }
+        var released by remember { mutableStateOf(preview != null) }
+        var stopped by remember { mutableStateOf(false) }
+        val fade = remember { Animatable(1f) }
+
+        val raw by (state.videoPlayer?.status ?: NO_STATUS).collectAsState()
+        val status = raw.takeIf { it.session == state.playbackSession }
+        val ready = status != null && status.hasVideo && (status.phase == VideoPlayer.Phase.PLAYING || status.phase == VideoPlayer.Phase.PAUSED)
+        val failed = state.playerError != null || status?.phase == VideoPlayer.Phase.ERROR || status?.phase == VideoPlayer.Phase.ENDED
+        LaunchedEffect(ready, failed) {
+            if (!released && (ready || failed)) {
+                fx.release(System.nanoTime())
+                released = true
+            }
         }
-        val shown by remember { derivedStateOf { dark.value > 0f } }
-        if (shown) {
-            Box(Modifier.matchParentSize().graphicsLayer { alpha = dark.value }.background(THEATRE_DARK))
+        if (preview == null) {
+            LaunchedEffect(Unit) {
+                // Kommer filmen aldrig i gång går ridån upp ändå efter en stund.
+                withTimeoutOrNull(MAX_CLOSED_MS) { while (!released) withFrameNanos { } }
+                if (!released) {
+                    fx.release(System.nanoTime())
+                    released = true
+                }
+                while (!fx.done(System.nanoTime())) withFrameNanos { }
+                stopped = true
+                fade.animateTo(0f, tween(FADE_OUT_MS))
+                state.curtainFinished(call)
+            }
+        }
+        // Försvinner ridån av något annat skäl (Tillbaka, bilden till hörnet, helskärm
+        // i ett annat fönster) kommer den inte tillbaka för samma start.
+        DisposableEffect(call) {
+            onDispose { state.curtainFinished(call) }
+        }
+        Box(Modifier.matchParentSize().graphicsLayer { alpha = fade.value }) {
+            // Stängd ritas den en gång; den ritas i varje bild först när den rör sig.
+            CurtainView(fx, page, Modifier.matchParentSize(), running = preview == null && released && !stopped, onDrawn = { drawn = true })
+            // Titeln på ridån medan filmen laddar, om det dröjer.
+            val title = state.nowPlaying?.title
+            if (preview == null && title != null) CurtainTitle(title, waiting = !released)
+            // Salongen är mörk tills ridån syns, och tonas sedan upp.
+            val dark = remember { Animatable(if (preview != null) 0f else 1f) }
+            LaunchedEffect(drawn) {
+                if (drawn) dark.animateTo(0f, tween(LIGHTS_UP_MS))
+            }
+            LaunchedEffect(Unit) {
+                // Ingen bild av ridån (ingen OpenGL): mörkret går bort ändå.
+                delay(START_TIMEOUT_MS)
+                dark.animateTo(0f, tween(LIGHTS_UP_MS))
+            }
+            val shown by remember { derivedStateOf { dark.value > 0f } }
+            if (shown) {
+                Box(Modifier.matchParentSize().graphicsLayer { alpha = dark.value }.background(THEATRE_DARK))
+            }
         }
     }
 }
+
+/** Filmens namn mitt på ridån medan den laddar: tonar fram om det dröjer, och bort när ridån går upp. */
+@Composable
+private fun BoxScope.CurtainTitle(title: String, waiting: Boolean) {
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        delay(TITLE_AFTER_MS)
+        late = true
+    }
+    val alpha by animateFloatAsState(if (waiting && late) 1f else 0f, tween(420), label = "ridå-titel")
+    if (alpha <= 0.001f) return
+    Column(
+        Modifier.align(Alignment.Center).graphicsLayer { this.alpha = alpha },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PremiereText(
+            title.uppercase(java.util.Locale.forLanguageTag("sv-SE")),
+            TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = if (tvLayout) 30.sp else 24.sp, letterSpacing = 6.sp),
+        )
+        Spacer(Modifier.height(14.dp))
+        Box(Modifier.width(120.dp).height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, PREMIERE_GOLD, Color.Transparent))))
+    }
+}
+
+/** Så länge ridån står stängd som längst om filmen inte kommer i gång (ms). */
+private const val MAX_CLOSED_MS = 15_000L
+
+/** Titeln tonar fram på ridån om filmen inte börjat så här snabbt (ms). */
+private const val TITLE_AFTER_MS = 900L
+
+/** Det sista av ridån och skuggan tonas bort så här fort när den stannat (ms). */
+private const val FADE_OUT_MS = 380

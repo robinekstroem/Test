@@ -12,7 +12,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.ComposeWindow
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.DpSize
@@ -26,6 +29,7 @@ import se.norrsken.tv.desktop.platform.WindowsIntegration
 import se.norrsken.tv.desktop.player.VlcRuntime
 import se.norrsken.tv.desktop.ui.AppRoot
 import se.norrsken.tv.desktop.ui.Glyphs
+import se.norrsken.tv.desktop.ui.PlayerCurtain
 import se.norrsken.tv.desktop.ui.PlayerScreen
 import se.norrsken.tv.desktop.ui.TvTheme
 import java.awt.Dimension
@@ -158,7 +162,11 @@ private fun FullscreenPlayer(state: AppState, owner: ComposeWindow?) {
             window.requestFocus()
         }
         TvTheme(state.theme, translucent = state.backgrounds.isNotEmpty()) {
-            PlayerScreen(state)
+            Box(Modifier.fillMaxSize()) {
+                PlayerScreen(state)
+                // Premiär: ridån framför bilden när en film startar, också i helskärm.
+                PlayerCurtain(state)
+            }
         }
     }
 }

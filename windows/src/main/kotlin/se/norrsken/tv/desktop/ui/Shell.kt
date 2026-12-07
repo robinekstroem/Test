@@ -514,6 +514,8 @@ fun AppRoot(state: AppState) {
             } else {
                 // Fotbollens förhandsvisning börjar i hörnet, utan att först fylla skärmen.
                 PlayerHost(state, collapse = { if (state.footballPreview != null && state.miniPlayer) 1f else collapse.value })
+                // Premiär: ridån framför bilden när en film startar, tills filmen börjat.
+                PlayerCurtain(state)
             }
         }
         // Starten: rakt in i appen. Det svarta tonar bort på ett ögonblick, och

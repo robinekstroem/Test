@@ -457,8 +457,8 @@ internal fun MovieDetail(state: AppState, movie: Movie) {
     }
     TvFocusFallback { runCatching { playFocus.requestFocus() }.isSuccess }
 
-    // Premiär: ridån glider isär när filmen öppnas och står sedan samlad i kanterna.
-    BetweenCurtains(Modifier.fillMaxSize(), opening = true, paused = state.nowPlaying != null && !state.miniPlayer) {
+    // Premiär: sidan står mellan ridåerna, samlade i kanterna. Ridån går upp när filmen startar.
+    BetweenCurtains(Modifier.fillMaxSize()) {
         // Bilden över hela skärmen, i full storlek: TMDB:s först, den är skarpast.
         DetailBackdrop(
             candidates = listOfNotNull(
@@ -950,8 +950,8 @@ internal fun SeriesDetail(state: AppState, series: Series) {
         }
     }
     TvFocusFallback { runCatching { primaryFocus.requestFocus() }.isSuccess }
-    // Premiär: ridån glider isär när serien öppnas och står sedan samlad i kanterna.
-    BetweenCurtains(Modifier.fillMaxSize(), opening = true, paused = state.nowPlaying != null && !state.miniPlayer) {
+    // Premiär: sidan står mellan ridåerna, samlade i kanterna. Ridån går upp när ett avsnitt startar.
+    BetweenCurtains(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize()) {
             // Huvudet: bakgrundsbild tonad mot svart, omslag och fakta.
             Box(Modifier.fillMaxWidth().height(if (all.size > 1) 400.dp else 350.dp)) {

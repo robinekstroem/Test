@@ -2483,6 +2483,11 @@ class AppState {
         loading = false
     }
 
+    /** Förhandsbilder: ridån framför spelaren, som när en film just startats. */
+    internal fun previewCurtain() {
+        curtainCall++
+    }
+
     /** Förhandsbilder: avsnitten i den öppna serien, utan att något hämtas. */
     internal fun previewEpisodes(list: List<XtreamEpisode>) {
         episodesJob?.cancel()
@@ -3749,6 +3754,10 @@ class AppState {
             expandPlayer()
             return
         }
+        // Premiär: ridån går upp framför bilden när en film eller ett avsnitt startar
+        // från sidorna — inte vid ett nytt försök, inte i hörnet och inte när nästa
+        // avsnitt startas mitt i tittandet.
+        if (!preview && !again && !item.live && menuStyle == MenuStyle.PREMIERE && (current == null || miniPlayer || current.live)) curtainCall++
         // Det som spelades nyss: spara hur långt man kom innan det byts.
         savePosition()
         historyJob?.cancel()
@@ -3840,6 +3849,8 @@ class AppState {
     }
 
     fun closePlayer() {
+        // En ridå som inte hunnit gå upp ska inte komma fram nästa gång spelaren visas.
+        curtainDone = curtainCall
         savePosition()
         historyJob?.cancel()
         playbackJob?.cancel()
@@ -4398,6 +4409,22 @@ class AppState {
     fun pausePlayback() {
         val player = videoPlayer ?: return
         if (player.status.value.phase == VideoPlayer.Phase.PLAYING) player.togglePause()
+    }
+
+    // --- Ridån framför bilden --------------------------------------------------------
+
+    /**
+     * Premiär: ökar när en film eller ett avsnitt startas så att ridån ska gå upp
+     * framför bilden (se launchPlayback). [curtainDone]: den senaste som gått upp.
+     */
+    var curtainCall by mutableStateOf(0)
+        private set
+    var curtainDone by mutableStateOf(0)
+        private set
+
+    /** Ridån för start nummer [call] har gått upp (eller behövs inte längre). */
+    fun curtainFinished(call: Int) {
+        if (call > curtainDone) curtainDone = call
     }
 
     // --- Sett --------------------------------------------------------------------------

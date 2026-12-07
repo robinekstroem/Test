@@ -57,6 +57,7 @@ import se.norrsken.tv.desktop.ui.FireFxView
 import se.norrsken.tv.desktop.ui.MenuStyle
 import se.norrsken.tv.desktop.ui.MenuStyleChooser
 import se.norrsken.tv.desktop.ui.PremiereMarkCard
+import se.norrsken.tv.desktop.ui.PlayerCurtain
 import se.norrsken.tv.desktop.ui.curtainPreviewOpen
 import se.norrsken.tv.desktop.data.IntroReelItem
 import androidx.compose.foundation.background
@@ -1028,24 +1029,31 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             settleMs = 3_500L,
             content = app,
         ),
-        // Ridån mitt i rörelsen när filmen öppnas (stilla, som i appen när den glidit en bit isär).
+        // Ridån framför bilden när en film just startats, mitt i rörelsen.
         Scene(
-            "film-premiar-rida",
+            "spelare-premiar-rida",
             before = {
                 state.closeMovie()
-                screen(Screen.MOVIES)()
                 state.selectMenuStyle(MenuStyle.PREMIERE)
-                TvNav.drawer = TvDrawer.NONE
                 curtainPreviewOpen = 0.4f
-                state.showMovie(movie)
+                state.previewPlayer(film)
+                state.previewCurtain()
             },
             settleMs = 2_500L,
-            content = app,
+            content = {
+                TvTheme(state.theme) {
+                    Box(Modifier.fillMaxSize()) {
+                        PlayerLayers(state, collapse = 0f, highlighted = false, staged = false, still = PlayerStill(filmStatus, frame))
+                        PlayerCurtain(state)
+                    }
+                }
+            },
         ),
         Scene(
             "serie-premiar",
             before = {
                 curtainPreviewOpen = null
+                state.curtainFinished(state.curtainCall)
                 state.closeMovie()
                 screen(Screen.SERIES)()
                 state.selectMenuStyle(MenuStyle.PREMIERE)
