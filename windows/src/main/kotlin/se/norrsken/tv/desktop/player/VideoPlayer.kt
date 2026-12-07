@@ -81,6 +81,8 @@ class VideoPlayer(factory: MediaPlayerFactory) {
         /** Bildens upplösning som den kommer från VLC. */
         val videoWidth: Int = 0,
         val videoHeight: Int = 0,
+        /** Tv:n byter läge för HDR (Shield). Här visas HDR som vanlig bild, så inget byter läge. */
+        val hdr: Boolean = false,
     )
 
     private val executor = Executors.newSingleThreadExecutor { runnable ->

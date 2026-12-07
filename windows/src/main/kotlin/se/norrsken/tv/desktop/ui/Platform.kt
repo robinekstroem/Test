@@ -430,11 +430,12 @@ internal fun StadiumView(fx: StadiumFx, modifier: Modifier, running: Boolean = t
 /**
  * Ridån i Premiär ([fx]) i ytan, som ligger på sidan där [page] säger: Skia kör
  * rida.agsl på grafikkortet i varje bildruta medan [running], annars en gång.
+ * [light] betyder inget här (Shield ritar då ridån lättare, över HDR).
  * [onDrawn] körs när första bilden är ritad. Kan Skia inte bygga skuggaren syns
  * det som ligger under.
  */
 @Composable
-internal fun CurtainView(fx: CurtainFx, page: CurtainPage, modifier: Modifier, running: Boolean, onDrawn: () -> Unit) {
+internal fun CurtainView(fx: CurtainFx, page: CurtainPage, modifier: Modifier, running: Boolean, light: Boolean, onDrawn: () -> Unit) {
     val holder = remember { ShaderHolder.create("rida", SceneShaders.RIDA_SKSL) }
     DisposableEffect(holder) {
         onDispose { holder?.close() }
@@ -450,11 +451,12 @@ internal fun CurtainView(fx: CurtainFx, page: CurtainPage, modifier: Modifier, r
         val height = size.height
         val nanos = frame.longValue
         fx.begin(nanos)
+        fx.advance(nanos)
         val paint = holder?.paint { b ->
             b.uniform("uRes", width, height)
             b.uniform("uFrame", page.x, page.y, page.width, page.height)
-            b.uniform("uOpen", fx.open(nanos))
-            b.uniform("uLag", fx.lag(nanos))
+            b.uniform("uOpen", fx.open())
+            b.uniform("uLag", fx.lag())
             b.uniform("uStack", page.stack)
         } ?: return@Canvas
         if (width > 0f && height > 0f) {

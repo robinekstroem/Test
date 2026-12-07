@@ -81,6 +81,8 @@ class VideoPlayer(@Suppress("UNUSED_PARAMETER") engine: PlayerEngine) {
         val subtitleTrack: Int = -1,
         val videoWidth: Int = 0,
         val videoHeight: Int = 0,
+        /** Bilden är HDR eller Dolby Vision: tv:n byter läge när den börjar, och kan bli svart en stund. */
+        val hdr: Boolean = false,
     )
 
     /** Det gränssnittet behåller mellan fönster. Bara UI-tråden rör det. */
@@ -392,7 +394,18 @@ class VideoPlayer(@Suppress("UNUSED_PARAMETER") engine: PlayerEngine) {
             subtitleTrack = subtitleTrack,
             videoWidth = p.videoSize.width,
             videoHeight = p.videoSize.height,
+            hdr = isHdr(p.videoFormat),
         )
+    }
+
+    /** HDR10, HLG eller Dolby Vision, efter hur bilden är kodad. */
+    private fun isHdr(format: androidx.media3.common.Format?): Boolean {
+        if (format == null) return false
+        if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) return true
+        val codecs = format.codecs.orEmpty()
+        if (codecs.startsWith("dvh") || codecs.startsWith("dva")) return true
+        val transfer = format.colorInfo?.colorTransfer
+        return transfer == C.COLOR_TRANSFER_ST2084 || transfer == C.COLOR_TRANSFER_HLG
     }
 
     private fun readTracks(tracks: Tracks) {

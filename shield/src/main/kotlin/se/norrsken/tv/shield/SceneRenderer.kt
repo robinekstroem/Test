@@ -43,8 +43,11 @@ internal sealed class GlContent {
     /** Fotbollssidans kväll i Midnatt: strålkastarna, dammet och blixtarna. */
     data class Stadium(val fx: StadiumFx) : GlContent()
 
-    /** Ridån i Premiär: genomskinligt utanför tyget. [page]: var ytan ligger på sidan. */
-    data class Curtain(val fx: CurtainFx, val page: CurtainPage) : GlContent()
+    /**
+     * Ridån i Premiär: genomskinligt utanför tyget. [page]: var ytan ligger på sidan.
+     * [light]: över en HDR-bild, ritas i lägre upplösning.
+     */
+    data class Curtain(val fx: CurtainFx, val page: CurtainPage, val light: Boolean = false) : GlContent()
 }
 
 /**
@@ -106,6 +109,8 @@ internal object SceneRenderer {
      */
     private val CURTAIN = listOf(Level(0.6f, 1), Level(0.5f, 1), Level(0.42f, 1), Level(0.42f, 2))
     private val CURTAIN_STILL = listOf(Level(1f, 1))
+    /** Över en HDR-bild: Shield och tv:n har mer att göra, ridån tar mindre men går lika mjukt. */
+    private val CURTAIN_LIGHT = listOf(Level(0.45f, 1), Level(0.38f, 1), Level(0.38f, 2))
 
     private fun levels(content: GlContent): List<Level> = when (content) {
         is GlContent.Scene -> when (content.look) {
@@ -120,7 +125,11 @@ internal object SceneRenderer {
             SceneLook.MINI -> SMALL
         }
         is GlContent.Stadium -> STADIUM
-        is GlContent.Curtain -> if (content.fx.opening) CURTAIN else CURTAIN_STILL
+        is GlContent.Curtain -> when {
+            !content.fx.opening -> CURTAIN_STILL
+            content.light -> CURTAIN_LIGHT
+            else -> CURTAIN
+        }
     }
 
     /** Vilken sorts vy, för att komma ihåg vilken nivå som räckte. */
@@ -129,7 +138,11 @@ internal object SceneRenderer {
         is GlContent.Fx -> "gnistor"
         is GlContent.Picture -> "bild-${content.look}"
         is GlContent.Stadium -> "stadion"
-        is GlContent.Curtain -> if (content.fx.opening) "rida" else "rida-kant"
+        is GlContent.Curtain -> when {
+            !content.fx.opening -> "rida-kant"
+            content.light -> "rida-hdr"
+            else -> "rida"
+        }
     }
 
     /** Den nivå som senast räckte för varje sorts vy: nästa vy börjar där. */
@@ -423,13 +436,14 @@ internal object SceneRenderer {
                     val fx = content.fx
                     val page = content.page
                     fx.begin(nanos)
+                    fx.advance(nanos)
                     // Sidan i ytans bildpunkter: ytan kan vara ritad i lägre upplösning.
                     val sx = w / target.width
                     val sy = h / target.height
                     GLES30.glUniform2f(p.loc("uRes"), w, h)
                     GLES30.glUniform4f(p.loc("uFrame"), page.x * sx, page.y * sy, page.width * sx, page.height * sy)
-                    GLES30.glUniform1f(p.loc("uOpen"), fx.open(nanos))
-                    GLES30.glUniform1f(p.loc("uLag"), fx.lag(nanos))
+                    GLES30.glUniform1f(p.loc("uOpen"), fx.open())
+                    GLES30.glUniform1f(p.loc("uLag"), fx.lag())
                     GLES30.glUniform1f(p.loc("uStack"), page.stack * sx)
                 }
             }

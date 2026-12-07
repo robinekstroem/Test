@@ -519,14 +519,15 @@ private const val STADIUM_FADE_MS = 220
 /**
  * Ridån i Premiär ([fx]) i ytan, som ligger på sidan där [page] säger: OpenGL ES
  * ritar rida.agsl i en genomskinlig TextureView, i varje bild medan [running],
- * annars en gång. [onDrawn] körs när första bilden är ritad.
+ * annars en gång. [light]: över en HDR-bild, där tv:n och Shield har mer att
+ * göra — ridån ritas då i lägre upplösning. [onDrawn] körs när första bilden är ritad.
  */
 @Composable
-internal fun CurtainView(fx: CurtainFx, page: CurtainPage, modifier: Modifier, running: Boolean, onDrawn: () -> Unit) {
+internal fun CurtainView(fx: CurtainFx, page: CurtainPage, modifier: Modifier, running: Boolean, light: Boolean, onDrawn: () -> Unit) {
     val link = remember { SceneLink() }
     val drawn = androidx.compose.runtime.rememberUpdatedState(onDrawn)
     link.onStarted = { drawn.value() }
-    SideEffect { link.update(GlContent.Curtain(fx, page), running) }
+    SideEffect { link.update(GlContent.Curtain(fx, page, light), running) }
     AndroidView(
         factory = { context ->
             android.view.TextureView(context).also {

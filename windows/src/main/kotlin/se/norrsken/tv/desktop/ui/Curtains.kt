@@ -157,10 +157,13 @@ internal object CurtainMotion {
 }
 
 /**
- * En ridå som öppnas ([opening]) eller står samlad i kanterna. Tiden börjar när
- * första bilden är ritad, i den tråd som ritar. [gated]: ridån står stängd tills
- * [release] (filmen har börjat), och glider sedan isär. [fixed]: förhandsbilderna,
- * stilla där.
+ * En ridå som öppnas ([opening]) eller står samlad i kanterna. [gated]: ridån
+ * står stängd tills [release] (filmen har börjat), och glider sedan isär.
+ * [fixed]: förhandsbilderna, stilla där.
+ *
+ * Rörelsen har sin egen tid, som går fram med bilderna som ritas ([advance]):
+ * stannar bilden en stund — tv:n byter till HDR, eller systemet tar en paus —
+ * står ridån still och fortsätter sedan mjukt, i stället för att hoppa.
  */
 internal class CurtainFx(val opening: Boolean, private val fixed: Float? = null, gated: Boolean = false) {
     @Volatile
@@ -172,6 +175,13 @@ internal class CurtainFx(val opening: Boolean, private val fixed: Float? = null,
 
     @Volatile
     private var finished = !opening
+
+    /** Sekunder in i rörelsen. Bara tråden som ritar ändrar den. */
+    @Volatile
+    private var clock = 0f
+
+    @Volatile
+    private var lastFrame = 0L
 
     /** Första bilden ritas nu ([nanos], System.nanoTime). */
     fun begin(nanos: Long) {
@@ -188,22 +198,39 @@ internal class CurtainFx(val opening: Boolean, private val fixed: Float? = null,
         finished = true
     }
 
-    /** Sekunder in i rörelsen, eller null medan den väntar. */
-    private fun seconds(nanos: Long): Float? {
+    /** En bild ritas vid [nanos]: rörelsen går fram så långt, men högst [MAX_STEP_SECONDS] per bild. */
+    fun advance(nanos: Long) {
         val from = when {
             go > 0L -> go
-            go == 0L -> return null
+            go == 0L -> return
             else -> start
         }
-        return if (from == 0L) 0f else ((nanos - from).coerceAtLeast(0L) / 1e9).toFloat()
+        if (from == 0L) return
+        val last = lastFrame
+        if (last != 0L && nanos > last) clock += min((nanos - last) / 1e9f, MAX_STEP_SECONDS)
+        if (nanos > last) lastFrame = nanos
     }
 
-    fun open(nanos: Long): Float = fixed ?: if (finished) 1f else seconds(nanos)?.let { CurtainMotion.top(it) } ?: 0f
+    fun open(): Float = fixed ?: if (finished) 1f else CurtainMotion.top(clock)
 
-    fun lag(nanos: Long): Float = if (fixed != null || finished) 0f else seconds(nanos)?.let { CurtainMotion.lag(it) } ?: 0f
+    fun lag(): Float = if (fixed != null || finished) 0f else CurtainMotion.lag(clock)
 
-    fun done(nanos: Long): Boolean = fixed == null && (finished || (seconds(nanos)?.let { it >= CurtainMotion.doneSeconds } ?: false))
+    /**
+     * Har stannat och slutat gunga. Ritas inga bilder alls (något har gått fel)
+     * räknas den som klar en stund efter att den borde ha varit det.
+     */
+    fun done(now: Long): Boolean = fixed == null && (
+        finished ||
+            clock >= CurtainMotion.doneSeconds ||
+            (go > 0L && (now - go) / 1e9f > CurtainMotion.doneSeconds + SAFETY_SECONDS)
+        )
 }
+
+/** Mest så här mycket av rörelsen per ritad bild (s): en tjugondels sekund. */
+private const val MAX_STEP_SECONDS = 0.05f
+
+/** Så länge efter den borde ha stannat räknas ridån som klar även om inget ritas (s). */
+private const val SAFETY_SECONDS = 6f
 
 /** Var en yta med ridån ligger på sidan och hur bred den samlade ridån är nedtill, i bildpunkter. */
 internal data class CurtainPage(val x: Float, val y: Float, val width: Float, val height: Float, val stack: Float)
@@ -260,6 +287,7 @@ private fun BoxScope.EdgeDrapes(width: Float, height: Float, stack: Float) {
         CurtainPage(0f, 0f, width, height, stack),
         Modifier.align(Alignment.CenterStart).width(stripWidth).fillMaxHeight(),
         running = false,
+        light = false,
         onDrawn = {},
     )
     CurtainView(
@@ -267,6 +295,7 @@ private fun BoxScope.EdgeDrapes(width: Float, height: Float, stack: Float) {
         CurtainPage(width - strip, 0f, width, height, stack),
         Modifier.align(Alignment.CenterEnd).width(stripWidth).fillMaxHeight(),
         running = false,
+        light = false,
         onDrawn = {},
     )
 }
@@ -315,11 +344,14 @@ private fun CurtainCall(state: AppState, call: Int) {
         val status = raw.takeIf { it.session == state.playbackSession }
         val ready = status != null && status.hasVideo && (status.phase == VideoPlayer.Phase.PLAYING || status.phase == VideoPlayer.Phase.PAUSED)
         val failed = state.playerError != null || status?.phase == VideoPlayer.Phase.ERROR || status?.phase == VideoPlayer.Phase.ENDED
-        LaunchedEffect(ready, failed) {
-            if (!released && (ready || failed)) {
-                fx.release(System.nanoTime())
-                released = true
-            }
+        // HDR och Dolby Vision: tv:n byter läge när bilden kommer och kan bli svart en stund.
+        val hdr = status?.hdr == true
+        LaunchedEffect(ready, failed, hdr) {
+            if (released || !(ready || failed)) return@LaunchedEffect
+            // Ridån väntar tills tv:n bytt läge, så att den går upp mjukt när bilden syns igen.
+            if (ready && !failed && hdr) delay(HDR_SETTLE_MS)
+            fx.release(System.nanoTime())
+            released = true
         }
         if (preview == null) {
             LaunchedEffect(Unit) {
@@ -342,7 +374,7 @@ private fun CurtainCall(state: AppState, call: Int) {
         }
         Box(Modifier.matchParentSize().graphicsLayer { alpha = fade.value }) {
             // Stängd ritas den en gång; den ritas i varje bild först när den rör sig.
-            CurtainView(fx, page, Modifier.matchParentSize(), running = preview == null && released && !stopped, onDrawn = { drawn = true })
+            CurtainView(fx, page, Modifier.matchParentSize(), running = preview == null && released && !stopped, light = hdr, onDrawn = { drawn = true })
             // Titeln på ridån medan filmen laddar, om det dröjer.
             val title = state.nowPlaying?.title
             if (preview == null && title != null) CurtainTitle(title, waiting = !released)
@@ -386,6 +418,9 @@ private fun BoxScope.CurtainTitle(title: String, waiting: Boolean) {
         Box(Modifier.width(120.dp).height(1.dp).background(Brush.horizontalGradient(listOf(Color.Transparent, PREMIERE_GOLD, Color.Transparent))))
     }
 }
+
+/** HDR och Dolby Vision: så länge efter första bilden ridån väntar medan tv:n byter läge (ms). */
+private const val HDR_SETTLE_MS = 2_800L
 
 /** Så länge ridån står stängd som längst om filmen inte kommer i gång (ms). */
 private const val MAX_CLOSED_MS = 15_000L
