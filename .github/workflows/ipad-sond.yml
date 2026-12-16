@@ -1,0 +1,30 @@
+name: iPad sond
+
+# Tillfällig: visar vad GitHubs Mac har (Xcode, simulatorer) och vad VLC:s
+# bibliotek för iPad innehåller, innan appen byggs. Tas bort sedan.
+on:
+  push:
+    branches: [ ipad ]
+    paths: [ '.github/workflows/ipad-sond.yml' ]
+
+permissions:
+  contents: read
+
+jobs:
+  sond:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Xcode och verktyg
+        run: |
+          sw_vers; uname -m
+          ls -d /Applications/Xcode*.app
+          xcodebuild -version
+          which xcodegen pod ffmpeg python3 || true
+          xcrun simctl list runtimes
+          xcrun simctl list devicetypes | grep -i ipad
+      - name: VLC för iPad
+        run: |
+          set -euo pipefail
+          curl -fsSL https://download.videolan.org/pub/cocoapods/prod/ | grep -oE 'MobileVLCKit-[0-9][^"<>]*\.tar\.xz[^"<>]*' | sort -u | tail -40
+          curl -fsSL https://download.videolan.org/pub/cocoapods/prod/ | grep -oE 'VLCKit-[0-9][^"<>]*\.tar\.xz[^"<>]*' | sort -u | tail -20
