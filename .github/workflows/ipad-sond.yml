@@ -15,27 +15,21 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - name: VLC för iPad
-        run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          f=MobileVLCKit-3.7.5-a213fd11-6de05adc.tar.xz
-          time curl -fsSL -o "$f" "https://download.videolan.org/pub/cocoapods/prod/$f"
-          ls -la "$f"; shasum -a 256 "$f"
-          mkdir vlc && tar -xJf "$f" -C vlc
-          find vlc -maxdepth 4 | head -40
-          fw=$(find vlc -path '*ios-arm64*' -name 'MobileVLCKit' -type f | head -5); echo "$fw"
-          for b in $fw; do file "$b"; ls -la "$b"; lipo -info "$b"; done
-          plist=$(find vlc -path '*ios-arm64*' -name Info.plist | head -1); plutil -p "$plist" | head -40
-          h=$(find vlc -path '*ios-arm64*' -name Headers -type d | head -1); ls "$h"
-          for n in VLCMediaPlayer VLCMedia VLCTime VLCAudio; do echo "=== $n.h"; grep -vE '^ \*|^/\*\*|^\s*\*|^//|^$' "$h/$n.h"; done
       - name: iPadOS 16.4 i simulatorn
-        continue-on-error: true
         run: |
-          time xcodebuild -downloadPlatform iOS -buildVersion 16.4 2>&1 | tail -5
-          xcrun simctl list runtimes | grep -i 'iOS 16' || true
+          xcrun simctl list runtimes | grep iOS
+          which xcodes || true
+          for build in 16.4 20E247; do
+            echo "== försök $build"
+            time xcodebuild -downloadPlatform iOS -buildVersion $build 2>&1 | tr '\r' '\n' | grep -vE '^Downloading.*[1-9]\.[0-9]%|^$' | tail -6
+            xcrun simctl list runtimes | grep -q 'iOS 16' && break
+            sleep 5
+          done
+          if ! xcrun simctl list runtimes | grep -q 'iOS 16'; then
+            xcodes runtimes | grep -i 'iOS 16' || true
+            time xcodes runtimes install 'iOS 16.4' 2>&1 | tr '\r' '\n' | tail -5 || true
+          fi
+          xcrun simctl list runtimes | grep iOS
           xcrun simctl create Paddan 'iPad Pro (9.7-inch)' com.apple.CoreSimulator.SimRuntime.iOS-16-4
-          time xcrun simctl bootstatus Paddan -b | tail -3
+          time xcrun simctl bootstatus Paddan -b 2>&1 | tail -3
           df -h / | tail -1
-      - name: XcodeGen
-        run: time brew install -q xcodegen 2>&1 | tail -2; xcodegen --version
