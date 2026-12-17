@@ -152,18 +152,21 @@ class Importer(
 
     /**
      * Fotboll: bara kanalerna i några kategorier — evenemangskanalerna, som
-     * byter namn under dagen — utan att hämta hela listan. Kategorins namn →
-     * dess kanaler; kategorier som inte gick att hämta saknas. Nycklarna sätts
-     * när kanalerna läggs in i listan.
+     * byter namn under dagen — utan att hämta hela listan. [choose] väljer
+     * bland leverantörens kategorier som de ser ut nu, så att också nya och
+     * tidigare tomma kategorier kommer med. Kategorier som inte gick att hämta
+     * saknas i svaret. Nycklarna sätts när kanalerna läggs in i listan.
      */
     fun importXtreamGroups(
         sourceId: String,
         credentials: XtreamCredentials,
-        groups: List<String>,
-    ): Map<String, List<LiveChannel>> {
-        val wanted = groups.toSet()
-        val categories = xtream.liveCategories(credentials).filter { it.name in wanted }
-        if (categories.isEmpty()) return emptyMap()
+        choose: (categories: List<String>) -> List<String>,
+    ): XtreamGroups {
+        val all = xtream.liveCategories(credentials)
+        val allNames = all.map { it.name }
+        val wanted = choose(allNames).toSet()
+        val categories = all.filter { it.name in wanted }
+        if (categories.isEmpty()) return XtreamGroups(emptyMap(), allNames)
         val names = categories.associate { it.id to it.name }
         val result = LinkedHashMap<String, MutableList<LiveChannel>>()
         for (category in categories) {
@@ -203,8 +206,11 @@ class Importer(
                 break
             }
         }
-        return result
+        return XtreamGroups(result, allNames)
     }
 
     private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
 }
+
+/** Kategorierna som hämtades på nytt, med sina kanaler, och alla leverantörens kategorier som de ser ut nu. */
+class XtreamGroups(val channels: Map<String, List<LiveChannel>>, val categories: List<String>)

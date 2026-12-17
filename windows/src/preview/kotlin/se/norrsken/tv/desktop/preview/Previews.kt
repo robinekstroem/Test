@@ -115,6 +115,8 @@ private lateinit var out: File
 
 fun main(args: Array<String>) {
     out = File(args.firstOrNull() ?: "build/previews").also { it.mkdirs() }
+    // Fotbollens "Visas på" med påhittade kanaler, före bilderna: svaret i kanalkoll.txt.
+    runCatching { writeChannelCheck(out) }.onFailure { println("Kanalkollen gick inte: $it") }
     val only = args.drop(1).toSet()
     val images = PreviewImages.start()
     val data = PreviewData.seed(images.base)

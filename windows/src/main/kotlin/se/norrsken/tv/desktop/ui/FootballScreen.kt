@@ -2173,7 +2173,7 @@ private fun TableCard(
     val mn = midnight()
     Column(
         modifier
-            .then(if (mn) Modifier.midnightCard(RoundedCornerShape(6.dp)) else Modifier.clip(RoundedCornerShape(18.dp)).background(palette.surface))
+            .then(if (mn) Modifier.midnightCard(RoundedCornerShape(18.dp)) else Modifier.clip(RoundedCornerShape(18.dp)).background(palette.surface))
             .padding(horizontal = if (mn) 10.dp else 6.dp, vertical = if (mn) 14.dp else 10.dp),
     ) {
         if (rows.isEmpty()) {
@@ -2260,7 +2260,7 @@ private fun TableLine(row: TableRow, info: TeamInfo?, onClick: (() -> Unit)?, mo
         modifier = modifier.fillMaxWidth(),
         // Tv: varje rad går att markera, så att tabellen går att bläddra med pilarna.
         enabled = onClick != null || tvLayout,
-        shape = RoundedCornerShape(if (mn) 3.dp else 10.dp),
+        shape = RoundedCornerShape(10.dp),
         hoverScale = ROW_SCALE,
         lockOn = mn,
         lockArm = 12.dp,
@@ -2705,7 +2705,7 @@ private fun PitchCard(
     modifier: Modifier,
 ) {
     val palette = LocalPalette.current
-    val shape = RoundedCornerShape(if (midnight()) 6.dp else 18.dp)
+    val shape = RoundedCornerShape(18.dp)
     TvFocusBox(modifier, shape = shape, lockOn = midnight()) {
         Column(
             Modifier.fillMaxWidth().footballSurface(shape).padding(14.dp),
@@ -2978,11 +2978,11 @@ private fun EventsSection(events: List<MatchEvent>, modifier: Modifier) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionTitle("Händelser")
         val mn = midnight()
-        val shape = RoundedCornerShape(if (mn) 6.dp else 18.dp)
+        val shape = RoundedCornerShape(18.dp)
         Column(Modifier.fillMaxWidth().clip(shape).footballSurface(shape).padding(6.dp)) {
             events.forEach { event ->
                 // Tv: varje händelse går att markera, så att listan går att bläddra.
-                TvFocusBox(Modifier.fillMaxWidth(), shape = RoundedCornerShape(if (mn) 4.dp else 12.dp), lockOn = mn) {
+                TvFocusBox(Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), lockOn = mn) {
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -3052,7 +3052,7 @@ private fun StatsSection(stats: List<MatchStat>, homeColor: Color, awayColor: Co
     val palette = LocalPalette.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         SectionTitle("Statistik")
-        val shape = RoundedCornerShape(if (midnight()) 6.dp else 18.dp)
+        val shape = RoundedCornerShape(18.dp)
         TvFocusBox(Modifier.fillMaxWidth(), shape = shape, lockOn = midnight()) {
             Column(
                 Modifier.fillMaxWidth().footballSurface(shape).padding(18.dp),
@@ -3416,7 +3416,7 @@ private fun midnightHeaderLine(state: AppState, live: Int): String {
 /** Midnatt: nästa avspark i en tunn ram, med tiden och lagen. */
 @Composable
 private fun NextKickoff(match: FootballMatch, now: Long) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(12.dp)
     Row(
         Modifier
             .height(40.dp)
@@ -3458,7 +3458,7 @@ internal fun liveForBar(matches: List<FootballMatch>): List<FootballMatch> =
  */
 @Composable
 internal fun LiveScoreBar(live: List<FootballMatch>, modifier: Modifier, back: Color = BAR_BACK) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(12.dp)
     Row(
         modifier
             .widthIn(max = BAR_MAX)
@@ -3576,7 +3576,7 @@ private fun MidnightSpotlightCard(
     modifier: Modifier,
 ) {
     val color = if (team == League.MALMO_FF) MFF_SKY else SWE_YELLOW
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(20.dp)
     Pressable(
         onClick = onClick,
         modifier = modifier,
@@ -3643,7 +3643,7 @@ private fun MidnightSpotHeader(state: AppState, team: League, info: TeamFocus, b
 
 @Composable
 private fun MidnightChip(text: String) {
-    val shape = RoundedCornerShape(3.dp)
+    val shape = RoundedCornerShape(8.dp)
     Box(Modifier.border(1.dp, Color.White.copy(alpha = 0.22f), shape).padding(horizontal = 12.dp, vertical = 7.dp)) {
         Text(text.uppercase(), style = caps(10.sp, FontWeight.SemiBold, 0.2f), color = MN_LIGHT, maxLines = 1)
     }
@@ -3651,7 +3651,7 @@ private fun MidnightChip(text: String) {
 
 @Composable
 private fun MidnightLiveTag() {
-    val shape = RoundedCornerShape(3.dp)
+    val shape = RoundedCornerShape(8.dp)
     Row(
         Modifier.border(1.dp, LIVE_RED.copy(alpha = 0.7f), shape).padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -3750,7 +3750,7 @@ private fun MidnightVersus(home: FootballTeam, away: FootballTeam, big: Boolean,
         Spacer(Modifier.width(16.dp))
         Text(home.short, style = name, color = MN_TEXT, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(14.dp))
-        val shape = RoundedCornerShape(4.dp)
+        val shape = RoundedCornerShape(12.dp)
         Column(
             Modifier
                 .widthIn(min = if (big) 168.dp else 150.dp)
@@ -3827,7 +3827,7 @@ private fun FormSquares(form: String) {
                 'L' -> "F" to MN_LOSS
                 else -> "O" to MN_MUTED
             }
-            val shape = RoundedCornerShape(3.dp)
+            val shape = RoundedCornerShape(6.dp)
             Box(Modifier.size(22.dp).border(1.dp, color, shape), contentAlignment = Alignment.Center) {
                 Text(letter, style = TextStyle(fontSize = 11.sp, lineHeight = 13.sp, fontWeight = FontWeight.SemiBold), color = color, maxLines = 1)
             }
@@ -3892,7 +3892,7 @@ private fun MidnightMatchRow(
     val finished = match.state == MatchState.FINISHED && played
     val homeWon = finished && (match.homeScore ?: 0) > (match.awayScore ?: 0)
     val awayWon = finished && (match.awayScore ?: 0) > (match.homeScore ?: 0)
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(14.dp)
     Pressable(
         onClick = { showMatch(state, focus, match, key) },
         modifier = modifier.fillMaxWidth().restoreFocus(focus, key),
@@ -3997,7 +3997,7 @@ private fun MidnightLiveCard(state: AppState, match: FootballMatch, focus: Footb
     val awayColor = teamColor(match.away, accent)
     val channel = state.matchChannels[match.id]?.firstOrNull()
     val key = "live:${match.id}"
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(20.dp)
     val mark = highlightOf(match)
     // Målen räknas mot det rutan senast visade. Kommer den nyss fram blinkar inget.
     val homeGoals = match.homeScore ?: 0
@@ -4060,7 +4060,7 @@ private fun MidnightLiveCard(state: AppState, match: FootballMatch, focus: Footb
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     MidnightTeamColumn(match.home, Modifier.weight(1f))
-                    val board = RoundedCornerShape(4.dp)
+                    val board = RoundedCornerShape(12.dp)
                     Box(
                         Modifier
                             .clip(board)
@@ -4122,7 +4122,7 @@ private fun MidnightResultCard(state: AppState, match: FootballMatch, focus: Foo
     val home = match.homeScore ?: 0
     val away = match.awayScore ?: 0
     val mark = highlightOf(match)
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(16.dp)
     Pressable(
         onClick = { showMatch(state, focus, match, key) },
         modifier = Modifier.width(272.dp).restoreFocus(focus, key),
@@ -4182,7 +4182,7 @@ private fun MidnightLeaderCard(state: AppState, league: League, rows: List<Table
         gap > 0 -> "Leder med $gap poäng"
         else -> "Leder på målskillnad"
     }
-    val shape = RoundedCornerShape(6.dp)
+    val shape = RoundedCornerShape(16.dp)
     Pressable(
         onClick = { state.footballLeague = league },
         modifier = Modifier.width(336.dp),

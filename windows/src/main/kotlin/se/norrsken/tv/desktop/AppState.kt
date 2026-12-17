@@ -169,11 +169,14 @@ private const val DAILY_MS = 24 * HOUR
 private const val CHANNELS_RETRY_MS = 30 * 60_000L
 /** Fotboll: evenemangskanalerna (PPV) byter namn under dagen. Så här gamla får de vara när sidan visas. */
 private const val EVENT_CHANNELS_FRESH_MS = 20 * 60_000L
+/** … och när en match pågår eller börjar inom [EVENT_SOON_MS]: kanalerna får matchens namn strax före. */
+private const val EVENT_CHANNELS_SOON_MS = 8 * 60_000L
+private const val EVENT_SOON_MS = 3 * 60 * 60_000L
 /** Tablån hämtas tidigare än efter ett dygn om den tar slut inom så här lång tid — men är minst så här gammal. */
 private const val GUIDE_MIN_REACH_MS = 3 * HOUR
 private const val GUIDE_EARLY_AGE_MS = 8 * HOUR
-/** Så många kategorier med evenemangskanaler hämtas som mest åt gången. */
-private const val EVENT_GROUPS_MAX = 8
+/** Så många kategorier med evenemangskanaler hämtas som mest åt gången. Några kilobyte var. */
+private const val EVENT_GROUPS_MAX = 14
 /** En kanal som inte startade provas igen efter så här lång stund: leverantören hinner släppa förra anslutningen. */
 private const val START_RETRY_MS = 1_500L
 /** Bilderna bredvid kategorierna på tv:n: så många omslag per kategori, och så många titlar som mest gås igenom. */
@@ -3272,9 +3275,14 @@ class AppState {
         // Inte medan något fyller skärmen: listan byggs om, och det ska inte märkas i bilden.
         if (watching || eventsJob?.isActive == true || channelsJob?.isActive == true) return
         val now = System.currentTimeMillis()
+        // Nära en match oftare: leverantören döper om evenemangskanalerna en stund före avspark.
+        val soon = footballMatches.any {
+            it.state == MatchState.LIVE || (it.state == MatchState.UPCOMING && it.kickoff - now in -EVENT_SOON_MS..EVENT_SOON_MS)
+        }
+        val freshFor = if (soon) EVENT_CHANNELS_SOON_MS else EVENT_CHANNELS_FRESH_MS
         val due = sources.filter { source ->
             source.type == SourceType.XTREAM && source.id in contents && importingId != source.id &&
-                now - (eventsFetchedAt[source.id] ?: (now - channelsAge(source, now))) > EVENT_CHANNELS_FRESH_MS
+                now - (eventsFetchedAt[source.id] ?: (now - channelsAge(source, now))) > freshFor
         }
         if (due.isEmpty()) return
         val showing = matchChannels.values.flatten()
@@ -3282,24 +3290,26 @@ class AppState {
             for (source in due) {
                 eventsFetchedAt[source.id] = System.currentTimeMillis()
                 val before = contents[source.id] ?: continue
-                val groups = withContext(Dispatchers.Default) {
-                    footballEventGroups(before.channels, showing.filter { it.sourceId == source.id }, EVENT_GROUPS_MAX)
-                }
-                if (groups.isEmpty()) continue
                 val account = credentials(source.id)?.second ?: continue
+                val showingHere = showing.filter { it.sourceId == source.id }
+                // Kategorierna väljs bland leverantörens som de ser ut nu: också nya, och de som var tomma i morse.
                 val fresh = withContext(Dispatchers.IO) {
-                    runCatching { importer.importXtreamGroups(source.id, account, groups) }.getOrNull()
+                    runCatching {
+                        importer.importXtreamGroups(source.id, account) { categories ->
+                            footballEventGroups(before.channels, categories, showingHere, EVENT_GROUPS_MAX)
+                        }
+                    }.getOrNull()
                 }
-                if (fresh.isNullOrEmpty()) continue
+                if (fresh == null || fresh.channels.isEmpty()) continue
                 // Under tiden kan hela listan ha hämtats: då gäller den.
                 if (importingId == source.id || channelsJob?.isActive == true) continue
                 val current = contents[source.id] ?: continue
-                val merged = withContext(Dispatchers.Default) { replaceGroups(source.id, current.channels, fresh) } ?: continue
+                val merged = withContext(Dispatchers.Default) { replaceGroups(source.id, current.channels, fresh.channels) } ?: continue
                 contents[source.id] = SourceContent(
                     channels = merged,
                     movies = current.movies,
                     series = current.series,
-                    liveGroups = current.liveGroups,
+                    liveGroups = fresh.categories.ifEmpty { current.liveGroups },
                     movieGroups = current.movieGroups,
                     seriesGroups = current.seriesGroups,
                     epgUrl = current.epgUrl,
@@ -3336,6 +3346,11 @@ class AppState {
             } else if (placed.add(channel.group)) {
                 result += replacement
             }
+        }
+        // Kategorier som var tomma vid förra hämtningen, eller är nya: evenemangen
+        // läggs ofta in under dagen. Sist i listan; kategorilistan visar dem på sin plats.
+        for ((group, channels) in fresh) {
+            if (group !in placed && channels.isNotEmpty()) result += channels
         }
         return result.mapIndexed { index, channel ->
             val key = "$sourceId:c$index"

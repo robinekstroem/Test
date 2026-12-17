@@ -668,11 +668,19 @@ fun findBroadcasts(matches: List<FootballMatch>, channels: List<LiveChannel>, gu
         .filterValues { it > 1 }
         .keys
     val names = HashMap<String, Pair<List<String>, List<String>>>()
+    val loose = HashMap<String, LooseNames>()
     for (match in matches) {
         // Med mellanslag runt om: "inter" ska inte träffa "winterstudion".
         val home = teamKeys(match.home, shared).map { " $it " }
         val away = teamKeys(match.away, shared).map { " $it " }
-        if (home.isNotEmpty() && away.isNotEmpty()) names[match.id] = home to away
+        if (home.isEmpty() || away.isEmpty()) continue
+        names[match.id] = home to away
+        loose[match.id] = LooseNames(
+            homeSure = home.filter { it.length >= 7 },
+            awaySure = away.filter { it.length >= 7 },
+            homeWords = looseWords(match.home, shared),
+            awayWords = looseWords(match.away, shared),
+        )
     }
     val byKickoff = matches.filter { it.id in names }.groupBy { it.kickoff }
     // Ligans namn och ett av lagen räcker. Inte för lagens egna matcher: "Sverige"
@@ -682,7 +690,7 @@ fun findBroadcasts(matches: List<FootballMatch>, channels: List<LiveChannel>, gu
     val found = HashMap<String, MutableList<Pair<Int, LiveChannel>>>()
     // Streamingtjänsterna (Disney+, Prime Video, TV4 Play, Viaplay) ligger ofta
     // som evenemangskanaler med matchen i namnet, och sällan med tablå.
-    findEventChannels(matches, channels, names, found)
+    findEventChannels(matches, channels, names, loose, found)
     for (channel in withGuide) {
         val schedule = guide.schedule(channel)
         for ((kickoff, group) in byKickoff) {
@@ -718,37 +726,132 @@ fun findBroadcasts(matches: List<FootballMatch>, channels: List<LiveChannel>, gu
  * Evenemangskanaler: "SE: Disney+ 03 | Malmö FF vs Lyon 18:45". Båda lagen
  * ska stå i kanalens namn, och står ett klockslag där ska det stämma med
  * avsparken. Säkrare än tablån, så de går före den.
+ *
+ * Leverantören skriver ofta motståndaren på sitt eget språk: "Mjällby - Rapid
+ * Wien" när ESPN skriver "Rapid Vienna", "AEK Larnaka" för "AEK Larnaca". Står
+ * det ena laget tydligt i namnet räcker det därför att det andra nästan gör
+ * det, när namnet ser ut som en match.
  */
 private fun findEventChannels(
     matches: List<FootballMatch>,
     channels: List<LiveChannel>,
     names: Map<String, Pair<List<String>, List<String>>>,
+    loose: Map<String, LooseNames>,
     found: HashMap<String, MutableList<Pair<Int, LiveChannel>>>,
 ) {
     if (names.isEmpty()) return
     // Orden i lagens namn. En kanal med färre än två av dem kan inte nämna en match,
-    // så de allra flesta kanaler släpps efter en snabb koll.
+    // så de allra flesta kanaler släpps efter en snabb koll. Ett eget, långt ord
+    // ("mjallby", "hammarby") räcker för att titta närmare på en kanal som ser ut som en match.
     val anchors = HashSet<String>()
+    val strong = HashSet<String>()
     for ((home, away) in names.values) {
-        for (key in home + away) key.trim().split(' ').forEach { if (it.length >= 3) anchors += it }
+        for (key in home + away) {
+            for (word in key.trim().split(' ')) {
+                if (word.length >= 3) anchors += word
+                if (word.length >= 5 && word !in COMMON_WORDS) strong += word
+            }
+        }
     }
     val byId = matches.associateBy { it.id }
     for (channel in channels) {
         val words = normalizeName(channel.name)
         if (words.length < 8) continue
+        val list = words.split(' ')
         var hits = 0
-        for (word in words.split(' ')) if (word in anchors) hits++
-        if (hits < 2) continue
+        var strongHits = 0
+        for (word in list) {
+            if (word in anchors) hits++
+            if (word in strong) strongHits++
+        }
+        if (hits < 2 && strongHits == 0) continue
+        val lookClose = strongHits > 0 && LOOSE_EVENT.containsMatchIn(channel.name)
+        if (hits < 2 && !lookClose) continue
+        // Damlag, ungdomslag och andra sporter heter ofta som fotbollslagen: "Malmö Redhawks", "Hammarby (dam)".
+        if (NOT_OURS.containsMatchIn(channel.name)) continue
         val name = " $words "
         for ((id, sides) in names) {
             val (home, away) = sides
-            if (home.none { it in name } || away.none { it in name }) continue
+            val h = home.any { it in name }
+            val a = away.any { it in name }
+            val score = when {
+                h && a -> EVENT_SCORE
+                lookClose && (h || a) -> {
+                    val other = loose[id] ?: continue
+                    val sure = if (h) other.homeSure.any { it in name } else other.awaySure.any { it in name }
+                    if (!sure || !nearlyNamed(if (h) other.awayWords else other.homeWords, list)) continue
+                    EVENT_SCORE - 1
+                }
+                else -> continue
+            }
             val match = byId[id] ?: continue
             if (!clockFits(channel.name, match.kickoff)) continue
-            found.getOrPut(id) { ArrayList() }.add(EVENT_SCORE to channel)
+            found.getOrPut(id) { ArrayList() }.add(score to channel)
         }
     }
 }
+
+/** Lagens namn för de lösare träffarna: långa namn som säkert är laget, och orden att jämföra nästan-lika. */
+private class LooseNames(
+    val homeSure: List<String>,
+    val awaySure: List<String>,
+    val homeWords: List<String>,
+    val awayWords: List<String>,
+)
+
+/** Orden i lagets namn som går att känna igen också stavade på ett annat språk: "larnaca", "noah", "warsaw". */
+private fun looseWords(team: FootballTeam, shared: Set<String>): List<String> =
+    listOf(team.name, team.short)
+        .flatMap { normalizeName(it).split(' ') }
+        .filter { it.length >= 4 && it !in COMMON_WORDS && it !in shared && it.any { c -> c in 'a'..'z' } }
+        .distinct()
+
+/** Något av lagets ord står nästan likadant bland kanalnamnets ord. */
+private fun nearlyNamed(teamWords: List<String>, channelWords: List<String>): Boolean =
+    teamWords.any { word -> channelWords.any { nearlySame(word, it) } }
+
+/**
+ * Samma ord, eller nästan: "larnaca"/"larnaka", "warsaw"/"warszawa",
+ * "olympiacos"/"olympiakos". Korta ord ska vara exakt lika, och första
+ * bokstaven ska stämma.
+ */
+private fun nearlySame(a: String, b: String): Boolean {
+    if (a == b) return true
+    if (a.length < 5 || b.length < 5 || a[0] != b[0]) return false
+    val limit = if (maxOf(a.length, b.length) >= 8) 2 else 1
+    if (abs(a.length - b.length) > limit) return false
+    // Levenshtein med två rader.
+    var previous = IntArray(b.length + 1) { it }
+    var current = IntArray(b.length + 1)
+    for (i in 1..a.length) {
+        current[0] = i
+        var best = current[0]
+        for (j in 1..b.length) {
+            val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+            current[j] = minOf(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost)
+            if (current[j] < best) best = current[j]
+        }
+        if (best > limit) return false
+        val swap = previous
+        previous = current
+        current = swap
+    }
+    return previous[b.length] <= limit
+}
+
+/** Ett kanalnamn som ser ut som en match: "A - B", "A vs B", "A x B", ett klockslag. */
+private val LOOSE_EVENT = Regex("""(?i)(\s(vs\.?|v|x|[-–])\s|(?<!\d)\d{1,2}:\d{2}(?!\d)|@)""")
+
+/**
+ * Damlag, ungdomslag och andra sporter, där lagen ofta heter som
+ * fotbollslagen. Fotbollsfliken visar bara herrlagen.
+ */
+private val NOT_OURS = Regex(
+    """(?i)(\bwom[ae]n'?s?\b|\(w\)|\bdam(er|lag)?\b|\bdamallsvenskan\b|\bdff\b|\bwfc\b|\bfrauen\b|\bfemenin[oa]\b|""" +
+        """\bf[eé]minine\b|\bladies\b|\bwsl\b|\bu-?(1[5-9]|2[0-3])\b|\byouth\b|\bjuniors?\b|\bprimavera\b|""" +
+        """\b(is)?hockey\b|\bshl\b|\bnhl\b|\bkhl\b|\bhandboll\b|\bhandball\b|\bbasket(ball)?\b|\bnba\b|""" +
+        """\b(inne)?bandy\b|\bfloorball\b|\bfutsal\b)""",
+)
 
 /**
  * Klockslag i kanalnamnet: "18:45", "12:30:00", "3:00 PM", "20:00 CET",
@@ -819,38 +922,84 @@ private val FOOTBALL_GROUP = Regex(
 )
 
 /**
+ * Streamingtjänsterna: där lägger leverantörerna evenemangskanalerna för
+ * matcherna tjänsterna sänder ("SE| Disney+", "SE| Prime Video", "Viaplay",
+ * "TV4 Play"), ofta utan PPV eller Event i kategorins namn.
+ */
+private val STREAMING_GROUP = Regex(
+    """(?i)(disney|prime\s*video|amazon|viaplay|tv4\s*play|\bmax\b|hbo|dazn|apple\s*tv|paramount|discovery\s*(\+|plus)|peacock|espn\s*(\+|plus))""",
+)
+
+/** Sport i kategorins namn: "SE| SPORT", "NORDIC SPORTS". */
+private val SPORT_GROUP = Regex("""(?i)\bsports?\b""")
+
+/**
  * Fotboll: kategorierna med evenemangskanaler, som får dagens matcher i
  * namnet under dagen och därför hämtas om oftare än resten. Först de där en
- * kanal nu visar en match ([showing]), sedan de som heter något med PPV
- * eller Event, och kategorier där flera kanaler bär en match i namnet.
- * Svenska och nordiska före andra, fotboll före annan sport. Högst [limit].
+ * kanal nu visar en match ([showing]), sedan de som heter något med PPV,
+ * Event eller en streamingtjänst, och kategorier där flera kanaler bär en
+ * match i namnet. Sist svenska och nordiska sportkategorier, om det finns
+ * plats. Svenska och nordiska före andra, fotboll före annan sport. Högst [limit].
+ *
+ * [categories] är leverantörens kategorier som de ser ut nu: också nya, och
+ * de som var tomma vid förra hämtningen (evenemangen läggs ofta in under dagen).
  */
-internal fun footballEventGroups(channels: List<LiveChannel>, showing: Collection<LiveChannel>, limit: Int): List<String> {
+internal fun footballEventGroups(
+    channels: List<LiveChannel>,
+    categories: List<String>,
+    showing: Collection<LiveChannel>,
+    limit: Int,
+): List<String> {
     val showingGroups = showing.mapTo(HashSet()) { it.group }
+    // Kategorins namn räknas en gång: -1 när namnet inte säger något.
+    val byName = HashMap<String, Int>()
+    fun nameRank(group: String): Int? = byName.getOrPut(group) {
+        val region = VersionTags.regionRank(group)
+        when {
+            EVENT_GROUP.containsMatchIn(group) || STREAMING_GROUP.containsMatchIn(group) -> 1
+            region != null && region <= 1 && (FOOTBALL_GROUP.containsMatchIn(group) || SPORT_GROUP.containsMatchIn(group)) -> 3
+            else -> -1
+        }
+    }.takeIf { it >= 0 }
     val priority = LinkedHashMap<String, Int>()
     val named = HashMap<String, Int>()
     for (channel in channels) {
         val group = channel.group
-        if (priority[group] == 0) continue
+        val now = priority[group]
+        if (now == 0) continue
         val eventName = EVENT_NAME.containsMatchIn(channel.name)
-        val eventGroup = EVENT_GROUP.containsMatchIn(group)
-        when {
-            group in showingGroups && (eventGroup || eventName) -> priority[group] = 0
-            group in priority -> Unit
-            eventGroup -> priority[group] = 1
-            eventName -> {
-                val count = (named[group] ?: 0) + 1
-                named[group] = count
-                if (count >= 3) priority[group] = 2
+        val rank = nameRank(group)
+        if (group in showingGroups && (eventName || rank == 1)) {
+            priority[group] = 0
+            continue
+        }
+        if (rank == 1) {
+            priority[group] = 1
+            continue
+        }
+        if (eventName && (now == null || now > 2)) {
+            val count = (named[group] ?: 0) + 1
+            named[group] = count
+            if (count >= 3) {
+                priority[group] = 2
+                continue
             }
         }
+        if (now == null && rank != null) priority[group] = rank
     }
+    for (group in categories) {
+        if (group in priority) continue
+        nameRank(group)?.let { priority[group] = it }
+    }
+    val exists = if (categories.isEmpty()) null else categories.toHashSet()
     return priority.entries
+        .filter { exists == null || it.key in exists }
         .sortedWith(
             compareBy<Map.Entry<String, Int>>(
                 { it.value },
+                { if ((VersionTags.regionRank(it.key) ?: 4) <= 1) 0 else 1 },
                 { if (FOOTBALL_GROUP.containsMatchIn(it.key)) 0 else 1 },
-                { VersionTags.regionRank(it.key) ?: 5 },
+                { VersionTags.regionRank(it.key) ?: 4 },
             ),
         )
         .take(limit)
@@ -1050,6 +1199,29 @@ private val ALIASES: Map<String, List<String>> = mapOf(
     "leeds united" to listOf("leeds"),
     "leicester city" to listOf("leicester"),
     "ipswich town" to listOf("ipswich"),
+    // Europa- och Conference League: lagen som svenska och engelska kanaler skriver annorlunda.
+    "rapid vienna" to listOf("rapid wien"),
+    "sparta prague" to listOf("sparta prag", "sparta praha"),
+    "slavia prague" to listOf("slavia prag", "slavia praha"),
+    "dynamo kyiv" to listOf("dynamo kiev", "dynamo kijev", "dinamo kiev", "dynamo kiew"),
+    "red star belgrade" to listOf("crvena zvezda", "roda stjarnan", "red star"),
+    "legia warsaw" to listOf("legia warszawa", "legia"),
+    "lech poznan" to listOf("lech"),
+    "aek athens" to listOf("aek aten", "aek athen"),
+    "paok salonika" to listOf("paok"),
+    "paok thessaloniki" to listOf("paok"),
+    "olympiacos" to listOf("olympiakos"),
+    "shakhtar donetsk" to listOf("sjachtar donetsk", "sjachtar", "shakhtar"),
+    "fcsb" to listOf("steaua", "steaua bukarest"),
+    "club brugge" to listOf("brugge"),
+    "sporting braga" to listOf("braga"),
+    "bodo glimt" to listOf("glimt"),
+    "az alkmaar" to listOf("az"),
+    "fc noah" to listOf("noah"),
+    "cfr cluj" to listOf("cluj"),
+    "hjk helsinki" to listOf("hjk"),
+    "fc midtjylland" to listOf("midtjylland", "fc mittjylland"),
+    "fc nordsjaelland" to listOf("nordsjaelland", "nordsjalland"),
 )
 
 /** Landslagens tävlingar hos ESPN: där är lagen länder. */
@@ -1187,6 +1359,7 @@ private val COMMON_WORDS = setOf(
     "united", "city", "town", "real", "club", "sporting", "athletic", "olympique", "borussia",
     "rovers", "wanderers", "albion", "county", "saint", "football", "calcio", "inter", "internacional",
     "deportivo", "union", "dynamo", "racing", "hotspur", "national", "fotboll", "fotbollsforening",
+    "sport", "sports", "dinamo", "lokomotiv",
 )
 
 private const val MINUTE_MS = 60_000L

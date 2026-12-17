@@ -11,6 +11,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import se.norrsken.tv.desktop.data.CollectionKeys
 import se.norrsken.tv.desktop.data.PersonalKeys
@@ -62,6 +63,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CornerBasedShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -228,7 +230,7 @@ fun Pressable(
                 if (lock != null) {
                     Modifier.drawWithContent {
                         drawContent()
-                        if (focused) drawLockOn(lock.value, lockArm, lockGap, LOCK_STROKE, Color.White)
+                        if (focused) drawLockOn(lock.value, lockArm, lockGap, LOCK_STROKE, Color.White, cornerOf(shape))
                     }
                 } else {
                     Modifier
@@ -258,10 +260,9 @@ fun Pressable(
  * tjocka, [gap] utanför kanten (minus: innanför). [lock] 0: långt ute och osynliga,
  * 1: på plats — fjädern slår över en aning, så att de snäpper in.
  */
-internal fun DrawScope.drawLockOn(lock: Float, arm: Dp, gap: Dp, stroke: Dp, color: Color) {
+internal fun DrawScope.drawLockOn(lock: Float, arm: Dp, gap: Dp, stroke: Dp, color: Color, corner: Float = 0f) {
     if (lock <= 0.001f) return
     val s = stroke.toPx()
-    val a = arm.toPx()
     // Hörnen kommer in snett utifrån, som i ett sikte: lite längre i sidled än på höjden.
     val dx = gap.toPx() + (1f - lock) * LOCK_TRAVEL_X.toPx() - s / 2
     val dy = gap.toPx() + (1f - lock) * LOCK_TRAVEL_Y.toPx() - s / 2
@@ -270,23 +271,50 @@ internal fun DrawScope.drawLockOn(lock: Float, arm: Dp, gap: Dp, stroke: Dp, col
     val t = -dy
     val r = size.width + dx
     val b = size.height + dy
-    val style = Stroke(width = s, cap = StrokeCap.Square)
+    // Rundad ruta: hörnen böjer sig runt den, med samma mittpunkt som rundningen.
+    val radius = if (corner > 0f) (corner + minOf(dx, dy)).coerceIn(0f, minOf(r - l, b - t) / 2) else 0f
+    val a = maxOf(arm.toPx(), radius + 6.dp.toPx())
+    val style = Stroke(width = s, cap = if (radius > 0f) StrokeCap.Round else StrokeCap.Square)
     val path = Path().apply {
-        moveTo(l, t + a)
-        lineTo(l, t)
-        lineTo(l + a, t)
-        moveTo(r - a, t)
-        lineTo(r, t)
-        lineTo(r, t + a)
-        moveTo(r, b - a)
-        lineTo(r, b)
-        lineTo(r - a, b)
-        moveTo(l + a, b)
-        lineTo(l, b)
-        lineTo(l, b - a)
+        if (radius <= 0f) {
+            moveTo(l, t + a)
+            lineTo(l, t)
+            lineTo(l + a, t)
+            moveTo(r - a, t)
+            lineTo(r, t)
+            lineTo(r, t + a)
+            moveTo(r, b - a)
+            lineTo(r, b)
+            lineTo(r - a, b)
+            moveTo(l + a, b)
+            lineTo(l, b)
+            lineTo(l, b - a)
+        } else {
+            val d = radius * 2
+            moveTo(l, t + a)
+            lineTo(l, t + radius)
+            arcTo(Rect(l, t, l + d, t + d), 180f, 90f, false)
+            lineTo(l + a, t)
+            moveTo(r - a, t)
+            lineTo(r - radius, t)
+            arcTo(Rect(r - d, t, r, t + d), 270f, 90f, false)
+            lineTo(r, t + a)
+            moveTo(r, b - a)
+            lineTo(r, b - radius)
+            arcTo(Rect(r - d, b - d, r, b), 0f, 90f, false)
+            lineTo(r - a, b)
+            moveTo(l + a, b)
+            lineTo(l + radius, b)
+            arcTo(Rect(l, b - d, l + d, b), 90f, 90f, false)
+            lineTo(l, b - a)
+        }
     }
     drawPath(path, c, style = style)
 }
+
+/** Rundningen i formens hörn, i pixlar: 0 för raka hörn. */
+internal fun DrawScope.cornerOf(shape: Shape): Float =
+    (shape as? CornerBasedShape)?.topStart?.toPx(size, this) ?: 0f
 
 /** Hörnen fjädrar in: slår över en aning och lägger sig. */
 internal val LOCK_SPRING = spring<Float>(dampingRatio = 0.5f, stiffness = 420f)
@@ -1675,7 +1703,7 @@ private fun MidnightGroupRow(
             lock.snapTo(0f)
         }
     }
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RoundedCornerShape(12.dp)
     val lit = focused || selected || hovered
     Box(
         Modifier
@@ -1685,7 +1713,7 @@ private fun MidnightGroupRow(
             .onFocusChanged { if (it.isFocused) onFocused() }
             .drawWithContent {
                 drawContent()
-                if (focused) drawLockOn(lock.value, 12.dp, (-1).dp, 2.dp, Color.White)
+                if (focused) drawLockOn(lock.value, 12.dp, (-1).dp, 2.dp, Color.White, cornerOf(shape))
             }
             .clip(shape)
             .background(if (focused) MIDNIGHT_ROW_ON else Color.Transparent)
@@ -2235,7 +2263,7 @@ internal fun TvFocusBox(
                 if (lock != null) {
                     Modifier.drawWithContent {
                         drawContent()
-                        if (focused) drawLockOn(lock.value, 16.dp, 3.dp, LOCK_STROKE, Color.White)
+                        if (focused) drawLockOn(lock.value, 16.dp, 3.dp, LOCK_STROKE, Color.White, cornerOf(shape))
                     }
                 } else {
                     Modifier
