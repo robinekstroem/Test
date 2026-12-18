@@ -396,10 +396,10 @@ fun AppRoot(state: AppState) {
                     video = !fireElsewhere && state.nowPlaying == null,
                 )
             }
-        } else if (state.backgrounds.isEmpty() && state.wallStyle.scene != null) {
+        } else if (state.backgrounds.isEmpty() && state.shownWall.scene != null) {
             // En scen ur Polarnatt. Den står kvar (stilla) bakom det som täcker den, så att
             // den finns där direkt när skärmsläckaren tonas bort; den ritas bara när den syns.
-            val scene = state.wallStyle.scene
+            val scene = state.shownWall.scene
             if (scene != null && (state.introDone || state.introRevealing) && !topTenCovers) {
                 SceneBackdrop(
                     scene,
@@ -415,7 +415,7 @@ fun AppRoot(state: AppState) {
                 // Skärmsläckaren täcker allt: väggen bakom behöver inte ritas.
                 shown = (state.introDone || state.introRevealing) && !saver.covering && !topTenCovers,
                 quiet = state.screen == Screen.GUIDE || state.screen == Screen.LIVE || state.screen == Screen.SETTINGS,
-                silk = state.wallStyle.silk,
+                silk = state.shownWall.silk,
                 modifier = Modifier.fillMaxSize().graphicsLayer(),
             )
         }

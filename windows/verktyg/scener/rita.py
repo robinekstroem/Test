@@ -25,6 +25,7 @@ SCENES = {
     "siden": ("Våg", ["#010409", "#4FB8FF", "#7FE7FF", "#F0FBFF", "#0B3A7A"], 34.0),
     "vatten": ("Vatten", ["#01050A", "#1E8CFF", "#3DEBD8", "#F2FBFF", "#06294A"], 6.0),
     "lava": ("Lava", ["#070201", "#FF4A0D", "#FFB02E", "#FFF1C9", "#2A0A04"], 6.0),
+    "syra": ("Syra", ["#020300", "#C8FF00", "#F2FF3D", "#FBFFE0", "#1C2600"], 7.5),
 }
 
 VERTEX = b"""#version 300 es

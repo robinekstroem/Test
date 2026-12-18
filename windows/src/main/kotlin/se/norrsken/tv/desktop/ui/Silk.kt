@@ -92,6 +92,7 @@ enum class WallStyle(
     SCENE_WAVE("Våg", LiveScene.WAVE.description, null, scene = LiveScene.WAVE),
     SCENE_WATER("Vatten", LiveScene.WATER.description, null, scene = LiveScene.WATER),
     SCENE_LAVA("Lava", LiveScene.LAVA.description, null, scene = LiveScene.LAVA),
+    SCENE_SYRA("Syra", LiveScene.SYRA.description, null, scene = LiveScene.SYRA),
 }
 
 /**

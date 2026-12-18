@@ -289,11 +289,11 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
     val liveStatus = VideoPlayer.Status(phase = VideoPlayer.Phase.PLAYING, hasVideo = true, videoWidth = 1920, videoHeight = 1080)
 
     fun player(status: VideoPlayer.Status): @Composable () -> Unit = {
-        TvTheme(state.theme) {
+        TvTheme(state.shownTheme) {
             PlayerLayers(state, collapse = 0f, highlighted = false, staged = false, still = PlayerStill(status, frame))
         }
     }
-    val app: @Composable () -> Unit = { TvTheme(state.theme) { AppRoot(state) } }
+    val app: @Composable () -> Unit = { TvTheme(state.shownTheme) { AppRoot(state) } }
     fun screen(target: Screen): () -> Unit = {
         state.trackPanelOpen = false
         state.previewPlayer(null)
@@ -473,7 +473,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             settleMs = 3_000L,
             content = {
-                TvTheme(state.theme) {
+                TvTheme(state.shownTheme) {
                     androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
                         PlayerLayers(state, collapse = 0f, highlighted = false, staged = false, still = PlayerStill(liveStatus, frame))
                         MatchNoticeOverlay(state)
@@ -606,7 +606,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             settleMs = 14_000L,
             content = {
-                TvTheme(state.theme) {
+                TvTheme(state.shownTheme) {
                     val wall = remember { PosterWall() }
                     PosterWallDriver(state, wall)
                     val morph = remember { CardMorph() }
@@ -623,7 +623,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             settleMs = 14_000L,
             content = {
-                TvTheme(state.theme) {
+                TvTheme(state.shownTheme) {
                     val wall = remember { PosterWall() }
                     PosterWallDriver(state, wall)
                     val morph = remember { CardMorph() }
@@ -640,7 +640,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             settleMs = 14_000L,
             content = {
-                TvTheme(state.theme) {
+                TvTheme(state.shownTheme) {
                     val wall = remember { PosterWall() }
                     PosterWallDriver(state, wall)
                     val morph = remember { CardMorph() }
@@ -714,7 +714,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             settleMs = 1_500L,
             content = {
-                TvTheme(state.theme) {
+                TvTheme(state.shownTheme) {
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).padding(48.dp)) {
                         se.norrsken.tv.desktop.ui.FireSettingsCard(state)
                     }
@@ -731,17 +731,17 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
                 state.updateFire { it.copy(clock = true, december = false) }
             },
             settleMs = 3_000L,
-            content = { TvTheme(state.theme) { SceneSaver(state, LiveScene.WAVE, remember { SaverControl().also { it.start() } }) } },
+            content = { TvTheme(state.shownTheme) { SceneSaver(state, LiveScene.WAVE, remember { SaverControl().also { it.start() } }) } },
         ),
         Scene(
             "scen-vatten",
             settleMs = 3_000L,
-            content = { TvTheme(state.theme) { SceneSaver(state, LiveScene.WATER, remember { SaverControl().also { it.start() } }) } },
+            content = { TvTheme(state.shownTheme) { SceneSaver(state, LiveScene.WATER, remember { SaverControl().also { it.start() } }) } },
         ),
         Scene(
             "scen-lava",
             settleMs = 3_000L,
-            content = { TvTheme(state.theme) { SceneSaver(state, LiveScene.LAVA, remember { SaverControl().also { it.start() } }) } },
+            content = { TvTheme(state.shownTheme) { SceneSaver(state, LiveScene.LAVA, remember { SaverControl().also { it.start() } }) } },
         ),
         Scene(
             "scen-bakgrund-vatten",
@@ -790,7 +790,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
         Scene(
             "levande-skarmslackare",
             settleMs = 4_000L,
-            content = { TvTheme(state.theme) { PictureSaver(state, remember { SaverControl().also { it.start() } }) } },
+            content = { TvTheme(state.shownTheme) { PictureSaver(state, remember { SaverControl().also { it.start() } }) } },
         ),
         Scene(
             "installningar-skarmslackare",
@@ -800,7 +800,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             settleMs = 1_500L,
             content = {
-                TvTheme(state.theme) {
+                TvTheme(state.shownTheme) {
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).padding(48.dp)) {
                         SaverSettingsCard(state)
                     }
@@ -816,7 +816,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             settleMs = 1_500L,
             content = {
-                TvTheme(state.theme) {
+                TvTheme(state.shownTheme) {
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).padding(48.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             WallStyleChooser(state)
@@ -833,7 +833,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             settleMs = 11_000L,
             content = {
-                TvTheme(state.theme) {
+                TvTheme(state.shownTheme) {
                     val wall = remember { PosterWall() }
                     PosterWallDriver(state, wall)
                     val morph = remember { CardMorph() }
@@ -848,7 +848,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             before = { state.selectMenuStyle(MenuStyle.MULTIVERSE) },
             settleMs = 1_500L,
             content = {
-                TvTheme(state.theme) {
+                TvTheme(state.shownTheme) {
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).padding(48.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             MenuStyleChooser(state)
@@ -997,7 +997,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             settleMs = 2_000L,
             content = {
-                TvTheme(state.theme) {
+                TvTheme(state.shownTheme) {
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).padding(48.dp)) {
                         Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             MenuStyleChooser(state)
@@ -1043,7 +1043,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             settleMs = 2_500L,
             content = {
-                TvTheme(state.theme) {
+                TvTheme(state.shownTheme) {
                     Box(Modifier.fillMaxSize()) {
                         PlayerLayers(state, collapse = 0f, highlighted = false, staged = false, still = PlayerStill(filmStatus, frame))
                         PlayerCurtain(state)
@@ -1114,6 +1114,87 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
                 TvNav.drawer = TvDrawer.NONE
             },
             settleMs = 2_500L,
+            content = app,
+        ),
+        // Syra: menyn framme vid Filmer, startsidan med klotens scen bakom, kategorierna,
+        // Inställningarnas val och scenen själv i full styrka. Och en logga som png med
+        // genomskinlig bakgrund överst i Premiär, orörd.
+        Scene(
+            "meny-syra",
+            before = {
+                state.previewWatched(emptySet(), emptyList())
+                state.closeMovie()
+                state.closeSeries()
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+            },
+            after = { TvNav.openMenu() },
+            each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
+            settleMs = 3_500L,
+            content = app,
+        ),
+        Scene(
+            "hem-syra",
+            before = {
+                screen(Screen.HOME)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+                TvNav.drawer = TvDrawer.NONE
+            },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "filmer-syra",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+            },
+            after = { TvNav.openCategories() },
+            each = { if (TvNav.drawer == TvDrawer.CATEGORIES) TvNav.leaveCategories?.invoke() },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "filmer-kategorier-syra",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+            },
+            after = { TvNav.openCategories() },
+            each = { if (TvNav.drawer != TvDrawer.CATEGORIES) TvNav.openCategories() },
+            settleMs = 3_500L,
+            content = app,
+        ),
+        Scene(
+            "installningar-meny-syra",
+            before = { state.selectMenuStyle(MenuStyle.SYRA) },
+            settleMs = 2_000L,
+            content = {
+                TvTheme(state.shownTheme) {
+                    Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).padding(48.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            MenuStyleChooser(state)
+                        }
+                    }
+                }
+            },
+        ),
+        Scene(
+            "scen-syra",
+            before = { state.selectMenuStyle(MenuStyle.ORIGINAL) },
+            settleMs = 3_000L,
+            content = { TvTheme(state.shownTheme) { SceneSaver(state, LiveScene.SYRA, remember { SaverControl().also { it.start() } }) } },
+        ),
+        Scene(
+            "meny-premiar-egen-bild-png",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.PREMIERE)
+                state.setMenuLogo(previewLogo("png"))
+            },
+            after = { TvNav.openMenu() },
+            each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
+            settleMs = 3_500L,
             content = app,
         ),
         Scene(
@@ -1777,12 +1858,27 @@ private fun previewPanorama(): File {
 private fun previewLogo(kind: String): File {
     val file = File(System.getProperty("java.io.tmpdir"), "tv-provbild-$kind.png")
     val dark = kind == "blankt"
-    val w = if (dark) 1280 else 800
-    val h = if (dark) 720 else 360
-    val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+    val clear = kind == "png"
+    val w = if (dark) 1280 else if (clear) 1400 else 800
+    val h = if (dark) 720 else if (clear) 560 else 360
+    val image = BufferedImage(w, h, if (clear) BufferedImage.TYPE_INT_ARGB else BufferedImage.TYPE_INT_RGB)
     val g = image.createGraphics()
     g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-    if (dark) {
+    if (clear) {
+        // Genomskinlig bakgrund med tom luft runt: en ring och två balkar i vitt och guld.
+        val cx = w * 0.2f
+        val cy = h * 0.5f
+        val radius = h * 0.26f
+        g.stroke = java.awt.BasicStroke(h * 0.05f)
+        g.color = Color(255, 214, 120)
+        g.draw(Ellipse2D.Float(cx - radius, cy - radius, radius * 2f, radius * 2f))
+        g.color = Color(255, 255, 255)
+        g.fill(Ellipse2D.Float(cx - radius * 0.38f, cy - radius * 0.38f, radius * 0.76f, radius * 0.76f))
+        val left = cx + radius + w * 0.05f
+        g.fill(RoundRectangle2D.Float(left, h * 0.36f, w * 0.42f, h * 0.15f, h * 0.05f, h * 0.05f))
+        g.color = Color(255, 214, 120)
+        g.fill(RoundRectangle2D.Float(left, h * 0.56f, w * 0.27f, h * 0.07f, h * 0.035f, h * 0.035f))
+    } else if (dark) {
         g.color = Color(6, 2, 8)
         g.fillRect(0, 0, w, h)
         fun haze(cx: Float, cy: Float, radius: Float, color: Color) {

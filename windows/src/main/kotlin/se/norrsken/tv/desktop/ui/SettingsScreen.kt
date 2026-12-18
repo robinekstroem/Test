@@ -140,11 +140,13 @@ fun SettingsScreen(state: AppState) {
                             }
                         }
                     }
+                    if (state.menuStyle == MenuStyle.SYRA) SyraNote("Syra är valt under Menyn och tar med sig sina egna färger. Välj ett annat utseende för menyn, så gäller temat här igen.")
                     // Shield: menyernas upplösning. Windows visar inget här.
                     DisplayOptions()
                 }
 
                 Section("Bakgrund") {
+                    if (state.menuStyle == MenuStyle.SYRA) SyraNote("Syra är valt under Menyn och visar sina klot bakom sidorna. Valet här gäller när menyn har ett annat utseende.")
                     WallStyleChooser(state)
                 }
 
@@ -553,6 +555,12 @@ private fun InfoRow(label: String, value: String) {
     }
 }
 
+/** Syra i menyn bestämmer färgerna och bakgrunden: det står vid valen som inte gäller just nu. */
+@Composable
+private fun SyraNote(text: String) {
+    Text(text, style = MaterialTheme.typography.bodyMedium, color = LocalPalette.current.focus)
+}
+
 /** Ett tema, med en liten förhandsvisning i temats egna färger. */
 @Composable
 private fun ThemeCard(theme: AppTheme, selected: Boolean, onClick: () -> Unit) {
@@ -740,8 +748,8 @@ internal fun PremiereMarkCard(state: AppState) {
             }
         }
         Text(
-            "Tv-märket står i blankt rött krom. En egen bild, till exempel en logga, anpassas av sig själv: svart " +
-                "eller enfärgad bakgrund blir genomskinlig, det som når kanten tonar ut och tomma kanter klipps bort.",
+            "Tv-märket står i blankt rött krom. En egen bild, till exempel en logga, visas precis som den är, skarp " +
+                "och stilla. En png med genomskinlig bakgrund lägger sig direkt på menyn.",
             style = MaterialTheme.typography.bodySmall,
             color = palette.textTertiary,
         )

@@ -95,6 +95,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusDirection
@@ -641,6 +642,8 @@ internal fun GroupColumn(
     // Premiär: scenen, stilla, och den valda kategorin i rött sken.
     val norrsken = LocalMenuStyle.current == MenuStyle.NORRSKEN
     val premiere = LocalMenuStyle.current == MenuStyle.PREMIERE
+    // Syra: kloten, stilla, och den valda kategorin i limegult (temats färger).
+    val syra = LocalMenuStyle.current == MenuStyle.SYRA
     Column(
         Modifier
             .width(264.dp)
@@ -649,6 +652,7 @@ internal fun GroupColumn(
                 when {
                     norrsken -> Modifier.drawBehind { drawNorrskenSky(0.3f, auroraHeight = minOf(size.height * 0.38f, 300.dp.toPx())) }
                     premiere -> Modifier.drawBehind { drawPremiereStage(0.3f) }
+                    syra -> Modifier.syraPanel(shown = true, clock = null)
                     else -> Modifier.background(palette.surface)
                 },
             ),
@@ -826,6 +830,7 @@ private fun TvGroupPanel(
     // Himlen rör sig bara medan listan syns: annars vilar den.
     val norrskenStyle = LocalMenuStyle.current == MenuStyle.NORRSKEN && art.look?.midnight != true
     val premiereStyle = LocalMenuStyle.current == MenuStyle.PREMIERE && art.look?.midnight != true
+    val syraStyle = LocalMenuStyle.current == MenuStyle.SYRA && art.look?.midnight != true
     if (LocalTvDocked.current) {
         var open by remember { mutableStateOf(false) }
         // Samma sorts rader hela tiden, så att markeringen inte tappas när listan fälls ut;
@@ -841,6 +846,7 @@ private fun TvGroupPanel(
             open -> rememberPremierePhase()
             else -> still
         }
+        val syra: State<Float>? = if (syraStyle && open) rememberSyraClock() else null
         val width by animateDpAsState(
             targetValue = if (open) TV_GROUPS_OPEN else TV_GROUPS_CLOSED,
             animationSpec = tween(240, easing = FastOutSlowInEasing),
@@ -871,6 +877,8 @@ private fun TvGroupPanel(
                             Modifier.norrskenPanel(shown = open, phase = norrsken)
                         } else if (premiere != null) {
                             Modifier.premierePanel(shown = open, phase = premiere)
+                        } else if (syraStyle) {
+                            Modifier.syraPanel(shown = open, clock = syra)
                         } else {
                             Modifier
                                 .background(if (open) palette.background else Color.Transparent)
@@ -899,6 +907,7 @@ private fun TvGroupPanel(
         ) {
             val norrsken = if (norrskenStyle) rememberNorrskenPhase() else null
             val premiere = if (premiereStyle) rememberPremierePhase() else null
+            val syra = if (syraStyle) rememberSyraClock() else null
             Row(Modifier.fillMaxHeight()) {
                 TvGroupList(
                     allLabel, groups, selected, onSelect, title, pinned, art,
@@ -921,6 +930,8 @@ private fun TvGroupPanel(
                                 Modifier.norrskenPanel(shown = true, phase = norrsken)
                             } else if (premiere != null) {
                                 Modifier.premierePanel(shown = true, phase = premiere)
+                            } else if (syra != null) {
+                                Modifier.syraPanel(shown = true, clock = syra)
                             } else {
                                 Modifier.background(palette.background).drawBehind { drawerBackdrop(palette) }
                             },
@@ -1499,6 +1510,37 @@ private fun Modifier.premierePanel(shown: Boolean, phase: State<Float>): Modifie
                 topLeft = Offset(size.width - edge, 0f),
                 size = androidx.compose.ui.geometry.Size(edge, size.height),
             )
+        }
+    }
+
+/**
+ * Syra: kategorierna på samma klot som menyn ([clock]: rörliga medan listan
+ * syns, null: stilla), mörkare mot vänster där raderna står, och en tunn
+ * limegul kant mot innehållet.
+ */
+private fun Modifier.syraPanel(shown: Boolean, clock: State<Float>?): Modifier =
+    if (!shown) {
+        this
+    } else {
+        drawWithCache {
+            val orbs = SyraOrbs(SYRA_MENU_ORBS, size, density)
+            val shade = Brush.horizontalGradient(
+                0f to SYRA_NIGHT.copy(alpha = 0.62f),
+                0.7f to SYRA_NIGHT.copy(alpha = 0.25f),
+                1f to Color.Transparent,
+            )
+            val edge = Brush.verticalGradient(
+                0f to Color.Transparent,
+                0.2f to SYRA_LIME.copy(alpha = 0.4f),
+                0.8f to SYRA_LIME.copy(alpha = 0.4f),
+                1f to Color.Transparent,
+            )
+            onDrawBehind {
+                drawSyraOrbs(orbs, clock?.value ?: 9f)
+                drawRect(shade)
+                val line = 1.dp.toPx()
+                drawRect(edge, topLeft = Offset(size.width - line, 0f), size = androidx.compose.ui.geometry.Size(line, size.height))
+            }
         }
     }
 

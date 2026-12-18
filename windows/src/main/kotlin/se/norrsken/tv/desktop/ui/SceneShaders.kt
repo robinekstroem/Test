@@ -2949,4 +2949,244 @@ void main() {
     fragColor = clamp(mainImage(fc), 0.0, 1.0);
 }
 """
+
+    /** syra.agsl för Skia (Windows). */
+    val SYRA_SKSL: String = """
+uniform float2 uRes;
+uniform float uTime;
+uniform vec3 uBg;
+uniform vec3 uC1;
+uniform vec3 uC2;
+uniform vec3 uC3;
+uniform vec3 uC4;
+uniform float uDim;
+uniform float4 uView;
+
+float sq(float x) {
+    return x * x;
+}
+
+vec3 lin(vec3 c) {
+    return pow(max(c, vec3(0.0)), vec3(2.2));
+}
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 disc(float i, float t) {
+    vec3 d;
+    if (i < 0.5) d = vec3(-0.62, -0.22, 0.56);
+    else if (i < 1.5) d = vec3(0.52, 0.30, 0.52);
+    else if (i < 2.5) d = vec3(0.95, -0.40, 0.42);
+    else if (i < 3.5) d = vec3(0.08, -0.62, 0.42);
+    else d = vec3(-0.20, 0.66, 0.36);
+    d.xy += vec2(sin(t * 0.11 + i * 1.7), sin(t * 0.083 + i * 2.9)) * 0.014;
+    return d;
+}
+
+float rimDir(float i, float t) {
+    return -0.75 + 0.3 * sin(i * 2.3) + 0.4 * sin(t * 0.07 + i * 2.1);
+}
+
+vec4 mainImage(vec2 fc) {
+    float t = uTime;
+    vec2 p = vec2(fc.x - 0.5 * uRes.x, 0.5 * uRes.y - fc.y) / uRes.y;
+
+    p += vec2(uView.y, uView.z + 0.06) * 0.12;
+    float px = 1.0 / uRes.y;
+    vec3 c1 = lin(uC1);
+    vec3 c3 = lin(uC3);
+    vec3 c4 = lin(uC4);
+
+    vec3 col = lin(uBg);
+    vec3 lines = vec3(0.0);
+    for (int k = 0; k < 5; k++) {
+        float i = float(k);
+        vec3 d = disc(i, t);
+        vec2 v = (p - d.xy) / d.z;
+        float l = length(v);
+        float edge = (1.0 - l) * d.z;
+        float cov = smoothstep(-px, px, edge);
+        vec3 n = vec3(v, sqrt(max(1.0 - l * l, 0.0)));
+
+        float key = max(dot(n, normalize(vec3(-0.6, 0.7, 0.4))), 0.0);
+        vec3 body = vec3(0.0025, 0.003, 0.002) + vec3(0.026, 0.029, 0.02) * key * key * key + c4 * 0.04 * key;
+
+        float shade = exp(-max(-edge, 0.0) / 0.05) * 0.55;
+        col *= 1.0 - shade * (1.0 - cov);
+
+        col = mix(col, body, cov * 0.97);
+        lines *= 1.0 - cov * 0.88;
+        if (edge > -0.05 && edge < 0.2) {
+            float th = atan(v.y, v.x);
+            float a = 0.5 + 0.5 * cos(th - rimDir(i, t));
+            float a3 = a * a * a;
+            float rim = 0.03 + 0.97 * a3 * a3;
+
+            float sp = (k == 1 || k == 3) ? -0.23 : 0.19;
+            float head = t * sp + i * 1.9;
+            float dd = mod((th - head) * sign(sp), 6.2832);
+            float comet = (exp(-dd / 0.7) + exp(-(6.2832 - dd) / 0.04)) * 0.7;
+
+            float tt = mod(t, 14.0) - 0.45 * i;
+            if (tt > 0.0 && tt < 3.9) {
+                float g = tt / 2.7;
+                float st = rimDir(i, t) + 1.2;
+                float swept = mod(th - st, 6.2832);
+                float hd = min(g, 1.0) * 6.2832;
+                float behind = hd - swept;
+                float lit = behind >= 0.0 ? exp(-behind / 1.1) * smoothstep(0.0, 0.5, swept) : exp(-sq(behind / 0.04));
+                comet += lit * (1.0 - smoothstep(1.0, 1.45, g)) * 1.6;
+            }
+            float glow = rim + comet;
+            float line = exp(-sq(edge / (px * 0.9)));
+            float inner = exp(-max(edge, 0.0) / 0.005) * cov;
+            float outer = exp(-max(-edge, 0.0) / 0.006) * (1.0 - cov);
+            lines += c1 * glow * (line * 1.0 + inner * 0.22 + outer * 0.08) + c3 * line * (comet * 0.5 + rim * 0.25);
+
+            col += c1 * cov * (exp(-max(edge, 0.0) / 0.045) * 0.07 + pow(1.0 - n.z, 4.0) * 0.05) * a3;
+        }
+    }
+    col += lines;
+
+    col *= 1.0 - 0.3 * smoothstep(0.45, 1.0, length(p * vec2(0.8, 1.0)));
+
+    col *= 1.0 - 0.6 * uDim;
+    col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+    col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+    col += (hash12(fc + fract(t) * 91.0) - 0.5) / 255.0;
+    return vec4(col, 1.0);
+}
+
+half4 main(float2 fragCoord) {
+    return half4(mainImage(fragCoord));
+}
+"""
+
+    /** syra.agsl för OpenGL ES (Shield). */
+    val SYRA_GLSL: String = """
+#version 300 es
+precision highp float;
+precision highp int;
+
+uniform vec2 uRes;
+uniform float uTime;
+uniform vec3 uBg;
+uniform vec3 uC1;
+uniform vec3 uC2;
+uniform vec3 uC3;
+uniform vec3 uC4;
+uniform float uDim;
+uniform vec4 uView;
+
+float sq(float x) {
+    return x * x;
+}
+
+vec3 lin(vec3 c) {
+    return pow(max(c, vec3(0.0)), vec3(2.2));
+}
+
+float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+vec3 disc(float i, float t) {
+    vec3 d;
+    if (i < 0.5) d = vec3(-0.62, -0.22, 0.56);
+    else if (i < 1.5) d = vec3(0.52, 0.30, 0.52);
+    else if (i < 2.5) d = vec3(0.95, -0.40, 0.42);
+    else if (i < 3.5) d = vec3(0.08, -0.62, 0.42);
+    else d = vec3(-0.20, 0.66, 0.36);
+    d.xy += vec2(sin(t * 0.11 + i * 1.7), sin(t * 0.083 + i * 2.9)) * 0.014;
+    return d;
+}
+
+float rimDir(float i, float t) {
+    return -0.75 + 0.3 * sin(i * 2.3) + 0.4 * sin(t * 0.07 + i * 2.1);
+}
+
+vec4 mainImage(vec2 fc) {
+    float t = uTime;
+    vec2 p = vec2(fc.x - 0.5 * uRes.x, 0.5 * uRes.y - fc.y) / uRes.y;
+
+    p += vec2(uView.y, uView.z + 0.06) * 0.12;
+    float px = 1.0 / uRes.y;
+    vec3 c1 = lin(uC1);
+    vec3 c3 = lin(uC3);
+    vec3 c4 = lin(uC4);
+
+    vec3 col = lin(uBg);
+    vec3 lines = vec3(0.0);
+    for (int k = 0; k < 5; k++) {
+        float i = float(k);
+        vec3 d = disc(i, t);
+        vec2 v = (p - d.xy) / d.z;
+        float l = length(v);
+        float edge = (1.0 - l) * d.z;
+        float cov = smoothstep(-px, px, edge);
+        vec3 n = vec3(v, sqrt(max(1.0 - l * l, 0.0)));
+
+        float key = max(dot(n, normalize(vec3(-0.6, 0.7, 0.4))), 0.0);
+        vec3 body = vec3(0.0025, 0.003, 0.002) + vec3(0.026, 0.029, 0.02) * key * key * key + c4 * 0.04 * key;
+
+        float shade = exp(-max(-edge, 0.0) / 0.05) * 0.55;
+        col *= 1.0 - shade * (1.0 - cov);
+
+        col = mix(col, body, cov * 0.97);
+        lines *= 1.0 - cov * 0.88;
+        if (edge > -0.05 && edge < 0.2) {
+            float th = atan(v.y, v.x);
+            float a = 0.5 + 0.5 * cos(th - rimDir(i, t));
+            float a3 = a * a * a;
+            float rim = 0.03 + 0.97 * a3 * a3;
+
+            float sp = (k == 1 || k == 3) ? -0.23 : 0.19;
+            float head = t * sp + i * 1.9;
+            float dd = mod((th - head) * sign(sp), 6.2832);
+            float comet = (exp(-dd / 0.7) + exp(-(6.2832 - dd) / 0.04)) * 0.7;
+
+            float tt = mod(t, 14.0) - 0.45 * i;
+            if (tt > 0.0 && tt < 3.9) {
+                float g = tt / 2.7;
+                float st = rimDir(i, t) + 1.2;
+                float swept = mod(th - st, 6.2832);
+                float hd = min(g, 1.0) * 6.2832;
+                float behind = hd - swept;
+                float lit = behind >= 0.0 ? exp(-behind / 1.1) * smoothstep(0.0, 0.5, swept) : exp(-sq(behind / 0.04));
+                comet += lit * (1.0 - smoothstep(1.0, 1.45, g)) * 1.6;
+            }
+            float glow = rim + comet;
+            float line = exp(-sq(edge / (px * 0.9)));
+            float inner = exp(-max(edge, 0.0) / 0.005) * cov;
+            float outer = exp(-max(-edge, 0.0) / 0.006) * (1.0 - cov);
+            lines += c1 * glow * (line * 1.0 + inner * 0.22 + outer * 0.08) + c3 * line * (comet * 0.5 + rim * 0.25);
+
+            col += c1 * cov * (exp(-max(edge, 0.0) / 0.045) * 0.07 + pow(1.0 - n.z, 4.0) * 0.05) * a3;
+        }
+    }
+    col += lines;
+
+    col *= 1.0 - 0.3 * smoothstep(0.45, 1.0, length(p * vec2(0.8, 1.0)));
+
+    col *= 1.0 - 0.6 * uDim;
+    col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+    col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+    col += (hash12(fc + fract(t) * 91.0) - 0.5) / 255.0;
+    return vec4(col, 1.0);
+}
+
+out vec4 fragColor;
+
+void main() {
+    // Bilden ritas uppifrån som i Skia: y nedåt, mitt i bildpunkten.
+    vec2 fc = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
+    fragColor = clamp(mainImage(fc), 0.0, 1.0);
+}
+"""
 }

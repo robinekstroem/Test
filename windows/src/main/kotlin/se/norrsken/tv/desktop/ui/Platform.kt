@@ -202,6 +202,12 @@ internal fun pickImage(title: String): File? {
     return dialog.files.firstOrNull()
 }
 
+/** En färdig bild som aldrig ändras: oföränderlig, annars kopierar Skia pixlarna varje gång den ritas. */
+internal fun freezeImage(image: ImageBitmap): ImageBitmap {
+    image.asSkiaBitmap().setImmutable()
+    return image
+}
+
 /** Bildpunkter (ARGB utan förmultiplicerad alfa, rad för rad) som en bild att rita. */
 internal fun imageFromArgb(pixels: IntArray, width: Int, height: Int): ImageBitmap {
     val image = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)

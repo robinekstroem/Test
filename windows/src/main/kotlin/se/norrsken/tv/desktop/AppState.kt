@@ -2845,8 +2845,21 @@ class AppState {
 
     private fun isDecember(): Boolean = fireToday().monthValue == 12
 
-    /** Brasan bakom sidorna: vald som omslagsvägg, eller i december med julbrasan på. */
-    val fireBackdrop: Boolean get() = wallStyle == WallStyle.FIRE || (fire.december && isDecember())
+    /**
+     * Brasan bakom sidorna: vald som omslagsvägg, eller i december med julbrasan på.
+     * Syra i menyn har sin egen bakgrund och går före julbrasan.
+     */
+    val fireBackdrop: Boolean
+        get() = shownWall == WallStyle.FIRE || (fire.december && isDecember() && menuStyle != MenuStyle.SYRA)
+
+    /**
+     * Färgerna som gäller: Syra i menyn tar med sig sina egna (limegult på nästan
+     * svart), annars temat som är valt. Byts menyn tillbaka blir allt som vanligt.
+     */
+    val shownTheme: AppTheme get() = if (menuStyle == MenuStyle.SYRA) AppTheme.SYRA else theme
+
+    /** Bakgrunden bakom sidorna som syns: Syra i menyn har sin egen scen, annars den valda. */
+    val shownWall: WallStyle get() = if (menuStyle == MenuStyle.SYRA) WallStyle.SCENE_SYRA else wallStyle
 
     /** Skärmsläckaren visar brasan: vald så, eller i december med julbrasan på. */
     val fireSaver: Boolean get() = saverStyle == SaverStyle.FIRE || (fire.december && isDecember())
@@ -2972,9 +2985,9 @@ class AppState {
     }
 
     /**
-     * En egen bild högst upp i Premiär-menyn, t.ex. en logga. Kopieras till
-     * appens mapp och anpassas efter menyn (MenuMark.kt) direkt, så att den
-     * finns när menyn glider fram; en bild som inte går att visa sparas inte.
+     * En egen bild högst upp i Premiär-menyn, t.ex. en logga. Kopieras orörd till
+     * appens mapp och läses in direkt (MenuMark.kt), så att den finns när menyn
+     * glider fram; en bild som inte går att visa sparas inte.
      * Väljs som märke direkt. Den förra bilden tas bort.
      */
     fun setMenuLogo(file: File) {

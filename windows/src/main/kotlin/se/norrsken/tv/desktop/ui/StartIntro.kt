@@ -644,7 +644,7 @@ internal fun ScreenSaver(state: AppState, wall: PosterWall, morph: CardMorph, sa
                     if (look.wall(morph.clock.longValue) <= 0.002f) return@drawBehind
                     drawRect(INTRO_BLACK)
                     // Filmsiden: sidenbandet slingrar sig genom väggen också här.
-                    wall.drawIntro(this, state.wallStyle.silk)
+                    wall.drawIntro(this, state.shownWall.silk)
                     looks.drawWall(this)
                 },
         )

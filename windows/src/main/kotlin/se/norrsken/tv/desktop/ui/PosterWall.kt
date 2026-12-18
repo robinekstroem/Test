@@ -1836,7 +1836,7 @@ internal fun PosterWallDriver(state: AppState, wall: PosterWall) {
         var published = 0L
         while (true) {
             wall.ambient = state.introDone
-            wall.depthStyle = state.wallStyle.depth
+            wall.depthStyle = state.shownWall.depth
             if (!wall.lit) {
                 // Tänds så fort omslagen räcker; dröjer de, kollas det då och då.
                 if (wall.lightingSoon(nowMs())) withFrameMillis { wall.tryLight(nowMs()) } else delay(250)
@@ -1848,7 +1848,7 @@ internal fun PosterWallDriver(state: AppState, wall: PosterWall) {
                 wall.saver -> 1f
                 state.nowPlaying != null -> 0f
                 // Brasan eller en scen är bakgrund: väggen syns inte, och står still tills den behövs igen.
-                state.fireBackdrop || state.wallStyle.scene != null -> 0f
+                state.fireBackdrop || state.shownWall.scene != null -> 0f
                 else -> AMBIENT_SPEED
             }
             if (target <= 0f) {

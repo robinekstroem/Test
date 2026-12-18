@@ -75,7 +75,7 @@ fun main() {
                 }
                 wasFullscreen = state.fullscreen
             }
-            TvTheme(state.theme, translucent = state.backgrounds.isNotEmpty()) {
+            TvTheme(state.shownTheme, translucent = state.backgrounds.isNotEmpty()) {
                 AppRoot(state)
             }
             CoverPrefetch(state, COVER_PREFETCH_LIMIT)
@@ -161,7 +161,7 @@ private fun FullscreenPlayer(state: AppState, owner: ComposeWindow?) {
             window.toFront()
             window.requestFocus()
         }
-        TvTheme(state.theme, translucent = state.backgrounds.isNotEmpty()) {
+        TvTheme(state.shownTheme, translucent = state.backgrounds.isNotEmpty()) {
             Box(Modifier.fillMaxSize()) {
                 PlayerScreen(state)
                 // Premiär: ridån framför bilden när en film startar, också i helskärm.

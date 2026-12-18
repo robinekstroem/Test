@@ -390,7 +390,7 @@ button{width:100%;margin-top:16px;padding:14px;border:0;border-radius:12px;backg
 </section>
 <section>
 <h2>Logga i menyn</h2>
-<p>En bild högst upp i Premiär-menyn, till exempel en logga. Svart eller enfärgad bakgrund blir genomskinlig av sig själv.</p>
+<p>En bild högst upp i Premiär-menyn, till exempel en logga. Den visas precis som den är. En png med genomskinlig bakgrund lägger sig direkt på menyn.</p>
 <input id="logga" type="file" accept="image/*">
 <button id="skicka-logga" type="button">Skicka bilden</button>
 <div class="svar" id="svar-logga"></div>

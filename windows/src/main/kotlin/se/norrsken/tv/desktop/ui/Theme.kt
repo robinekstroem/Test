@@ -57,6 +57,7 @@ enum class AppTheme(val label: String, val description: String) {
     EPIC("Fantasyepos", "Jordnära gröna toner, gammalt guld och dimma som driver förbi."),
     AURORA("Nordljus", "Arktisk natt där norrskenet böljar långsamt över fjällen."),
     RETRO("Retrovåg", "Åttiotalsneon och VHS: rosa rutnät mot en randig sol, och svaga svep över bilden."),
+    SYRA("Syra", "Mörkt och limegult, som Syra i Polarnatt: limegul markering med ett grönt sken, och kaxiga rubriker."),
 }
 
 /** Det som rör sig eller ligger i bakgrunden, per tema. */
@@ -270,6 +271,28 @@ private val epic = Palette(
     headingFont = FontFamily.Serif,
 )
 
+// Syra (Polarnatt): nästan svart med en aning oliv, limegult ljus och kaxiga rubriker i Anton.
+// Samma färger som temat i launchern: text, dämpat, limegult och det ljusaste.
+private val syra = Palette(
+    background = Color(0xFF030400),
+    ambient = Color(0xFF070902),
+    surface = Color(0xFF0E1104),
+    surfaceRaised = Color(0xFF161A07),
+    hairline = Color(0xFF2C3A08),
+    textPrimary = Color(0xFFF6FFE2),
+    textSecondary = Color(0xFFC6CEA6),
+    textTertiary = Color(0xFF838C69),
+    focus = Color(0xFFC8FF00),
+    onFocus = Color(0xFF0A0C00),
+    signal = Color(0xFFDDFF2E),
+    secondary = Color(0xFFF2FFC2),
+    alert = Color(0xFFFF6B4A),
+    scrim = Color(0xE6030400),
+    glow = Color(0x59C8FF00),
+    headingFont = menuDisplayFont,
+    headingWeight = FontWeight.Normal,
+)
+
 fun paletteFor(theme: AppTheme): Palette = when (theme) {
     AppTheme.GRAPHITE -> graphite
     AppTheme.CRYSTAL -> crystal
@@ -280,6 +303,7 @@ fun paletteFor(theme: AppTheme): Palette = when (theme) {
     AppTheme.EPIC -> epic
     AppTheme.AURORA -> aurora
     AppTheme.RETRO -> retro
+    AppTheme.SYRA -> syra
 }
 
 // Skrivbordsstorlekar: läsavstånd en halv meter, inte tre meter som på tv:n.

@@ -74,6 +74,14 @@ enum class LiveScene(
         6f,
         Color(0xFFFFF1E2),
     ),
+    /** Syra: tv:ns egen version av launcherns syra.agsl, för en bred skärm (syra.agsl bredvid scener.py). */
+    SYRA(
+        "Syra",
+        "Stora mörka, matta klot med tunna limegula linjer längs kanterna. Ljuset vandrar sakta runt dem, och då och då ritas alla kanter upp.",
+        0x020300, 0xC8FF00, 0xF2FF3D, 0xFBFFE0, 0x1C2600,
+        7.5f,
+        Color(0xFFF2FFC2),
+    ),
     ;
 
     /** Skuggaren för Skia (Windows). */
@@ -82,6 +90,7 @@ enum class LiveScene(
             WAVE -> SceneShaders.SIDEN_SKSL
             WATER -> SceneShaders.VATTEN_SKSL
             LAVA -> SceneShaders.LAVA_SKSL
+            SYRA -> SceneShaders.SYRA_SKSL
         }
 
     /** Skuggaren för OpenGL ES (Shield). */
@@ -90,6 +99,7 @@ enum class LiveScene(
             WAVE -> SceneShaders.SIDEN_GLSL
             WATER -> SceneShaders.VATTEN_GLSL
             LAVA -> SceneShaders.LAVA_GLSL
+            SYRA -> SceneShaders.SYRA_GLSL
         }
 
     /** Färgerna till skuggaren (uBg, uC1 … uC4): tre tal mellan 0 och 1 för var och en. */
@@ -166,6 +176,7 @@ enum class SaverStyle(val label: String, val scene: LiveScene? = null) {
     WAVE("Våg", LiveScene.WAVE),
     WATER("Vatten", LiveScene.WATER),
     LAVA("Lava", LiveScene.LAVA),
+    SYRA("Syra", LiveScene.SYRA),
     PICTURES("Egna bilder"),
 }
 

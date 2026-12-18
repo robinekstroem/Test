@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
                         })
                     }
                 } else {
-                    TvTheme(state.theme, translucent = state.backgrounds.isNotEmpty()) {
+                    TvTheme(state.shownTheme, translucent = state.backgrounds.isNotEmpty()) {
                         Box(
                             Modifier
                                 .fillMaxSize()

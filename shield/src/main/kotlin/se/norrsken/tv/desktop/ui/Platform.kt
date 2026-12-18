@@ -130,6 +130,9 @@ internal fun pickImages(): List<File> = emptyList()
 /** Ingen fildialog här heller: bilden till menyn skickas från telefonen (MenuLogoUploadHint). */
 internal fun pickImage(title: String): File? = null
 
+/** En färdig bild som aldrig ändras: Android behöver inget särskilt. */
+internal fun freezeImage(image: ImageBitmap): ImageBitmap = image
+
 /** Bildpunkter (ARGB utan förmultiplicerad alfa, rad för rad) som en bild att rita. */
 internal fun imageFromArgb(pixels: IntArray, width: Int, height: Int): ImageBitmap {
     val bitmap = android.graphics.Bitmap.createBitmap(pixels, width, height, android.graphics.Bitmap.Config.ARGB_8888)
