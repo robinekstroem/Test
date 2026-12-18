@@ -1130,7 +1130,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             after = { TvNav.openMenu() },
             each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
-            settleMs = 3_500L,
+            settleMs = 2_200L,
             content = app,
         ),
         Scene(
@@ -1140,18 +1140,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
                 state.selectMenuStyle(MenuStyle.SYRA)
                 TvNav.drawer = TvDrawer.NONE
             },
-            settleMs = 4_000L,
-            content = app,
-        ),
-        Scene(
-            "filmer-syra",
-            before = {
-                screen(Screen.MOVIES)()
-                state.selectMenuStyle(MenuStyle.SYRA)
-            },
-            after = { TvNav.openCategories() },
-            each = { if (TvNav.drawer == TvDrawer.CATEGORIES) TvNav.leaveCategories?.invoke() },
-            settleMs = 4_000L,
+            settleMs = 2_500L,
             content = app,
         ),
         Scene(
@@ -1162,13 +1151,13 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             after = { TvNav.openCategories() },
             each = { if (TvNav.drawer != TvDrawer.CATEGORIES) TvNav.openCategories() },
-            settleMs = 3_500L,
+            settleMs = 2_200L,
             content = app,
         ),
         Scene(
             "installningar-meny-syra",
             before = { state.selectMenuStyle(MenuStyle.SYRA) },
-            settleMs = 2_000L,
+            settleMs = 1_200L,
             content = {
                 TvTheme(state.shownTheme) {
                     Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black).padding(48.dp)) {
@@ -1182,7 +1171,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
         Scene(
             "scen-syra",
             before = { state.selectMenuStyle(MenuStyle.ORIGINAL) },
-            settleMs = 3_000L,
+            settleMs = 1_500L,
             content = { TvTheme(state.shownTheme) { SceneSaver(state, LiveScene.SYRA, remember { SaverControl().also { it.start() } }) } },
         ),
         Scene(
@@ -1194,7 +1183,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             after = { TvNav.openMenu() },
             each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
-            settleMs = 3_500L,
+            settleMs = 2_200L,
             content = app,
         ),
         Scene(

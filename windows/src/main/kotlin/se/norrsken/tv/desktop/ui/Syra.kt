@@ -193,8 +193,10 @@ private val LAP_STOPS: Array<Pair<Float, Color>> = arrayOf(
     1f to SYRA_LIME.copy(alpha = 0f),
 )
 
-/** Kloten, och de levande ljusen längs kanterna, vid tiden [t] (sekunder). */
-internal fun DrawScope.drawSyraOrbs(orbs: SyraOrbs, t: Float) {
+/** Kloten, och de levande ljusen längs kanterna, vid tiden [t] (sekunder). Inget ritas utanför ytan. */
+internal fun DrawScope.drawSyraOrbs(orbs: SyraOrbs, t: Float) = clipRect { drawOrbs(orbs, t) }
+
+private fun DrawScope.drawOrbs(orbs: SyraOrbs, t: Float) {
     drawRect(SYRA_NIGHT)
     // Ett svagt sken i djupet, nere till vänster.
     drawRect(

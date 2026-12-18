@@ -976,8 +976,10 @@ private fun TvGroupList(
     modifier: Modifier,
 ) {
     val palette = LocalPalette.current
-    val accent = art.look?.accent ?: menuFill(palette)
     val midnight = art.look?.midnight == true
+    // Syra i menyn: allt i listan i limegult, i stället för delens egen färg.
+    val syraList = LocalMenuStyle.current == MenuStyle.SYRA && !midnight
+    val accent = if (syraList) SYRA_LIME else art.look?.accent ?: menuFill(palette)
     val listState = rememberLazyListState()
     val selectedRow = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -1061,6 +1063,8 @@ private fun TvGroupList(
             NorrskenGroupHeading(title, art.look?.heading, shown)
         } else if (premiere != null) {
             PremiereGroupHeading(title, art.look?.heading, shown, premiere)
+        } else if (syraList) {
+            SyraGroupHeading(title, art.look?.heading, shown)
         } else Column(Modifier.padding(start = 24.dp, end = 20.dp, top = 28.dp, bottom = 14.dp).graphicsLayer { alpha = shown() }) {
             Text(
                 title,
@@ -1543,6 +1547,30 @@ private fun Modifier.syraPanel(shown: Boolean, clock: State<Float>?): Modifier =
             }
         }
     }
+
+/** Syra: vad listan är i små feta versaler i limegult, och delens namn stort i Anton under. */
+@Composable
+private fun SyraGroupHeading(title: String, heading: String?, shown: () -> Float) {
+    Column(Modifier.padding(start = 26.dp, end = 20.dp, top = 30.dp, bottom = 14.dp).graphicsLayer { alpha = shown() }) {
+        Text(
+            title.uppercase(),
+            style = androidx.compose.ui.text.TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 3.sp),
+            color = SYRA_LIME,
+            maxLines = 1,
+            softWrap = false,
+        )
+        if (heading != null) {
+            Text(
+                heading.uppercase(),
+                style = androidx.compose.ui.text.TextStyle(fontFamily = menuDisplayFont, fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = 0.5.sp),
+                color = SYRA_TEXT,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.padding(top = 2.dp),
+            )
+        }
+    }
+}
 
 /** Premiär: vad listan är i små glesa versaler i mässing, och delens namn i elfenben under. */
 @Composable
