@@ -408,26 +408,13 @@ internal fun Modifier.syraKnockout(nav: StyledNav, index: Int, pillHeight: Dp): 
 internal fun syraOn(): Boolean = LocalPalette.current.syra
 
 /**
- * Bakgrundsbilderna i Syra: i svart och limegult, som en duoton. Det mörka
- * blir nästan svart, det ljusa limegult, så att filmernas egna färger aldrig
- * slåss med temat. Omslagen behåller sina färger.
+ * Bakgrundsbilderna i Syra: i svart och limegult, som en duoton med hård
+ * kontrast. Skuggorna går ihop till svart, och bara det ljusaste lyser i ett
+ * dovt limegult, så att filmernas egna färger aldrig slåss med temat och
+ * knapparna och markeringen lyser ur mörkret.
  */
-private val SYRA_DUOTONE: ColorFilter = run {
-    // Det ljusaste blir ett dovt limegult, inte fullt: bilden ska stämma, inte lysa
-    // ikapp med knapparna och markeringen.
-    val dark = floatArrayOf(0.010f, 0.013f, 0f)
-    val light = floatArrayOf(0.50f, 0.65f, 0.10f)
-    val values = FloatArray(20)
-    for (c in 0 until 3) {
-        val span = light[c] - dark[c]
-        values[c * 5 + 0] = 0.2126f * span
-        values[c * 5 + 1] = 0.7152f * span
-        values[c * 5 + 2] = 0.0722f * span
-        values[c * 5 + 4] = dark[c] * 255f
-    }
-    values[18] = 1f
-    ColorFilter.colorMatrix(ColorMatrix(values))
-}
+private val SYRA_DUOTONE: ColorFilter =
+    ColorFilter.colorMatrix(syraDuotone(floatArrayOf(0.44f, 0.58f, 0.045f), contrast = 1.6f, crush = 0.52f, keep = 0f))
 
 /** Filtret för bakgrundsbilderna: duotonen i Syra, annars inget. */
 @Composable
@@ -451,7 +438,8 @@ private val TRACE_PARTS = listOf(0.30f to 0.14f, 0.15f to 0.4f, 0.05f to 1f)
 internal fun Modifier.syraEdge(width: Dp, shape: Shape, alpha: Float = 1f): Modifier = composed {
     val trace = remember { Animatable(0f) }
     LaunchedEffect(Unit) { trace.animateTo(1f, tween(EDGE_TRACE_MS, easing = LinearEasing)) }
-    drawWithCache {
+    // Följeljuset (SyraFx.kt) glider hit.
+    syraBeacon().drawWithCache {
         val line = width.toPx()
         // Innanför kanten, som en vanlig ram: linjen klipps inte bort.
         val inner = Size((size.width - line).coerceAtLeast(1f), (size.height - line).coerceAtLeast(1f))

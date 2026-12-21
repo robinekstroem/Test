@@ -267,6 +267,7 @@ fun MoviesScreen(state: AppState) {
                         fallback = state.posterCandidates(spotlight).firstOrNull(),
                         running = state.nowPlaying == null || state.miniPlayer,
                     )
+                    SpotlightEcho(state.titleOf(spotlight))
                 }
                 Column(Modifier.fillMaxSize()) {
                     val title = when {
@@ -469,6 +470,10 @@ internal fun MovieDetail(state: AppState, movie: Movie) {
             running = state.nowPlaying == null || state.miniPlayer,
             modifier = Modifier.fillMaxSize(),
         )
+        // Syra: titeln som ett eko i jätteformat längst ner, ut över kanten till höger.
+        if (palette.syra) {
+            SyraEcho(state.titleOf(movie), Modifier.fillMaxSize(), capHeight = 250.dp, start = 0.4f, centerY = 0.8f, alpha = 0.34f)
+        }
 
         Column(
             Modifier
@@ -740,6 +745,11 @@ private fun DetailFacts(parts: List<String>, rating: Double?) {
     val palette = LocalPalette.current
     val score = rating?.takeIf { it > 0.0 }
     if (score == null && parts.isEmpty()) return
+    // Syra: betyget som en limegul klisterlapp, och resten i smala versaler med snedstreck emellan.
+    if (palette.syra) {
+        SyraFacts(parts, score?.let { String.format(swedishLocale, "%.1f", it) })
+        return
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (score != null) {
             Icon(Glyphs.Star, contentDescription = "Betyg", tint = starColor(STAR_GOLD), modifier = Modifier.size(20.dp))
@@ -849,6 +859,7 @@ fun SeriesScreen(state: AppState) {
                     fallback = state.posterCandidates(spotlight).firstOrNull(),
                     running = state.nowPlaying == null || state.miniPlayer,
                 )
+                SpotlightEcho(state.titleOf(spotlight))
             }
             Column(Modifier.fillMaxSize()) {
                 if (tvLayout) {
@@ -966,6 +977,10 @@ internal fun SeriesDetail(state: AppState, series: Series) {
                     running = state.nowPlaying == null || state.miniPlayer,
                     modifier = Modifier.fillMaxSize(),
                 )
+                // Syra: titeln som ett eko i jätteformat, ut över kanten till höger.
+                if (palette.syra) {
+                    SyraEcho(state.titleOf(series), Modifier.fillMaxSize(), capHeight = 190.dp, start = 0.5f, centerY = 0.42f, alpha = 0.34f)
+                }
                 Row(
                     Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 18.dp),
                     verticalAlignment = Alignment.Bottom,
@@ -1144,6 +1159,7 @@ private fun EpisodeRow(episode: XtreamEpisode, series: Series, aired: String?, p
                     url = episode.thumbnail ?: series.backdrop,
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (seen) 0.5f else 1f },
                     maxSide = 400,
+                    colorFilter = syraWash(hovered),
                     placeholder = {
                         Text(
                             "${episode.episode}",
@@ -1229,7 +1245,8 @@ internal fun PosterCard(
 ) {
     val palette = LocalPalette.current
     var focused by remember { mutableStateOf(false) }
-    val fade by animateFloatAsState(if (dimmed) 0.45f else 1f, tween(220), label = "omslag")
+    // Syra: omslagen ligger redan mörka tills man står på dem (syraWash); de tonas inte ner till.
+    val fade by animateFloatAsState(if (dimmed && !palette.syra) 0.45f else 1f, tween(220), label = "omslag")
     // På tv:n är markeringen det enda man ser av fjärrkontrollen: omslaget växer
     // tydligt, får en hel ram och glöder. Med mus räcker en antydan.
     val scale = if (tvLayout) 1.10f else 1.03f
@@ -1290,6 +1307,8 @@ internal fun PosterCard(
                     candidates = images,
                     modifier = Modifier.fillMaxSize(),
                     maxSide = 480,
+                    // Syra: mörkt i svart och limegult tills man står på omslaget; då tänds det i full färg.
+                    colorFilter = syraWash(hovered),
                     placeholder = { PosterPlaceholder(title) },
                 )
                 if (badge != null && palette.syra) {
@@ -1436,6 +1455,22 @@ internal fun SpotlightBackdrop(url: String?, fallback: String?, running: Boolean
             )
         }
     }
+}
+
+/**
+ * Syra: titeln man står på som ett eko i jätteformat bakom bakgrundsbilden
+ * upptill, bara konturen, ut över kanten till höger.
+ */
+@Composable
+internal fun SpotlightEcho(title: String) {
+    if (!syraOn()) return
+    SyraEcho(
+        title,
+        Modifier.fillMaxWidth().height(if (tvLayout) 330.dp else 240.dp),
+        capHeight = if (tvLayout) 190.dp else 140.dp,
+        start = 0.5f,
+        centerY = 0.6f,
+    )
 }
 
 /** Tv: minsta omslagsbredd. Med infälld meny och kategorier blir det sex omslag i bredd vid 1600. */

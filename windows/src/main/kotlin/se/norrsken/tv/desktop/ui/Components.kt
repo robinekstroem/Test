@@ -241,7 +241,8 @@ fun Pressable(
             .background(background)
             .then(
                 when {
-                    lockOn && focused -> Modifier.border(1.dp, LOCK_FRAME, shape)
+                    // Syra: följeljuset glider hit också (fotbollens Midnatt har ingen Syra-kant).
+                    lockOn && focused -> Modifier.border(1.dp, LOCK_FRAME, shape).then(if (palette.syra) Modifier.syraBeacon() else Modifier)
                     lockOn && hovered && enabled -> Modifier.border(1.dp, LOCK_HOVER, shape)
                     lockOn -> Modifier
                     focused -> Modifier.focusRing(palette, 2.dp, shape)

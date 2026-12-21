@@ -365,8 +365,9 @@ internal object SceneClock {
  */
 internal fun sceneView(t: Float, out: FloatArray) {
     out[0] = SCENE_ZOOM
-    out[1] = SCENE_DRIFT_X * sin(TWO_PI * t / SCENE_DRIFT_X_S + 0.4f)
-    out[2] = SCENE_LIFT + SCENE_DRIFT_Y * sin(TWO_PI * t / SCENE_DRIFT_Y_S + 1.3f)
+    // Syra: scenen förskjuts en aning åt andra hållet när följeljuset står åt sidan (djup).
+    out[1] = SCENE_DRIFT_X * sin(TWO_PI * t / SCENE_DRIFT_X_S + 0.4f) + SyraLight.shiftX
+    out[2] = SCENE_LIFT + SCENE_DRIFT_Y * sin(TWO_PI * t / SCENE_DRIFT_Y_S + 1.3f) + SyraLight.shiftY
     out[3] = 0f
 }
 
@@ -392,13 +393,15 @@ internal fun Modifier.sceneFallback(scene: LiveScene): Modifier = drawBehind {
 internal fun SceneBackdrop(scene: LiveScene, running: Boolean, modifier: Modifier = Modifier) {
     Box(modifier.fillMaxSize()) {
         LiveSceneView(scene, SceneLook.BACKDROP, Modifier.fillMaxSize(), running)
+        // Syra: mörkare, så att det limegula i sidorna lyser ur mörkret.
+        val dark = scene == LiveScene.SYRA
         Spacer(
             Modifier.fillMaxSize().drawBehind {
                 drawRect(
                     Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = SCENE_SHADE_TOP),
-                        0.45f to Color.Black.copy(alpha = SCENE_SHADE_MID),
-                        1f to Color.Black.copy(alpha = SCENE_SHADE_BOTTOM),
+                        0f to Color.Black.copy(alpha = if (dark) SYRA_SHADE_TOP else SCENE_SHADE_TOP),
+                        0.45f to Color.Black.copy(alpha = if (dark) SYRA_SHADE_MID else SCENE_SHADE_MID),
+                        1f to Color.Black.copy(alpha = if (dark) SYRA_SHADE_BOTTOM else SCENE_SHADE_BOTTOM),
                     ),
                 )
             },
@@ -455,3 +458,8 @@ private const val SCENE_DRIFT_Y_S = 510f
 private const val SCENE_SHADE_TOP = 0.42f
 private const val SCENE_SHADE_MID = 0.18f
 private const val SCENE_SHADE_BOTTOM = 0.28f
+
+/** Syra: mörkare överallt. */
+private const val SYRA_SHADE_TOP = 0.6f
+private const val SYRA_SHADE_MID = 0.4f
+private const val SYRA_SHADE_BOTTOM = 0.52f

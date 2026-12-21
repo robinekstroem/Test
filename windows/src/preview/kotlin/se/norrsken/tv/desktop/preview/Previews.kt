@@ -294,6 +294,26 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
         }
     }
     val app: @Composable () -> Unit = { TvTheme(state.shownTheme) { AppRoot(state) } }
+    // Markeringen flyttad med pilarna, som med fjärrkontrollen: fokushanteraren fångas
+    // när bilden ritas, och pilarna trycks mellan bilderna (på samma tråd som ritar).
+    var focusManager: androidx.compose.ui.focus.FocusManager? = null
+    val appWithFocus: @Composable () -> Unit = {
+        focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+        app()
+    }
+    var moveStart = 0L
+    var moved = 0
+    fun movesAfter(firstMs: Long, vararg moves: androidx.compose.ui.focus.FocusDirection): () -> Unit = {
+        if (moved == 0 && moveStart == 0L) moveStart = System.currentTimeMillis()
+        if (moved < moves.size && System.currentTimeMillis() - moveStart > firstMs + moved * 320L) {
+            focusManager?.moveFocus(moves[moved])
+            moved++
+        }
+    }
+    fun resetMoves(): () -> Unit = {
+        moveStart = 0L
+        moved = 0
+    }
     fun screen(target: Screen): () -> Unit = {
         state.trackPanelOpen = false
         state.previewPlayer(null)
@@ -1142,6 +1162,25 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             settleMs = 2_500L,
             content = app,
+        ),
+        // Syra, del två: markeringen nere i raderna. Omslaget man står på tänds i full färg
+        // med limeljuset bakom, resten ligger mörka; ekot av titeln bakom, löpsedeln nertill.
+        Scene(
+            "hem-syra-rad",
+            before = {
+                resetMoves()()
+                screen(Screen.HOME)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+                TvNav.drawer = TvDrawer.NONE
+            },
+            each = movesAfter(
+                1_300L,
+                androidx.compose.ui.focus.FocusDirection.Down,
+                androidx.compose.ui.focus.FocusDirection.Right,
+                androidx.compose.ui.focus.FocusDirection.Right,
+            ),
+            settleMs = 4_600L,
+            content = appWithFocus,
         ),
         Scene(
             "filmer-kategorier-syra",

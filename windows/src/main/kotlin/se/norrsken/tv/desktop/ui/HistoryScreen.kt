@@ -208,6 +208,7 @@ private fun HistoryRowContent(entry: WatchEntry, onPlay: () -> Unit, onRemove: (
                     modifier = Modifier.fillMaxSize(),
                     maxSide = 320,
                     contentScale = ContentScale.Crop,
+                    colorFilter = syraWash(hovered),
                     placeholder = {
                         Text(initials(entry.title), style = MaterialTheme.typography.labelMedium, color = palette.textTertiary)
                     },

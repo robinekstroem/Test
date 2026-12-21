@@ -280,12 +280,13 @@ private val epic = Palette(
 
 // Syra (Polarnatt): nästan svart med en aning oliv, limegult ljus och kaxiga rubriker i Anton.
 // Samma färger som temat i launchern: text, dämpat, limegult och det ljusaste.
+// Djupt svart (som en OLED-skärm släckt), så att det limegula lyser ur mörkret.
 private val syra = Palette(
-    background = Color(0xFF030400),
-    ambient = Color(0xFF070902),
-    surface = Color(0xFF0E1104),
-    surfaceRaised = Color(0xFF161A07),
-    hairline = Color(0xFF2C3A08),
+    background = Color(0xFF000000),
+    ambient = Color(0xFF030400),
+    surface = Color(0xFF080A02),
+    surfaceRaised = Color(0xFF0D1003),
+    hairline = Color(0xFF222D07),
     textPrimary = Color(0xFFF6FFE2),
     textSecondary = Color(0xFFC6CEA6),
     textTertiary = Color(0xFF838C69),
@@ -294,7 +295,7 @@ private val syra = Palette(
     signal = Color(0xFFDDFF2E),
     secondary = Color(0xFFF2FFC2),
     alert = Color(0xFFFF6B4A),
-    scrim = Color(0xE6030400),
+    scrim = Color(0xEB000000),
     glow = Color(0x59C8FF00),
     headingFont = menuDisplayFont,
     headingWeight = FontWeight.Normal,

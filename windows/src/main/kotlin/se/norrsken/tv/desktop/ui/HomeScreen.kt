@@ -69,8 +69,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import se.norrsken.tv.desktop.AppState
+import se.norrsken.tv.desktop.data.FootballMatch
 import se.norrsken.tv.desktop.data.Genre
 import se.norrsken.tv.desktop.data.GenreIndex
+import se.norrsken.tv.desktop.data.MatchState
+import se.norrsken.tv.desktop.data.isMalmoFF
 import se.norrsken.tv.desktop.data.Library
 import se.norrsken.tv.desktop.data.LibraryFilter
 import se.norrsken.tv.desktop.data.ListEntry
@@ -267,12 +270,15 @@ fun HomeScreen(state: AppState) {
     }
     val heroHeight = if (tvLayout) 340.dp else 320.dp
 
+    val syra = syraOn()
     Box(Modifier.fillMaxSize()) {
         HeroBackdrop(
             runCatching { backdropOf(state, current, shown) }.getOrNull(),
             heroHeight + 160.dp,
             running = state.nowPlaying == null || state.miniPlayer,
         )
+        // Syra: titeln man står på som ett eko i jätteformat bakom, ut över kanten till höger.
+        if (syra) HeroEcho(state, current, shown, heroHeight)
         Column(Modifier.fillMaxSize()) {
             HeroInfo(state, current, shown, heroHeight, firstFocus, onOpen = { openedKey = it })
             // Korten i raderna rullar som förut; bara raderna själva lägger sig överst.
@@ -282,7 +288,8 @@ fun HomeScreen(state: AppState) {
                     LazyColumn(
                         state = listState,
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(bottom = 40.dp),
+                        // Syra: plats för löpsedeln längst ner, så att den sista raden inte hamnar under den.
+                        contentPadding = PaddingValues(bottom = if (syra) 40.dp + TICKER_HEIGHT else 40.dp),
                     ) {
                         items(rows, key = { it.title }) { row ->
                             CompositionLocalProvider(LocalBringIntoViewSpec provides cardScrolling) {
@@ -301,7 +308,85 @@ fun HomeScreen(state: AppState) {
                 }
             }
         }
+        // Syra: löpsedeln längst ner, med det som händer just nu.
+        if (syra) HomeTicker(state, rows, Modifier.align(Alignment.BottomCenter))
     }
+}
+
+/** Syra: titeln man står på, som ett eko bakom titelinformationen. */
+@Composable
+private fun HeroEcho(state: AppState, catalog: HomeCatalog, item: HomeItem?, height: Dp) {
+    val title = item?.let { runCatching { heroOf(state, catalog, it).title }.getOrNull() }
+    SyraEcho(title, Modifier.fillMaxWidth().height(height + 30.dp), capHeight = if (tvLayout) 205.dp else 170.dp, start = 0.5f, centerY = 0.52f)
+}
+
+/** Syra: löpsedeln på startsidan. Står still medan något spelas över hela skärmen. */
+@Composable
+private fun HomeTicker(state: AppState, rows: List<HomeRow>, modifier: Modifier) {
+    val now = state.clock
+    val matches = state.footballMatches
+    val items = remember(rows, matches, now / 60_000L) {
+        runCatching { homeTicker(state, rows, matches, now) }.getOrDefault(emptyList())
+    }
+    val running = (state.nowPlaying == null || state.miniPlayer) && state.appVisible && !LocalPageCovered.current
+    SyraTicker(items, running, modifier)
+}
+
+private val tickerDay: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE d MMMM", java.util.Locale.forLanguageTag("sv-SE"))
+
+/**
+ * Löpsedelns nyheter: dagen och klockan, fotbollen som pågår och nästa
+ * avspark, vad som sänds nu på kanalerna på startsidan, och det som är nytt.
+ */
+private fun homeTicker(state: AppState, rows: List<HomeRow>, matches: List<FootballMatch>, now: Long): List<TickerItem> {
+    val zone = ZoneId.systemDefault()
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+    val items = ArrayList<TickerItem>()
+    items += TickerItem(Instant.ofEpochMilli(now).atZone(zone).format(tickerDay), clockOf(now))
+    matches.filter { it.state == MatchState.LIVE }
+        .sortedByDescending { it.isMalmoFF() }
+        .take(3)
+        .forEach { match ->
+            items += TickerItem(
+                "Live ${match.status}".trim(),
+                "${match.home.name}  ${match.homeScore ?: 0}–${match.awayScore ?: 0}  ${match.away.name}",
+            )
+        }
+    val upcoming = matches.filter { it.state == MatchState.UPCOMING && it.kickoff > now }
+    val soon = upcoming.filter { it.kickoff - now < 24 * 3_600_000L }.minByOrNull { it.kickoff }
+    val malmo = upcoming.filter { it.isMalmoFF() && it.kickoff - now < 7 * 24 * 3_600_000L }.minByOrNull { it.kickoff }
+    listOfNotNull(malmo, soon).distinctBy { it.id }.sortedBy { it.kickoff }.forEach { match ->
+        val day = Instant.ofEpochMilli(match.kickoff).atZone(zone).toLocalDate()
+        val whenText = when (day) {
+            today -> "Idag"
+            today.plusDays(1) -> "Imorgon"
+            else -> day.format(DateTimeFormatter.ofPattern("EEEE", java.util.Locale.forLanguageTag("sv-SE")))
+        }
+        items += TickerItem("$whenText ${clockOf(match.kickoff)}", "${match.home.name} – ${match.away.name}")
+    }
+    rows.asSequence()
+        .flatMap { it.items.asSequence() }
+        .filterIsInstance<ChannelItem>()
+        .distinctBy { it.channel.key }
+        .take(4)
+        .forEach { item ->
+            val programme = state.guide.current(item.channel, now) ?: return@forEach
+            items += TickerItem("Nu på ${item.channel.name}", programme.title)
+        }
+    val fresh = rows.asSequence()
+        .flatMap { it.items.asSequence() }
+        .mapNotNull { item ->
+            when (item) {
+                is MovieItem -> state.titleOf(item.movie).takeIf { state.badgeFor(item.movie)?.startsWith("Ny") == true }
+                is SeriesItem -> state.titleOf(item.series).takeIf { state.badgeFor(item.series)?.startsWith("Ny") == true }
+                else -> null
+            }
+        }
+        .distinct()
+        .take(5)
+        .toList()
+    if (fresh.isNotEmpty()) items += TickerItem("Nytt", fresh.joinToString("   ·   "))
+    return items
 }
 
 /**
@@ -803,7 +888,7 @@ private fun WideCard(
                 .then(if (hovered && shine == null) Modifier.focusRing(palette, ring, shape, if (tvLayout) 1f else 0.6f) else Modifier)
                 .then(if (hovered) Modifier.cardShine(shine, palette, ring, shape) else Modifier),
         ) {
-            RemoteImage(url = image, modifier = Modifier.fillMaxSize(), maxSide = 640, contentScale = ContentScale.Crop)
+            RemoteImage(url = image, modifier = Modifier.fillMaxSize(), maxSide = 640, contentScale = ContentScale.Crop, colorFilter = syraWash(hovered))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.88f))))
             if (badge != null) {
                 Text(
