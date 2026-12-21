@@ -305,9 +305,12 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
     var moved = 0
     fun movesAfter(firstMs: Long, moves: List<androidx.compose.ui.focus.FocusDirection>): () -> Unit = {
         if (moved == 0 && moveStart == 0L) moveStart = System.currentTimeMillis()
-        if (moved < moves.size && System.currentTimeMillis() - moveStart > firstMs + moved * 320L) {
-            focusManager?.moveFocus(moves[moved])
-            moved++
+        // Alla pilarna på en gång: bilderna ritas långsamt, och det ska hinna lägga sig efteråt.
+        if (moved < moves.size && System.currentTimeMillis() - moveStart > firstMs) {
+            while (moved < moves.size) {
+                focusManager?.moveFocus(moves[moved])
+                moved++
+            }
         }
     }
     fun resetMoves(): () -> Unit = {

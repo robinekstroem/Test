@@ -5,5 +5,5 @@ filmer-syra
 film-syra
 serie-syra
 livetv-syra
-meny-syra
-tabla-syra
+fotboll-syra
+installningar-syra

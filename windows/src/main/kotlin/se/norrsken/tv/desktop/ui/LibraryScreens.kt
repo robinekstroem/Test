@@ -996,7 +996,7 @@ internal fun SeriesDetail(state: AppState, series: Series) {
                 )
                 // Syra: titeln som ett eko i jätteformat, ut över kanten till höger.
                 if (palette.syra) {
-                    SyraEcho(state.titleOf(series), Modifier.fillMaxSize(), capHeight = 190.dp, start = 0.5f, centerY = 0.42f, alpha = 0.34f)
+                    SyraEcho(state.titleOf(series), Modifier.fillMaxSize(), capHeight = 190.dp, start = 0.5f, centerY = 0.56f, alpha = 0.34f)
                 }
                 Row(
                     Modifier.fillMaxSize().padding(start = 40.dp, end = 40.dp, top = 24.dp, bottom = 18.dp),
