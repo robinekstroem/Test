@@ -662,6 +662,8 @@ fun RemoteImage(
     maxSide: Int = 480,
     contentScale: ContentScale = ContentScale.Crop,
     alignment: Alignment = Alignment.Center,
+    /** Färgerna ändrade, som bakgrundsbildernas duoton i Syra. */
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
     placeholder: @Composable () -> Unit = {},
 ) {
     val key = url?.trim()?.takeIf { it.startsWith("http", ignoreCase = true) }
@@ -688,6 +690,7 @@ fun RemoteImage(
                 alignment = alignment,
                 alpha = alpha,
                 filterQuality = FilterQuality.Medium,
+                colorFilter = colorFilter,
             )
         } else {
             placeholder()
