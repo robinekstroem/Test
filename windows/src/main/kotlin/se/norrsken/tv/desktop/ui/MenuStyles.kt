@@ -184,6 +184,9 @@ internal class StyledNav(private val scope: CoroutineScope) {
     val pos = Animatable(0f)
     val markerY = Animatable(0f)
 
+    /** Syra: markören glider lugnare, utan att studsa. */
+    var calm = false
+
     /** Ett OK-tryck: 1 direkt, och sedan ned mot 0. */
     val press = Animatable(0f)
 
@@ -200,7 +203,11 @@ internal class StyledNav(private val scope: CoroutineScope) {
         val y = centers[index]
         if (!y.isNaN()) {
             scope.launch {
-                if (first) markerY.snapTo(y) else markerY.animateTo(y, spring(dampingRatio = 0.55f, stiffness = 650f))
+                if (first) {
+                    markerY.snapTo(y)
+                } else {
+                    markerY.animateTo(y, if (calm) spring(dampingRatio = 0.82f, stiffness = 260f) else spring(dampingRatio = 0.55f, stiffness = 650f))
+                }
             }
         }
     }
@@ -247,6 +254,8 @@ internal class MenuContext(
 internal fun StyledSidebar(state: AppState, style: MenuStyle, tv: Boolean) {
     val scope = rememberCoroutineScope()
     val nav = remember(scope) { StyledNav(scope) }
+    // Syra: markören glider lugnare.
+    nav.calm = style == MenuStyle.SYRA
     val requesters = remember { List(MENU_ROWS.size) { FocusRequester() } }
     val current = MENU_ROWS.indexOfFirst { it.screen == state.screen }.coerceAtLeast(0)
     var hasFocus by remember { mutableStateOf(false) }

@@ -1,6 +1,19 @@
 package se.norrsken.tv.desktop.ui
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.ScrollState
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import se.norrsken.tv.desktop.AutoRefresh
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.ui.layout.ContentScale
@@ -64,14 +77,46 @@ import java.util.Locale
 private val syncFormat: DateTimeFormatter =
     DateTimeFormatter.ofPattern("d MMM 'kl.' HH:mm", Locale.forLanguageTag("sv-SE")).withZone(ZoneId.systemDefault())
 
+/**
+ * Inställningarnas delar. Till vänster en kort lista, till höger den del man
+ * står på: på tv:n räcker några tryck upp och ner för att hitta rätt, i
+ * stället för en enda lång sida att bläddra igenom.
+ */
+private enum class SettingsPage(val title: String, val hint: String, val icon: ImageVector) {
+    SOURCES("Källor", "Spellistor och hämtning", Glyphs.Live),
+    LOOK("Utseende", "Meny, tema och bakgrund", Glyphs.Spark),
+    FIRE("Brasa och vila", "Brasan och skärmsläckaren", Glyphs.Flame),
+    LIBRARY("Bibliotek", "Språk, kategorier och filminfo", Glyphs.Stack),
+    PICTURE("Bild och ljud", "Bildkvalitet, språk och undertexter", Glyphs.Subtitles),
+    GUIDE("Tablå", "Hämtning av tablån", Glyphs.Guide),
+    FOOTBALL("Fotboll", "Fotbollssidan", Glyphs.Football),
+    ABOUT("Om appen", "Version och uppspelning", Glyphs.Info),
+}
+
+/** Delen som visades senast: står kvar när man kommer tillbaka till Inställningar. */
+private var lastSettingsPage = SettingsPage.SOURCES
+
+/** Tv: markeringen på väg från en del till listan, och om listan har markeringen. */
+private class SettingsFocus {
+    var leaving = false
+    var inList = false
+}
+
 @Composable
 fun SettingsScreen(state: AppState) {
     val palette = LocalPalette.current
-    val scroll = rememberScrollState()
     // Kategorierna väljs på en egen sida: listorna är långa. Den står i AppState,
     // så att Tillbaka på tv:n stänger den; lämnar man Inställningar stängs den.
     DisposableEffect(Unit) {
         onDispose { state.managingCategories = null }
+    }
+    var page by remember { mutableStateOf(if (state.sources.isEmpty()) SettingsPage.SOURCES else lastSettingsPage) }
+    val rowFocus = remember { SettingsPage.entries.associateWith { FocusRequester() } }
+    val focus = remember { SettingsFocus() }
+    val focusManager = LocalFocusManager.current
+    fun show(target: SettingsPage) {
+        page = target
+        lastSettingsPage = target
     }
     // Tv: tillbaka från kategorisidan hamnar markeringen på knappen som öppnade den.
     var lastManaged by remember { mutableStateOf<Char?>(null) }
@@ -86,241 +131,369 @@ fun SettingsScreen(state: AppState) {
     }
     if (tvLayout) {
         LaunchedEffect(Unit) {
-            if (lastManaged != null) {
-                repeat(2) { withFrameNanos { } }
+            repeat(2) { withFrameNanos { } }
+            // Menyn stängdes med Tillbaka: markeringen stannar där.
+            if (TvNav.drawer == TvDrawer.MENU) return@LaunchedEffect
+            if (lastManaged != null && page == SettingsPage.LIBRARY) {
                 runCatching { managedFocus.requestFocus() }
+            } else {
+                runCatching { rowFocus.getValue(page).requestFocus() }
             }
         }
     }
     fun managedButton(kind: Char): Modifier =
         if (kind == (lastManaged ?: LibraryFilter.LIVE)) Modifier.focusRequester(managedFocus) else Modifier
-    // Tv: tappas markeringen hamnar den på kategoriknapparna, som alltid finns.
-    TvFocusFallback { runCatching { managedFocus.requestFocus() }.isSuccess }
-    Box(Modifier.fillMaxSize()) {
+    // Tv: tappas markeringen hamnar den på delens rad i listan.
+    TvFocusFallback { runCatching { rowFocus.getValue(page).requestFocus() }.isSuccess }
+
+    Row(Modifier.fillMaxSize()) {
+        // Listan med delarna.
         Column(
             Modifier
-                .fillMaxSize()
-                .verticalScroll(scroll)
-                .padding(horizontal = 36.dp, vertical = 28.dp),
+                .width(if (tvLayout) 340.dp else 280.dp)
+                .fillMaxHeight()
+                .onFocusChanged { focus.inList = it.hasFocus }
+                .padding(start = if (tvLayout) 30.dp else 20.dp, end = 12.dp, top = 28.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Column(Modifier.widthIn(max = 820.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(syraCase("Inställningar"), style = MaterialTheme.typography.displaySmall)
-                    Text("Källor & uppspelning", style = MaterialTheme.typography.bodyLarge, color = palette.textTertiary)
-                }
-
-                Section("Källor") {
-                    if (state.sources.isEmpty()) {
-                        Text(
-                            "Inga källor än. Lägg till en spellista nedan — en M3U-länk eller ett Xtream-konto från din leverantör.",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = palette.textSecondary,
-                        )
-                    }
-                    state.sources.forEach { source -> SourceCard(state, source) }
-                }
-
-                // Shield: källor och bilder skickas från telefonen. Windows visar inget här.
-                if (remoteInputAvailable) {
-                    Section("Lägg till från telefonen") {
-                        Card { RemoteInputPanel(state) }
-                    }
-                }
-
-                Section("Lägg till spellista") {
-                    AddSourceForm(state)
-                }
-
-                Section("Utseende") {
-                    // Tre i bredd.
-                    AppTheme.entries.chunked(3).forEach { row ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            row.forEach { option ->
-                                ThemeCard(option, selected = state.theme == option, onClick = { state.selectTheme(option) })
-                            }
-                        }
-                    }
-                    if (state.menuStyle == MenuStyle.SYRA) SyraNote("Syra är valt under Menyn och tar med sig sina egna färger. Välj ett annat utseende för menyn, så gäller temat här igen.")
-                    // Shield: menyernas upplösning. Windows visar inget här.
-                    DisplayOptions()
-                }
-
-                Section("Bakgrund") {
-                    if (state.menuStyle == MenuStyle.SYRA) SyraNote("Syra är valt under Menyn och visar sina klot bakom sidorna. Valet här gäller när menyn har ett annat utseende.")
-                    WallStyleChooser(state)
-                }
-
-                // Tv: skärmsläckaren kommer när ingen rört fjärrkontrollen på två minuter.
-                if (tvLayout) {
-                    Section("Skärmsläckare") {
-                        SaverSettingsCard(state)
-                    }
-                }
-
-                Section("Brasan") {
-                    FireSettingsCard(state)
-                }
-
-                Section("Menyn") {
-                    MenuStyleChooser(state)
-                    // Premiär: märket eller en egen bild högst upp i menyn.
-                    if (state.menuStyle == MenuStyle.PREMIERE) PremiereMarkCard(state)
-                }
-
-                Section("Fotboll") {
-                    FootballSettingsCard(state)
-                }
-
-                Section("Egna bakgrundsbilder") {
-                    BackgroundsCard(state)
-                }
-
-                Section("Bibliotek") {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "Språk",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textTertiary,
-                            modifier = Modifier.width(140.dp),
-                        )
-                        Chip("Alla", selected = !state.hideForeign, onClick = { state.updateHideForeign(false) })
-                        Chip("Svenska, nordiska och engelska", selected = state.hideForeign, onClick = { state.updateHideForeign(true) })
-                    }
-                    Text(
-                        "Döljer filmer och serier som bara finns på andra språk, som polsk speakerröst eller arabisk text. " +
-                            "Inget tas bort: välj Alla för att se allt igen.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.textTertiary,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "Kategorier",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textTertiary,
-                            modifier = Modifier.width(140.dp),
-                        )
-                        SecondaryButton(
-                            "Live-tv" + hiddenSuffix(state.hiddenCount(LibraryFilter.LIVE)),
-                            onClick = { manage(LibraryFilter.LIVE) },
-                            modifier = managedButton(LibraryFilter.LIVE),
-                        )
-                        SecondaryButton(
-                            "Filmer" + hiddenSuffix(state.hiddenCount(LibraryFilter.MOVIE)),
-                            onClick = { manage(LibraryFilter.MOVIE) },
-                            modifier = managedButton(LibraryFilter.MOVIE),
-                        )
-                        SecondaryButton(
-                            "Serier" + hiddenSuffix(state.hiddenCount(LibraryFilter.SERIES)),
-                            onClick = { manage(LibraryFilter.SERIES) },
-                            modifier = managedButton(LibraryFilter.SERIES),
-                        )
-                    }
-                    Text(
-                        "Välj vilka kategorier som syns. Dolda kategorier försvinner ur listorna, tablån och startsidan.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.textTertiary,
-                    )
-                }
-
-                Section("Bild och ljud") {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "Bildkvalitet",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textTertiary,
-                            modifier = Modifier.width(140.dp),
-                        )
-                        Chip("Max", selected = state.sharpScaling, onClick = { state.updateSharpScaling(true) })
-                        Chip("Sparsam", selected = !state.sharpScaling, onClick = { state.updateSharpScaling(false) })
-                    }
-                    Text(
-                        "Max skalar upp bilden bikubiskt och ger skarpast bild. Välj Sparsam om bilden hackar på en äldre dator.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.textTertiary,
-                    )
-                    InfoRow(
-                        "Bildbehandling",
-                        if (YuvRenderer.available) {
-                            "På grafikkortet: full upplösning upp till 4K, rätt färger för HD och SD, avflätning med dubbel bildfrekvens."
-                        } else {
-                            "Kompatibilitetsläge: VLC gör om bilden till RGB. Avflätning är på."
+            Text(syraCase("Inställningar"), style = MaterialTheme.typography.displaySmall, modifier = Modifier.padding(start = 12.dp, bottom = 14.dp))
+            SettingsPage.entries.forEach { entry ->
+                SettingsPageRow(
+                    page = entry,
+                    selected = entry == page,
+                    modifier = Modifier
+                        .focusRequester(rowFocus.getValue(entry))
+                        // Tv: upp och ner stannar i listan.
+                        .tvEdges(blockUp = entry == SettingsPage.entries.first(), blockDown = entry == SettingsPage.entries.last())
+                        .onFocusChanged {
+                            // Tv: delen följer markeringen, utom när den är på väg tillbaka från en del.
+                            if (it.isFocused && !focus.leaving && tvLayout) show(entry)
                         },
-                    )
-                    InfoRow("Språk", languageSummary(state))
-                    if (state.preferredAudio != null || state.preferredSubtitle != null) {
-                        SecondaryButton("Glöm språkval", onClick = { state.forgetLanguages() })
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            "Undertexter",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textTertiary,
-                            modifier = Modifier.width(140.dp),
-                        )
-                        SubtitleSize.entries.forEach { size ->
-                            Chip(size.title, selected = state.subtitleSize == size, onClick = { state.selectSubtitleSize(size) })
-                        }
-                    }
+                    onClick = {
+                        show(entry)
+                        // Tv: OK går in i delen.
+                        if (tvLayout) focusManager.moveFocus(FocusDirection.Right)
+                    },
+                )
+            }
+        }
+        // Delen man står på.
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxHeight()
+                .onKeyEvent { event ->
+                    // Tv: pil vänster längst ut i delen går tillbaka till delens rad i listan,
+                    // inte till den rad som råkar stå bredvid.
+                    if (!tvLayout || event.type != KeyEventType.KeyDown || event.key != Key.DirectionLeft) return@onKeyEvent false
+                    focus.leaving = true
+                    val moved = focusManager.moveFocus(FocusDirection.Left)
+                    focus.leaving = false
+                    if (moved && focus.inList) runCatching { rowFocus.getValue(page).requestFocus() }
+                    moved
+                },
+        ) {
+            val scroll = remember(page) { ScrollState(0) }
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(scroll)
+                    .padding(start = 18.dp, end = 36.dp, top = 30.dp, bottom = 40.dp),
+            ) {
+                Column(Modifier.widthIn(max = 820.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
                     Text(
-                        "Storleken på undertexterna i filmer, serier och kanaler. Går också att ändra medan du tittar, under Ljud och undertext." +
-                            if (VlcRuntime.needsRestartFor(state.subtitleSize.vlcScale)) " Den nya storleken gäller när appen startats om." else "",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.textTertiary,
+                        syraCase(page.title),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = if (palette.syra) SYRA_TEXT else palette.textPrimary,
                     )
-                }
-
-                Section("Uppspelning") {
-                    // Tv: rader utan knappar går ändå att nå med pilarna.
-                    TvFocusBox {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            InfoRow("Spelarmotor", VlcRuntime.description)
-                            InfoRow("User-Agent", state.userAgent)
-                            InfoRow("Lösenord", SecretBox.description)
-                        }
-                    }
-                }
-
-                Section("Tablå") {
-                    if (state.sources.isEmpty()) {
-                        Text("Tablån hämtas från källorna när de är tillagda.", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
-                    }
-                    state.sources.forEach { source ->
-                        InfoRow(source.name, state.guideStatus[source.id] ?: "Inte hämtad än")
-                    }
-                    if (state.sources.isNotEmpty()) {
-                        SecondaryButton(
-                            text = if (state.guideLoading) "Hämtar tablån…" else "Hämta tablån nu",
-                            icon = Glyphs.Refresh,
-                            enabled = !state.guideLoading,
-                            onClick = { state.refreshGuides() },
-                        )
-                    }
-                }
-
-                Section("Filminfo från TMDB") {
-                    TmdbCard(state)
-                }
-
-                Section("Om appen") {
-                    // Tv: versionen ska gå att se, längst ner på sidan.
-                    TvFocusBox {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            InfoRow("Version", System.getProperty("tv.version") ?: "Utvecklingsversion")
-                            state.factsProgress?.let { (done, total) ->
-                                InfoRow(
-                                    "Filmgenrer",
-                                    if (done < total) "Hämtas i bakgrunden: ${done.grouped()} av ${total.grouped()} filmer" else "Klara för ${total.grouped()} filmer",
-                                )
-                            }
-                            InfoRow("Data", AppDirs.config.absolutePath)
-                            InfoRow("Bibliotek", AppDirs.cache.absolutePath)
-                            state.coverStatus?.let { InfoRow("Omslag", it) }
-                        }
+                    when (page) {
+                        SettingsPage.SOURCES -> SourcesPage(state)
+                        SettingsPage.LOOK -> LookPage(state)
+                        SettingsPage.FIRE -> FirePage(state)
+                        SettingsPage.LIBRARY -> LibraryPage(state, onManage = { manage(it) }, managedButton = { managedButton(it) })
+                        SettingsPage.PICTURE -> PicturePage(state)
+                        SettingsPage.GUIDE -> GuidePage(state)
+                        SettingsPage.FOOTBALL -> Section("Fotbollssidan") { FootballSettingsCard(state) }
+                        SettingsPage.ABOUT -> AboutPage(state)
                     }
                 }
             }
+            Scrollbar(scroll, modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 6.dp))
         }
-        Scrollbar(scroll, modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().padding(end = 6.dp))
+    }
+}
+
+/** En del i listan: symbol, namn och vad den innehåller. Den valda delen har en markering i kanten. */
+@Composable
+private fun SettingsPageRow(page: SettingsPage, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val palette = LocalPalette.current
+    val accent = if (palette.syra) SYRA_LIME else palette.focus
+    Pressable(onClick = onClick, modifier = modifier.fillMaxWidth(), selected = selected, shape = RoundedCornerShape(14.dp)) { active ->
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = if (tvLayout) 11.dp else 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .width(4.dp)
+                    .height(30.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(if (selected) accent else Color.Transparent),
+            )
+            Spacer(Modifier.width(12.dp))
+            Icon(
+                page.icon,
+                contentDescription = null,
+                tint = if (selected || active) accent else palette.textTertiary,
+                modifier = Modifier.size(22.dp),
+            )
+            Spacer(Modifier.width(14.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    if (palette.syra) page.title.uppercase() else page.title,
+                    style = if (palette.syra) {
+                        MaterialTheme.typography.titleMedium.copy(fontFamily = menuCondensedFont, fontWeight = FontWeight.Bold, letterSpacing = 1.2.sp)
+                    } else {
+                        MaterialTheme.typography.titleMedium
+                    },
+                    color = if (selected || active) palette.textPrimary else palette.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(page.hint, style = MaterialTheme.typography.bodySmall, color = palette.textTertiary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+// --- Delarna ---------------------------------------------------------------------------------
+
+@Composable
+private fun SourcesPage(state: AppState) {
+    val palette = LocalPalette.current
+    Section("Källor") {
+        if (state.sources.isEmpty()) {
+            Text(
+                "Inga källor än. Lägg till en spellista nedan — en M3U-länk eller ett Xtream-konto från din leverantör.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = palette.textSecondary,
+            )
+        }
+        state.sources.forEach { source -> SourceCard(state, source) }
+    }
+    Section("Hämta nytt") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AutoRefresh.entries.forEach { option ->
+                Chip(option.title, selected = state.autoRefresh == option, onClick = { state.selectAutoRefresh(option) })
+            }
+        }
+        Text(
+            "Hur ofta appen hämtar nya filmer, serier, kanaler och tablå av sig själv, i bakgrunden och aldrig medan du tittar. " +
+                "Bara när jag trycker: kanalerna och tablån ändå en gång per dygn, filmerna och serierna med Uppdatera ovan.",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textTertiary,
+        )
+    }
+    // Shield: källor och bilder skickas från telefonen. Windows visar inget här.
+    if (remoteInputAvailable) {
+        Section("Lägg till från telefonen") {
+            Card { RemoteInputPanel(state) }
+        }
+    }
+    Section("Lägg till spellista") {
+        AddSourceForm(state)
+    }
+}
+
+@Composable
+private fun LookPage(state: AppState) {
+    Section("Menyn") {
+        MenuStyleChooser(state)
+        // Premiär: märket eller en egen bild högst upp i menyn.
+        if (state.menuStyle == MenuStyle.PREMIERE) PremiereMarkCard(state)
+    }
+    Section("Tema") {
+        // Tre i bredd.
+        AppTheme.entries.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                row.forEach { option ->
+                    ThemeCard(option, selected = state.theme == option, onClick = { state.selectTheme(option) })
+                }
+            }
+        }
+        if (state.menuStyle == MenuStyle.SYRA) SyraNote("Syra är valt under Menyn och tar med sig sina egna färger. Välj ett annat utseende för menyn, så gäller temat här igen.")
+        // Shield: menyernas upplösning. Windows visar inget här.
+        DisplayOptions()
+    }
+    Section("Bakgrund") {
+        if (state.menuStyle == MenuStyle.SYRA) SyraNote("Syra är valt under Menyn och visar sina klot bakom sidorna. Valet här gäller när menyn har ett annat utseende.")
+        WallStyleChooser(state)
+    }
+    Section("Egna bakgrundsbilder") {
+        BackgroundsCard(state)
+    }
+}
+
+@Composable
+private fun FirePage(state: AppState) {
+    // Tv: skärmsläckaren kommer när ingen rört fjärrkontrollen på två minuter.
+    if (tvLayout) {
+        Section("Skärmsläckare") {
+            SaverSettingsCard(state)
+        }
+    }
+    Section("Brasan") {
+        FireSettingsCard(state)
+    }
+}
+
+@Composable
+private fun LibraryPage(state: AppState, onManage: (Char) -> Unit, managedButton: (Char) -> Modifier) {
+    val palette = LocalPalette.current
+    Section("Språk") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Chip("Alla", selected = !state.hideForeign, onClick = { state.updateHideForeign(false) })
+            Chip("Svenska, nordiska och engelska", selected = state.hideForeign, onClick = { state.updateHideForeign(true) })
+        }
+        Text(
+            "Döljer filmer och serier som bara finns på andra språk, som polsk speakerröst eller arabisk text. " +
+                "Inget tas bort: välj Alla för att se allt igen.",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textTertiary,
+        )
+    }
+    Section("Kategorier") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SecondaryButton(
+                "Live-tv" + hiddenSuffix(state.hiddenCount(LibraryFilter.LIVE)),
+                onClick = { onManage(LibraryFilter.LIVE) },
+                modifier = managedButton(LibraryFilter.LIVE),
+            )
+            SecondaryButton(
+                "Filmer" + hiddenSuffix(state.hiddenCount(LibraryFilter.MOVIE)),
+                onClick = { onManage(LibraryFilter.MOVIE) },
+                modifier = managedButton(LibraryFilter.MOVIE),
+            )
+            SecondaryButton(
+                "Serier" + hiddenSuffix(state.hiddenCount(LibraryFilter.SERIES)),
+                onClick = { onManage(LibraryFilter.SERIES) },
+                modifier = managedButton(LibraryFilter.SERIES),
+            )
+        }
+        Text(
+            "Välj vilka kategorier som syns. Dolda kategorier försvinner ur listorna, tablån och startsidan.",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textTertiary,
+        )
+    }
+    Section("Filminfo från TMDB") {
+        TmdbCard(state)
+    }
+}
+
+@Composable
+private fun PicturePage(state: AppState) {
+    val palette = LocalPalette.current
+    Section("Bild") {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Bildkvalitet",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textTertiary,
+                modifier = Modifier.width(140.dp),
+            )
+            Chip("Max", selected = state.sharpScaling, onClick = { state.updateSharpScaling(true) })
+            Chip("Sparsam", selected = !state.sharpScaling, onClick = { state.updateSharpScaling(false) })
+        }
+        Text(
+            "Max skalar upp bilden bikubiskt och ger skarpast bild. Välj Sparsam om bilden hackar på en äldre dator.",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textTertiary,
+        )
+        InfoRow(
+            "Bildbehandling",
+            if (YuvRenderer.available) {
+                "På grafikkortet: full upplösning upp till 4K, rätt färger för HD och SD, avflätning med dubbel bildfrekvens."
+            } else {
+                "Kompatibilitetsläge: VLC gör om bilden till RGB. Avflätning är på."
+            },
+        )
+    }
+    Section("Språk och undertexter") {
+        InfoRow("Språk", languageSummary(state))
+        if (state.preferredAudio != null || state.preferredSubtitle != null) {
+            SecondaryButton("Glöm språkval", onClick = { state.forgetLanguages() })
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Undertexter",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textTertiary,
+                modifier = Modifier.width(140.dp),
+            )
+            SubtitleSize.entries.forEach { size ->
+                Chip(size.title, selected = state.subtitleSize == size, onClick = { state.selectSubtitleSize(size) })
+            }
+        }
+        Text(
+            "Storleken på undertexterna i filmer, serier och kanaler. Går också att ändra medan du tittar, under Ljud och undertext." +
+                if (VlcRuntime.needsRestartFor(state.subtitleSize.vlcScale)) " Den nya storleken gäller när appen startats om." else "",
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textTertiary,
+        )
+    }
+}
+
+@Composable
+private fun GuidePage(state: AppState) {
+    val palette = LocalPalette.current
+    Section("Tablån") {
+        if (state.sources.isEmpty()) {
+            Text("Tablån hämtas från källorna när de är tillagda.", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+        }
+        state.sources.forEach { source ->
+            InfoRow(source.name, state.guideStatus[source.id] ?: "Inte hämtad än")
+        }
+        if (state.sources.isNotEmpty()) {
+            SecondaryButton(
+                text = if (state.guideLoading) "Hämtar tablån…" else "Hämta tablån nu",
+                icon = Glyphs.Refresh,
+                enabled = !state.guideLoading,
+                onClick = { state.refreshGuides() },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutPage(state: AppState) {
+    Section("Appen") {
+        // Tv: rader utan knappar går ändå att nå med pilarna.
+        TvFocusBox {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                InfoRow("Version", System.getProperty("tv.version") ?: "Utvecklingsversion")
+                state.factsProgress?.let { (done, total) ->
+                    InfoRow(
+                        "Filmgenrer",
+                        if (done < total) "Hämtas i bakgrunden: ${done.grouped()} av ${total.grouped()} filmer" else "Klara för ${total.grouped()} filmer",
+                    )
+                }
+                InfoRow("Data", AppDirs.config.absolutePath)
+                InfoRow("Bibliotek", AppDirs.cache.absolutePath)
+                state.coverStatus?.let { InfoRow("Omslag", it) }
+            }
+        }
+    }
+    Section("Uppspelning") {
+        TvFocusBox {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                InfoRow("Spelarmotor", VlcRuntime.description)
+                InfoRow("User-Agent", state.userAgent)
+                InfoRow("Lösenord", SecretBox.description)
+            }
+        }
     }
 }
 

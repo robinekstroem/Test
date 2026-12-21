@@ -84,6 +84,10 @@ enum class LiveScene(
     ),
     ;
 
+    /** Hur fort scenen går: Syra lite lugnare än launcherns, på den stora skärmen. */
+    internal val tempo: Float
+        get() = if (this == SYRA) SYRA_TEMPO else 1f
+
     /** Skuggaren för Skia (Windows). */
     internal val sksl: String
         get() = when (this) {
@@ -351,7 +355,7 @@ internal object SceneClock {
     /** Scenens tid i sekunder vid [nanos] (System.nanoTime). */
     fun time(scene: LiveScene, nanos: Long): Float {
         frozenAt?.let { return scene.pose + it }
-        return scene.pose + ((nanos - start).coerceAtLeast(0L) / 1e9).toFloat()
+        return scene.pose + ((nanos - start).coerceAtLeast(0L) / 1e9).toFloat() * scene.tempo
     }
 
     val frozen: Boolean get() = frozenAt != null

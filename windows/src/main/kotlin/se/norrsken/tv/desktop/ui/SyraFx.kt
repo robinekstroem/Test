@@ -44,7 +44,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
@@ -83,29 +82,6 @@ import kotlin.math.max
  *  - Löpsedeln: ett smalt band längst ner på Hem, med det som händer just nu.
  *  - Klisterlappen: betyget på film- och seriesidan, runt och limegult.
  */
-
-// --- Duotonen ---------------------------------------------------------------------------------
-
-/**
- * Duotonen som färgmatris, för bakgrundsbilderna (Syra.kt): ljusstyrkan (L)
- * blir [light] gånger ([contrast] · L − [crush]), så att skuggorna går ihop
- * till svart och bara det ljusaste lyser, och [keep] av bildens egna färger
- * läggs till. Omslagen visas alltid i sina egna färger.
- */
-internal fun syraDuotone(light: FloatArray, contrast: Float, crush: Float, keep: Float): ColorMatrix {
-    val v = FloatArray(20)
-    val wash = 1f - keep
-    for (c in 0 until 3) {
-        val s = wash * light[c] * contrast
-        v[c * 5 + 0] = s * 0.2126f
-        v[c * 5 + 1] = s * 0.7152f
-        v[c * 5 + 2] = s * 0.0722f
-        v[c * 5 + c] += keep
-        v[c * 5 + 4] = -wash * light[c] * crush * 255f
-    }
-    v[18] = 1f
-    return ColorMatrix(v)
-}
 
 // --- Följeljuset -----------------------------------------------------------------------------
 
@@ -184,9 +160,9 @@ private class LightPose {
 }
 
 /** Hur snabbt ljuset följer: läget, storleken och scenen bakom (lugnast). */
-private const val LIGHT_OMEGA = 10f
-private const val LIGHT_SIZE_OMEGA = 12f
-private const val SHIFT_OMEGA = 3.2f
+private const val LIGHT_OMEGA = 7f
+private const val LIGHT_SIZE_OMEGA = 8.5f
+private const val SHIFT_OMEGA = 2.3f
 
 /** Så långt ljuset når utanför det markerade. */
 private val LIGHT_REACH = 120.dp
@@ -261,7 +237,7 @@ internal fun SyraFocusLight(modifier: Modifier = Modifier) {
                         pose.w.snap(target.width)
                         pose.h.snap(target.height)
                     }
-                    pose.alpha = (pose.alpha + dt / 0.28f).coerceAtMost(1f)
+                    pose.alpha = (pose.alpha + dt / 0.4f).coerceAtMost(1f)
                     pose.x.step(target.center.x, dt, LIGHT_OMEGA)
                     pose.y.step(target.center.y, dt, LIGHT_OMEGA)
                     pose.w.step(target.width, dt, LIGHT_SIZE_OMEGA)
@@ -311,7 +287,7 @@ internal fun SyraFocusLight(modifier: Modifier = Modifier) {
 // --- Ekot ------------------------------------------------------------------------------------
 
 /** Övertoningen när ekot byter titel. */
-private const val ECHO_MS = 650
+private const val ECHO_MS = 950
 
 /** Antons versaler är så här höga, delat med teckenstorleken. */
 private const val ANTON_CAP = 0.74f
@@ -374,7 +350,7 @@ internal class TickerItem(val label: String, val text: String)
 
 /** Löpsedelns höjd, och hur fort texten går (per sekund). */
 internal val TICKER_HEIGHT = 38.dp
-private val TICKER_SPEED = 46.dp
+private val TICKER_SPEED = 34.dp
 
 private val TICKER_LABEL = TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 2.2.sp)
 private val TICKER_TEXT = TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Medium, fontSize = 15.sp, letterSpacing = 1.4.sp)

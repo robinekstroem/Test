@@ -72,7 +72,7 @@ internal fun LivingBackdrop(
     modifier: Modifier = Modifier,
     running: Boolean = true,
     alignment: Alignment = Alignment.TopCenter,
-    /** Färgerna ändrade, som duotonen i Syra (syraBackdropFilter). */
+    /** Färgerna ändrade (ett färgfilter); null: bildens egna. */
     colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
 ) {
     Crossfade(targetState = url, animationSpec = tween(BACKDROP_FADE_MS), modifier = modifier, label = "levande bakgrund") { current ->

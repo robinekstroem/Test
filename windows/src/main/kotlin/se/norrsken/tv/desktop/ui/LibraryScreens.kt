@@ -692,7 +692,6 @@ private fun DetailBackdrop(candidates: List<String>, running: Boolean, modifier:
                 maxSide = BACKDROP_SIDE,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
-                colorFilter = syraBackdropFilter(),
             )
         }
         // Mörkt där texten står, också där den slutar till höger, och bilden fri längst ut.
@@ -1460,14 +1459,13 @@ internal fun SpotlightBackdrop(url: String?, fallback: String?, running: Boolean
             },
     ) {
         if (url != null || fallback == null) {
-            LivingBackdrop(url = url, modifier = Modifier.fillMaxSize(), running = running, colorFilter = syraBackdropFilter())
+            LivingBackdrop(url = url, modifier = Modifier.fillMaxSize(), running = running)
         } else {
             RemoteImage(
                 url = fallback,
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f },
                 maxSide = 32,
                 contentScale = ContentScale.Crop,
-                colorFilter = syraBackdropFilter(),
             )
         }
     }

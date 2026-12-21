@@ -107,15 +107,21 @@ private const val LAP_EVERY_S = 14f
 private const val LAP_RUN_S = 2.7f
 private const val LAP_STAGGER_S = 0.45f
 
-/** Ljuset runt pillret när det kommit fram. */
+/** Ljuset runt pillret när det kommit fram (i klotens tid, se [SYRA_TEMPO]). */
 internal const val SYRA_TRACE_S = 0.85f
+
+/**
+ * Syras tempo: allt som rör sig i temat (kloten, ljusen längs kanterna, varven
+ * och scenen bakom sidorna) går så här fort mot launcherns. Lite lugnare.
+ */
+internal const val SYRA_TEMPO = 0.72f
 
 /** Sekunder sedan menyn kom fram (plus [SYRA_START_S]), en gång per bildruta. */
 @Composable
 internal fun rememberSyraClock(): State<Float> = produceState(SYRA_START_S) {
     val start = withFrameNanos { it }
     while (true) {
-        withFrameNanos { now -> value = SYRA_START_S + (now - start) / 1e9f }
+        withFrameNanos { now -> value = SYRA_START_S + (now - start) / 1e9f * SYRA_TEMPO }
     }
 }
 
@@ -407,25 +413,11 @@ internal fun Modifier.syraKnockout(nav: StyledNav, index: Int, pillHeight: Dp): 
 @ReadOnlyComposable
 internal fun syraOn(): Boolean = LocalPalette.current.syra
 
-/**
- * Bakgrundsbilderna i Syra: i svart och limegult, som en duoton med hård
- * kontrast. Skuggorna går ihop till svart, och bara det ljusaste lyser i ett
- * dovt limegult, så att filmernas egna färger aldrig slåss med temat och
- * knapparna och markeringen lyser ur mörkret.
- */
-private val SYRA_DUOTONE: ColorFilter =
-    ColorFilter.colorMatrix(syraDuotone(floatArrayOf(0.44f, 0.58f, 0.045f), contrast = 1.6f, crush = 0.52f, keep = 0f))
-
-/** Filtret för bakgrundsbilderna: duotonen i Syra, annars inget. */
-@Composable
-@ReadOnlyComposable
-internal fun syraBackdropFilter(): ColorFilter? = if (syraOn()) SYRA_DUOTONE else null
-
 /** Filmernas loggor i Syra: i ett ljust limegult, som all annan text. */
 internal val SYRA_LOGO_TINT: ColorFilter = ColorFilter.tint(SYRA_TEXT, BlendMode.SrcIn)
 
 /** Ljuset som springer runt kanten när markeringen kommer. */
-private const val EDGE_TRACE_MS = 900
+private const val EDGE_TRACE_MS = 1250
 
 /** Svansen bakom ljuset: hur långt bak (del av varvet) och hur starkt, i tre bitar. */
 private val TRACE_PARTS = listOf(0.30f to 0.14f, 0.15f to 0.4f, 0.05f to 1f)
@@ -498,7 +490,7 @@ internal fun SyraButton(
     val focused by interaction.collectIsFocusedAsState()
     val hovered by interaction.collectIsHoveredAsState()
     val lit = enabled && (focused || hovered)
-    val fill by animateFloatAsState(if (lit) 1f else 0f, tween(170), label = "syra-knapp")
+    val fill by animateFloatAsState(if (lit) 1f else 0f, tween(240), label = "syra-knapp")
     val shape = RoundedCornerShape(50)
     val rest = when {
         !enabled -> SYRA_MUTED.copy(alpha = 0.5f)

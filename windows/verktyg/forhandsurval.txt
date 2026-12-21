@@ -1,1 +1,8 @@
 # Förhandsbilderna att rita, en per rad. Tom: alla.
+installningar-syra
+installningar-delar
+installningar-utseende-syra
+hem-syra
+filmer-syra
+film-syra
+meny-syra

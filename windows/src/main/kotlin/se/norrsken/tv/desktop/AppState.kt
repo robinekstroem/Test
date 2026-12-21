@@ -165,6 +165,18 @@ private const val STARTUP_GRACE_MS = 12_000L
  */
 private const val DAILY_AT_START_MS = 20 * HOUR
 private const val DAILY_MS = 24 * HOUR
+
+/**
+ * Hur ofta allt — kanaler, filmer, serier och tablå — hämtas på nytt av sig
+ * självt (Inställningar → Källor). Bara när jag trycker: kanalerna och tablån
+ * ändå en gång per dygn, filmerna och serierna med Uppdatera.
+ */
+enum class AutoRefresh(val title: String, val hours: Int?) {
+    SIX("Var 6:e timme", 6),
+    TWELVE("Var 12:e timme", 12),
+    DAILY("En gång per dygn", 24),
+    MANUAL("Bara när jag trycker", null),
+}
 /** En dygnshämtning av kanalerna som inte gick provas igen efter så här lång stund. */
 private const val CHANNELS_RETRY_MS = 30 * 60_000L
 /** Fotboll: evenemangskanalerna (PPV) byter namn under dagen. Så här gamla får de vara när sidan visas. */
@@ -525,6 +537,10 @@ class AppState {
     var subtitleSize by mutableStateOf(SubtitleSize.NORMAL)
         private set
 
+    /** Hur ofta allt (kanaler, filmer, serier och tablå) hämtas på nytt av sig självt. */
+    var autoRefresh by mutableStateOf(AutoRefresh.DAILY)
+        private set
+
     var selectedSeries by mutableStateOf<Series?>(null)
         private set
     var episodes by mutableStateOf<EpisodesState>(EpisodesState.Loading)
@@ -737,6 +753,7 @@ class AppState {
         liveScoreBar = loaded.third.liveScoreBar
         subtitleSize = SubtitleSize.entries.firstOrNull { it.name == loaded.third.subtitleSize } ?: SubtitleSize.NORMAL
         VlcRuntime.subtitleScale = subtitleSize.vlcScale
+        autoRefresh = AutoRefresh.entries.firstOrNull { it.name == loaded.third.autoRefresh } ?: AutoRefresh.DAILY
         tmdbKey = SecretBox.unsealText(loaded.third.tmdbKey)
         tmdbConnected = tmdbKey != null
         backgrounds = loaded.third.backgrounds.filter { File(it).isFile }
@@ -3047,6 +3064,13 @@ class AppState {
         saveSettings()
     }
 
+    /** Hur ofta allt hämtas på nytt av sig självt. Är något redan äldre än så hämtas det nu. */
+    fun selectAutoRefresh(value: AutoRefresh) {
+        autoRefresh = value
+        saveSettings()
+        refreshStaleSources(DAILY_MS)
+    }
+
     private fun sortOrderOf(name: String?): SortOrder =
         SortOrder.entries.firstOrNull { it.name == name } ?: SortOrder.PROVIDER
 
@@ -3228,10 +3252,13 @@ class AppState {
      * hålls färska för sig (refreshEventChannels), med en liten hämtning.
      */
     fun refreshChannelsAndGuide(maxAgeMs: Long = DAILY_AT_START_MS) {
+        // Först det som ska hämtas helt (filmer och serier också), om det är dags.
+        refreshStaleSources(maxAgeMs)
         if (channelsJob?.isActive == true) return
         val now = System.currentTimeMillis()
         val due = sources.filter {
-            it.id in contents && channelsAge(it, now) > maxAgeMs && now - (channelsAttemptAt[it.id] ?: 0L) > CHANNELS_RETRY_MS
+            it.id in contents && it.id != importingId && it.id !in refreshQueue &&
+                channelsAge(it, now) > maxAgeMs && now - (channelsAttemptAt[it.id] ?: 0L) > CHANNELS_RETRY_MS
         }
         if (due.isEmpty()) {
             queueStaleGuides(maxAgeMs)
@@ -3269,6 +3296,33 @@ class AppState {
             // Tablån följer med när den också är äldre än så — även när kanalerna inte gick att hämta.
             queueStaleGuides(maxAgeMs)
         }
+    }
+
+    /** Senaste automatiska helhämtningen per källa: gick den inte provas den igen efter en halvtimme. */
+    private val fullAttemptAt = HashMap<String, Long>()
+
+    /**
+     * Allt på nytt — kanaler, filmer, serier och tablå — för källorna som är
+     * äldre än valt i Inställningar ([autoRefresh]), en i taget i kön. Vid
+     * start och när appen kommer fram igen räcker fem sjättedelar av tiden
+     * (20 timmar för ett dygn), som för kanalerna. Inte medan något fyller
+     * skärmen. Bara när jag trycker: inget här.
+     */
+    private fun refreshStaleSources(maxAgeMs: Long) {
+        val hours = autoRefresh.hours ?: return
+        if (watching) return
+        val interval = hours * HOUR
+        val age = if (maxAgeMs < DAILY_MS) interval * 5 / 6 else interval
+        val now = System.currentTimeMillis()
+        val due = sources.filter { source ->
+            source.id in contents && source.id != importingId && source.id !in refreshQueue &&
+                now - (source.lastSyncUtc ?: 0L) > age &&
+                now - (fullAttemptAt[source.id] ?: 0L) > CHANNELS_RETRY_MS
+        }
+        if (due.isEmpty()) return
+        due.forEach { fullAttemptAt[it.id] = now }
+        refreshQueue.addAll(due.map { it.id })
+        refreshNextQueued()
     }
 
     // --- Fotbollens evenemangskanaler -------------------------------------------------
@@ -4321,6 +4375,7 @@ class AppState {
         footballLook = footballLook.name,
         liveScoreBar = liveScoreBar,
         subtitleSize = subtitleSize.name,
+        autoRefresh = autoRefresh.name,
     )
 
     private fun saveSettings() {

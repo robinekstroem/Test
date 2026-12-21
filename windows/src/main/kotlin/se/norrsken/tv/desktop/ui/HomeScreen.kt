@@ -441,7 +441,7 @@ private fun HeroBackdrop(url: String?, height: Dp, running: Boolean) {
             },
     ) {
         // Titelns bild tonar in och rör sig sakta, som en trailer.
-        LivingBackdrop(url = url, modifier = Modifier.fillMaxSize(), running = running, colorFilter = syraBackdropFilter())
+        LivingBackdrop(url = url, modifier = Modifier.fillMaxSize(), running = running)
     }
 }
 

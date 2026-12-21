@@ -1263,6 +1263,30 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             settleMs = 3_000L,
             content = app,
         ),
+        // Inställningarna i delar: listan till vänster och delen man står på till höger,
+        // i originalmenyns utseende och i Syra (en pil ner: Utseende).
+        Scene(
+            "installningar-delar",
+            before = {
+                screen(Screen.SETTINGS)()
+                state.selectMenuStyle(MenuStyle.ORIGINAL)
+                TvNav.drawer = TvDrawer.NONE
+            },
+            settleMs = 3_000L,
+            content = app,
+        ),
+        Scene(
+            "installningar-utseende-syra",
+            before = {
+                resetMoves()()
+                screen(Screen.SETTINGS)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+                TvNav.drawer = TvDrawer.NONE
+            },
+            each = movesAfter(1_500L, listOf(androidx.compose.ui.focus.FocusDirection.Down)),
+            settleMs = 6_000L,
+            content = appWithFocus,
+        ),
         Scene(
             "spelare-syra",
             before = {
