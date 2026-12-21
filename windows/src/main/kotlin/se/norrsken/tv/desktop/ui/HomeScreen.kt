@@ -894,7 +894,7 @@ private fun WideCard(
                 .then(if (hovered && shine == null) Modifier.focusRing(palette, ring, shape, if (tvLayout) 1f else 0.6f) else Modifier)
                 .then(if (hovered) Modifier.cardShine(shine, palette, ring, shape) else Modifier),
         ) {
-            RemoteImage(url = image, modifier = Modifier.fillMaxSize(), maxSide = 640, contentScale = ContentScale.Crop, colorFilter = syraWash(hovered))
+            RemoteImage(url = image, modifier = Modifier.fillMaxSize(), maxSide = 640, contentScale = ContentScale.Crop)
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.88f))))
             if (badge != null) {
                 Text(

@@ -1176,7 +1176,6 @@ private fun EpisodeRow(episode: XtreamEpisode, series: Series, aired: String?, p
                     url = episode.thumbnail ?: series.backdrop,
                     modifier = Modifier.fillMaxSize().graphicsLayer { alpha = if (seen) 0.5f else 1f },
                     maxSide = 400,
-                    colorFilter = syraWash(hovered),
                     placeholder = {
                         Text(
                             "${episode.episode}",
@@ -1262,8 +1261,7 @@ internal fun PosterCard(
 ) {
     val palette = LocalPalette.current
     var focused by remember { mutableStateOf(false) }
-    // Syra: omslagen ligger redan mörka tills man står på dem (syraWash); de tonas inte ner till.
-    val fade by animateFloatAsState(if (dimmed && !palette.syra) 0.45f else 1f, tween(220), label = "omslag")
+    val fade by animateFloatAsState(if (dimmed) 0.45f else 1f, tween(220), label = "omslag")
     // På tv:n är markeringen det enda man ser av fjärrkontrollen: omslaget växer
     // tydligt, får en hel ram och glöder. Med mus räcker en antydan.
     val scale = if (tvLayout) 1.10f else 1.03f
@@ -1325,8 +1323,6 @@ internal fun PosterCard(
                     candidates = images,
                     modifier = Modifier.fillMaxSize(),
                     maxSide = 480,
-                    // Syra: mörkt i svart och limegult tills man står på omslaget; då tänds det i full färg.
-                    colorFilter = syraWash(hovered),
                     placeholder = { PosterPlaceholder(title) },
                 )
                 if (badge != null && palette.syra) {

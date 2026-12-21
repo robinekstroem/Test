@@ -1,8 +1,6 @@
 package se.norrsken.tv.desktop.ui
 
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +44,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -74,7 +71,6 @@ import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 /*
  * Syra, del två: temat i allt man gör, inte bara i färgerna. Djupt svart, och
@@ -83,36 +79,18 @@ import kotlin.math.roundToInt
  *  - Följeljuset: ett limegult sken bakom det man står på, som glider efter
  *    markeringen genom hela appen. Scenen bakom förskjuts en aning åt andra
  *    hållet, så att det blir djup.
- *  - Syrabadet: omslag och bilder ligger mörka, i svart och limegult, tills
- *    man står på dem. Då tänds de i full färg.
  *  - Ekot: titeln i jätteformat, bara konturen, bakom sidan och ut över kanten.
  *  - Löpsedeln: ett smalt band längst ner på Hem, med det som händer just nu.
  *  - Klisterlappen: betyget på film- och seriesidan, runt och limegult.
  */
 
-// --- Syrabadet -------------------------------------------------------------------------------
+// --- Duotonen ---------------------------------------------------------------------------------
 
 /**
- * Mörkt med hård kontrast: det mörka i bilden blir svart, och bara det ljusaste
- * lyser i ett dovt limegult. Ljusstyrkan sträcks ([WASH_CONTRAST]) och
- * trycks ner ([WASH_CRUSH]), så att skuggorna går ihop till svart.
- */
-private val WASH_LIGHT = floatArrayOf(0.52f, 0.68f, 0.05f)
-private const val WASH_CONTRAST = 1.75f
-private const val WASH_CRUSH = 0.66f
-
-/** Så mycket av bildens egna färger som lyser igenom i mörkret. */
-private const val WASH_KEEP = 0.03f
-
-/** Hur lång tid det tar att tändas (och släckas). */
-private const val WASH_MS = 300
-
-/** Stegen mellan mörkt och full färg: lika många filter, gjorda en gång. */
-private const val WASH_STEPS = 16
-
-/**
- * Duotonen som färgmatris: ljusstyrkan (L) blir [light] gånger
- * ([contrast] · L − [crush]), och [keep] av bildens egna färger läggs till.
+ * Duotonen som färgmatris, för bakgrundsbilderna (Syra.kt): ljusstyrkan (L)
+ * blir [light] gånger ([contrast] · L − [crush]), så att skuggorna går ihop
+ * till svart och bara det ljusaste lyser, och [keep] av bildens egna färger
+ * läggs till. Omslagen visas alltid i sina egna färger.
  */
 internal fun syraDuotone(light: FloatArray, contrast: Float, crush: Float, keep: Float): ColorMatrix {
     val v = FloatArray(20)
@@ -127,28 +105,6 @@ internal fun syraDuotone(light: FloatArray, contrast: Float, crush: Float, keep:
     }
     v[18] = 1f
     return ColorMatrix(v)
-}
-
-private val WASH_FILTERS: Array<ColorFilter> = run {
-    val dark = syraDuotone(WASH_LIGHT, WASH_CONTRAST, WASH_CRUSH, WASH_KEEP).values
-    val identity = ColorMatrix().values
-    Array(WASH_STEPS) { k ->
-        val lit = k / WASH_STEPS.toFloat()
-        ColorFilter.colorMatrix(ColorMatrix(FloatArray(20) { i -> dark[i] + (identity[i] - dark[i]) * lit }))
-    }
-}
-
-/**
- * Syrabadet för ett omslag eller en bild: mörk i svart och limegult, och i
- * full färg när [lit] (markeringen eller musen står där). Övergången tar en
- * kort stund, som när ett ljus tänds. Null utanför Syra, och när bilden lyser.
- */
-@Composable
-internal fun syraWash(lit: Boolean): ColorFilter? {
-    if (!syraOn()) return null
-    val shown by animateFloatAsState(if (lit) 1f else 0f, tween(WASH_MS, easing = FastOutSlowInEasing), label = "syrabad")
-    val step = (shown * WASH_STEPS).roundToInt()
-    return if (step >= WASH_STEPS) null else WASH_FILTERS[step.coerceAtLeast(0)]
 }
 
 // --- Följeljuset -----------------------------------------------------------------------------
