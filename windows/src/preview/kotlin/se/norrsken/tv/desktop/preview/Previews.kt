@@ -1175,13 +1175,10 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             each = movesAfter(
                 1_300L,
-                listOf(
-                    androidx.compose.ui.focus.FocusDirection.Down,
-                    androidx.compose.ui.focus.FocusDirection.Right,
-                    androidx.compose.ui.focus.FocusDirection.Right,
-                ),
+                listOf(androidx.compose.ui.focus.FocusDirection.Down) +
+                    List(5) { androidx.compose.ui.focus.FocusDirection.Right },
             ),
-            settleMs = 4_600L,
+            settleMs = 9_000L,
             content = appWithFocus,
         ),
         Scene(
@@ -1205,7 +1202,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             after = { TvNav.openCategories() },
             each = { if (TvNav.drawer == TvDrawer.CATEGORIES) TvNav.leaveCategories?.invoke() },
-            settleMs = 5_500L,
+            settleMs = 8_000L,
             content = app,
         ),
         Scene(

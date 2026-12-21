@@ -13,10 +13,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,6 +57,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -286,7 +289,8 @@ internal fun SyraFocusLight(modifier: Modifier = Modifier) {
                 continue
             }
             withFrameNanos { now ->
-                val dt = if (last == 0L) 1f / 60f else ((now - last) / 1e9f).coerceIn(0.001f, 0.05f)
+                // Fjädern är stabil vid alla steg: ett långt steg (en hackande bildruta) tar ikapp direkt.
+                val dt = if (last == 0L) 1f / 60f else ((now - last) / 1e9f).coerceIn(0.001f, 0.25f)
                 last = now
                 if (target == null) {
                     // Markeringen kan vara på väg till något annat: vänta en stund innan ljuset tonar bort.
@@ -485,8 +489,19 @@ internal fun SyraTicker(items: List<TickerItem>, running: Boolean, modifier: Mod
 @Composable
 private fun TickerEntry(item: TickerItem) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(item.label.uppercase(), style = TICKER_LABEL, color = SYRA_LIME, maxLines = 1, softWrap = false)
-        Spacer(Modifier.width(12.dp))
+        // Etiketten som en limegul skylt med svarta versaler, som i en sportsändning.
+        Text(
+            item.label.uppercase(),
+            style = TICKER_LABEL,
+            color = SYRA_INK,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .clip(RoundedCornerShape(4.dp))
+                .background(SYRA_LIME)
+                .padding(horizontal = 9.dp, vertical = 2.dp),
+        )
+        Spacer(Modifier.width(14.dp))
         Text(item.text.uppercase(), style = TICKER_TEXT, color = SYRA_TEXT, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
         Spacer(Modifier.width(28.dp))
         // En liten limegul romb mellan nyheterna.
@@ -496,6 +511,27 @@ private fun TickerEntry(item: TickerItem) {
 }
 
 // --- Klisterlappen och fakta -----------------------------------------------------------------
+
+/** Fakta i Syra: smala, feta versaler. */
+internal val SYRA_FACTS_STYLE = TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Bold, fontSize = 17.sp, letterSpacing = 1.6.sp)
+
+/**
+ * Syra: en rad med fakta som "2015  ·  ★ 7,0  ·  Drama" i versaler, med
+ * limegula snedstreck emellan och stjärnan i limegult.
+ */
+internal fun syraFactsLine(text: String): AnnotatedString = buildAnnotatedString {
+    text.split('·').map { it.trim() }.filter { it.isNotEmpty() }.forEachIndexed { index, part ->
+        if (index > 0) withStyle(SpanStyle(color = SYRA_LIME)) { append("   /   ") }
+        val star = part.indexOf('★')
+        if (star >= 0) {
+            append(part.substring(0, star).uppercase())
+            withStyle(SpanStyle(color = SYRA_LIME)) { append("★") }
+            append(part.substring(star + 1).uppercase())
+        } else {
+            append(part.uppercase())
+        }
+    }
+}
 
 /**
  * Syra: betyget som en rund limegul klisterlapp, lite snett, med svart text
@@ -517,7 +553,7 @@ internal fun SyraFacts(parts: List<String>, score: String?) {
                         append(part.uppercase())
                     }
                 },
-                style = TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Bold, fontSize = 18.sp, letterSpacing = 1.8.sp),
+                style = SYRA_FACTS_STYLE.copy(fontSize = 18.sp, letterSpacing = 1.8.sp),
                 color = SYRA_TEXT,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

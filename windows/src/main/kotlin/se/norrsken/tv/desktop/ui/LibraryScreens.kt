@@ -667,7 +667,24 @@ private fun Credit(label: String, value: String) {
 @Composable
 private fun DetailBackdrop(candidates: List<String>, running: Boolean, modifier: Modifier) {
     val palette = LocalPalette.current
-    Box(modifier) {
+    Box(
+        modifier.then(
+            if (palette.syra) {
+                // Syra: bilden tonar ut nedtill i scenen bakom, i stället för en kant mot den.
+                Modifier
+                    .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            Brush.verticalGradient(0f to Color.Black, 0.7f to Color.Black, 1f to Color.Transparent),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    }
+            } else {
+                Modifier
+            },
+        ),
+    ) {
         KenBurns(running = running, modifier = Modifier.fillMaxSize()) {
             Artwork(
                 candidates = candidates,
@@ -1273,6 +1290,7 @@ internal fun PosterCard(
         shape = RoundedCornerShape(12.dp),
         hoverScale = scale,
         glowing = false,
+        ownRing = true,
     ) { hovered ->
         LaunchedEffect(hovered) { if (hovered) onActive() }
         // Premiär: en tunn ram i elfenben och ett svagt varmt sken, utan svep och glimtar.
@@ -1312,8 +1330,10 @@ internal fun PosterCard(
                     placeholder = { PosterPlaceholder(title) },
                 )
                 if (badge != null && palette.syra) {
-                    // Syra: "Ny" som en limegul skylt med svarta versaler, "4K" mörk.
-                    SyraBadge(badge, Modifier.align(Alignment.TopEnd).padding(7.dp), lime = badge.startsWith("Ny"))
+                    // Syra: "Ny" som en limegul skylt med svarta versaler på omslaget man står på,
+                    // annars mörk med limegul text (omslagen ligger mörka); "4K" mörk.
+                    val fresh = badge.startsWith("Ny")
+                    SyraBadge(badge, Modifier.align(Alignment.TopEnd).padding(7.dp), lime = fresh && hovered, accent = fresh)
                 } else if (badge != null) {
                     Box(
                         Modifier
@@ -1514,7 +1534,10 @@ internal fun SpotlightInfo(state: AppState, kind: String, tmdbId: Int?, title: S
                 maxLines = 1,
             )
         }
-        if (meta != null) {
+        if (meta != null && palette.syra) {
+            // Syra: versaler med limegula snedstreck och stjärna.
+            Text(syraFactsLine(meta), style = SYRA_FACTS_STYLE, color = SYRA_TEXT, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else if (meta != null) {
             Text(
                 meta,
                 style = if (tvLayout) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,

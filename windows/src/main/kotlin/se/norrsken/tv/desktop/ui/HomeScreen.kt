@@ -561,7 +561,12 @@ private fun HeroInfo(
                 )
             }
             if (hero.meta != null) {
-                Text(hero.meta, style = MaterialTheme.typography.titleSmall, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (palette.syra) {
+                    // Syra: versaler med limegula snedstreck och stjärna.
+                    Text(syraFactsLine(hero.meta), style = SYRA_FACTS_STYLE, color = SYRA_TEXT, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                } else {
+                    Text(hero.meta, style = MaterialTheme.typography.titleSmall, color = palette.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
             }
             if (hero.overview != null) {
                 Text(
@@ -873,6 +878,7 @@ private fun WideCard(
         shape = shape,
         hoverScale = if (tvLayout) 1.07f else 1.03f,
         glowing = false,
+        ownRing = true,
     ) { hovered ->
         LaunchedEffect(hovered) { if (hovered) onActive() }
         val shine = rememberCardShine(hovered)
@@ -936,6 +942,7 @@ private fun ChannelCard(
         shape = shape,
         hoverScale = if (tvLayout) 1.07f else 1.03f,
         glowing = false,
+        ownRing = true,
     ) { hovered ->
         LaunchedEffect(hovered) { if (hovered) onActive() }
         val shine = rememberCardShine(hovered)

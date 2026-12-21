@@ -568,17 +568,24 @@ internal fun SyraSectionTitle(text: String, modifier: Modifier = Modifier, size:
 
 /** Syra: en liten skylt, som "Ny" på omslagen: limegul med svarta, smala versaler. */
 @Composable
-internal fun SyraBadge(text: String, modifier: Modifier = Modifier, lime: Boolean = true) {
+internal fun SyraBadge(text: String, modifier: Modifier = Modifier, lime: Boolean = true, accent: Boolean = false) {
+    val shape = RoundedCornerShape(50)
     Box(
         modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (lime) SYRA_LIME else Color.Black.copy(alpha = 0.72f))
+            .clip(shape)
+            .background(if (lime) SYRA_LIME else Color.Black.copy(alpha = 0.78f))
+            // [accent] men inte [lime]: mörk med limegul text och en tunn limegul kant.
+            .then(if (!lime && accent) Modifier.border(1.dp, SYRA_LIME.copy(alpha = 0.5f), shape) else Modifier)
             .padding(horizontal = 8.dp, vertical = 2.dp),
     ) {
         Text(
             text.uppercase(),
             style = TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.1.sp),
-            color = if (lime) SYRA_INK else SYRA_TEXT,
+            color = when {
+                lime -> SYRA_INK
+                accent -> SYRA_LIME
+                else -> SYRA_TEXT
+            },
             maxLines = 1,
         )
     }

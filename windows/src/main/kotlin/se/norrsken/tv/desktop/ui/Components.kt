@@ -180,6 +180,11 @@ fun Pressable(
     /** Hörnens längd när [lockOn], och hur långt utanför kanten de lägger sig. */
     lockArm: Dp = 20.dp,
     lockGap: Dp = LOCK_GAP,
+    /**
+     * Innehållet ritar sin egen markering (omslagets kant). Syra: ingen kant runt
+     * hela kortet till, bara omslagets, där följeljuset också hamnar.
+     */
+    ownRing: Boolean = false,
     content: @Composable BoxScope.(hovered: Boolean) -> Unit,
 ) {
     val palette = LocalPalette.current
@@ -245,6 +250,7 @@ fun Pressable(
                     lockOn && focused -> Modifier.border(1.dp, LOCK_FRAME, shape).then(if (palette.syra) Modifier.syraBeacon() else Modifier)
                     lockOn && hovered && enabled -> Modifier.border(1.dp, LOCK_HOVER, shape)
                     lockOn -> Modifier
+                    focused && ownRing && palette.syra -> Modifier
                     focused -> Modifier.focusRing(palette, 2.dp, shape)
                     else -> Modifier
                 },

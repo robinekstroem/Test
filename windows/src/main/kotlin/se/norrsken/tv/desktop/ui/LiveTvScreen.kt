@@ -142,6 +142,16 @@ fun LiveTvScreen(state: AppState) {
                     channels.firstOrNull { it.key == key }?.let { state.previewInStage(it, channels) }
                 }
             }
+            // Syra: kanalen i rutan som ett eko i jätteformat under den, ut över kanten till höger.
+            if (withStage && syraOn()) {
+                SyraEcho(
+                    shown?.name,
+                    Modifier.fillMaxSize(),
+                    capHeight = if (tvLayout) 150.dp else 120.dp,
+                    start = listWidth / maxWidth + 0.02f,
+                    centerY = 0.83f,
+                )
+            }
             Row(Modifier.fillMaxSize()) {
                 Column(
                     if (withStage) Modifier.width(listWidth).fillMaxHeight() else Modifier.weight(1f).fillMaxHeight(),
