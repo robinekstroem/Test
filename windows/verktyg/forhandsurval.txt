@@ -1,0 +1,11 @@
+# Förhandsbilderna att rita, en per rad. Tom: alla.
+hem-syra
+meny-syra
+filmer-syra
+filmer-kategorier-syra
+film-syra
+serie-syra
+livetv-syra
+tabla-syra
+installningar-syra
+spelare-syra

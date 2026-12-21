@@ -328,7 +328,11 @@ fun SettingsScreen(state: AppState) {
 private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     val palette = LocalPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = palette.textTertiary)
+        if (palette.syra) {
+            SyraSectionTitle(title, size = 19f)
+        } else {
+            Text(title.uppercase(), style = MaterialTheme.typography.labelSmall, color = palette.textTertiary)
+        }
         content()
     }
 }

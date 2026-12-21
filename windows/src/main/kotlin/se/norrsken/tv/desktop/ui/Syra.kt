@@ -1,10 +1,41 @@
 package se.norrsken.tv.desktop.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -15,10 +46,13 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -26,8 +60,14 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.max
@@ -357,5 +397,199 @@ internal fun Modifier.syraKnockout(nav: StyledNav, index: Int, pillHeight: Dp): 
         canvas.saveLayer(Rect(-wide, max(top, -wide), wide, min(bottom, wide)), KNOCKOUT)
         drawContent()
         canvas.restore()
+    }
+}
+
+// --- Formspråket i hela appen ------------------------------------------------------------------
+
+/** Syra gäller: färgerna och formspråket (Palette.syra), via menyn eller valt som tema. */
+@Composable
+@ReadOnlyComposable
+internal fun syraOn(): Boolean = LocalPalette.current.syra
+
+/**
+ * Bakgrundsbilderna i Syra: i svart och limegult, som en duoton. Det mörka
+ * blir nästan svart, det ljusa limegult, så att filmernas egna färger aldrig
+ * slåss med temat. Omslagen behåller sina färger.
+ */
+private val SYRA_DUOTONE: ColorFilter = run {
+    val dark = floatArrayOf(0.012f, 0.016f, 0f)
+    val light = floatArrayOf(0.74f, 0.93f, 0.17f)
+    val values = FloatArray(20)
+    for (c in 0 until 3) {
+        val span = light[c] - dark[c]
+        values[c * 5 + 0] = 0.2126f * span
+        values[c * 5 + 1] = 0.7152f * span
+        values[c * 5 + 2] = 0.0722f * span
+        values[c * 5 + 4] = dark[c] * 255f
+    }
+    values[18] = 1f
+    ColorFilter.colorMatrix(ColorMatrix(values))
+}
+
+/** Filtret för bakgrundsbilderna: duotonen i Syra, annars inget. */
+@Composable
+@ReadOnlyComposable
+internal fun syraBackdropFilter(): ColorFilter? = if (syraOn()) SYRA_DUOTONE else null
+
+/** Filmernas loggor i Syra: i ett ljust limegult, som all annan text. */
+internal val SYRA_LOGO_TINT: ColorFilter = ColorFilter.tint(SYRA_TEXT, BlendMode.SrcIn)
+
+/** Ljuset som springer runt kanten när markeringen kommer. */
+private const val EDGE_TRACE_MS = 900
+
+/** Svansen bakom ljuset: hur långt bak (del av varvet) och hur starkt, i tre bitar. */
+private val TRACE_PARTS = listOf(0.30f to 0.14f, 0.15f to 0.4f, 0.05f to 1f)
+
+/**
+ * Syra: kanten kring det markerade. En limegul linje i formens kant, och ett
+ * ljus som springer ett varv runt den när markeringen kommer dit, så att
+ * kanten ritas upp, som runt kloten. [alpha]: svagare kant (musen över).
+ */
+internal fun Modifier.syraEdge(width: Dp, shape: Shape, alpha: Float = 1f): Modifier = composed {
+    val trace = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { trace.animateTo(1f, tween(EDGE_TRACE_MS, easing = LinearEasing)) }
+    drawWithCache {
+        val line = width.toPx()
+        // Innanför kanten, som en vanlig ram: linjen klipps inte bort.
+        val inner = Size((size.width - line).coerceAtLeast(1f), (size.height - line).coerceAtLeast(1f))
+        val path = Path().apply {
+            addOutline(shape.createOutline(inner, layoutDirection, this@drawWithCache))
+            translate(Offset(line / 2f, line / 2f))
+        }
+        val measure = PathMeasure().apply { setPath(path, true) }
+        val length = measure.length
+        val edge = SYRA_LIME.copy(alpha = alpha)
+        val stroke = Stroke(line)
+        onDrawWithContent {
+            drawContent()
+            drawPath(path, edge, style = stroke)
+            val progress = trace.value
+            if (progress < 1f && length > 0f) drawTraceAlong(measure, length, progress, line)
+        }
+    }
+}
+
+/** Ljuset längs [measure]: huvudet vid [progress] av varvet, med en svans, som tonar ut på slutet. */
+private fun DrawScope.drawTraceAlong(measure: PathMeasure, length: Float, progress: Float, width: Float) {
+    val eased = progress * progress * (3f - 2f * progress)
+    val head = eased * length
+    val fade = 1f - smooth(0.8f, 1f, progress)
+    for ((back, alpha) in TRACE_PARTS) {
+        val from = max(0f, head - back * length)
+        if (head - from < 0.5f) continue
+        val piece = Path()
+        measure.getSegment(from, head, piece, true)
+        drawPath(piece, SYRA_PALE.copy(alpha = alpha * fade), style = Stroke(width * 1.7f, cap = StrokeCap.Round))
+    }
+}
+
+/** Text i knappar och skyltar: smala, feta versaler. */
+private val SYRA_BUTTON_TEXT = TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 1.3.sp)
+
+/**
+ * Syra: en knapp som ett piller. Mörk med en limegul kant (den viktigaste
+ * knappen med limegul text), och helt limegul med svart text där
+ * markeringen står, med ett grönt sken och ljuset som springer runt kanten.
+ * [selected]: valt bland flera (som sorteringen), med kanten och texten i limegult.
+ */
+@Composable
+internal fun SyraButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+    primary: Boolean = false,
+    selected: Boolean = false,
+    compact: Boolean = false,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    val hovered by interaction.collectIsHoveredAsState()
+    val lit = enabled && (focused || hovered)
+    val fill by animateFloatAsState(if (lit) 1f else 0f, tween(170), label = "syra-knapp")
+    val shape = RoundedCornerShape(50)
+    val rest = when {
+        !enabled -> SYRA_MUTED.copy(alpha = 0.5f)
+        primary || selected -> SYRA_LIME
+        else -> SYRA_TEXT
+    }
+    val color = androidx.compose.ui.graphics.lerp(rest, SYRA_INK, fill)
+    Box(
+        modifier
+            .glow(if (lit) SYRA_LIME.copy(alpha = 0.34f) else Color.Transparent, shape, 22.dp)
+            .clip(shape)
+            .drawBehind {
+                drawRect(SYRA_NIGHT.copy(alpha = 0.55f))
+                if (fill > 0.001f) drawRect(SYRA_LIME, alpha = fill)
+            }
+            .border(
+                1.dp,
+                when {
+                    !enabled -> SYRA_MUTED.copy(alpha = 0.25f)
+                    primary || selected -> SYRA_LIME.copy(alpha = 0.8f)
+                    else -> SYRA_LIME.copy(alpha = 0.3f)
+                },
+                shape,
+            )
+            .then(if (focused && enabled) Modifier.syraEdge(2.dp, shape) else Modifier)
+            .hoverable(interaction, enabled)
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled, onClick = onClick)
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand) else Modifier)
+            .heightIn(min = if (compact) 34.dp else 42.dp)
+            .padding(horizontal = if (compact) 16.dp else 22.dp, vertical = if (compact) 7.dp else 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            if (icon != null) Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(if (compact) 16.dp else 18.dp))
+            Text(
+                text.uppercase(),
+                style = if (compact) SYRA_BUTTON_TEXT.copy(fontSize = 13.sp, letterSpacing = 1.1.sp) else SYRA_BUTTON_TEXT,
+                color = color,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * Syra: en rubrik över en rad eller en del av sidan. Ett kort limegult
+ * streck, och rubriken i Anton med versaler.
+ */
+@Composable
+internal fun SyraSectionTitle(text: String, modifier: Modifier = Modifier, size: Float = 24f) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(width = 5.dp, height = (size * 0.86f).dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(SYRA_LIME),
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text.uppercase(),
+            style = TextStyle(fontFamily = menuDisplayFont, fontSize = size.sp, lineHeight = (size * 1.15f).sp, letterSpacing = 0.6.sp),
+            color = SYRA_TEXT,
+            maxLines = 1,
+        )
+    }
+}
+
+/** Syra: en liten skylt, som "Ny" på omslagen: limegul med svarta, smala versaler. */
+@Composable
+internal fun SyraBadge(text: String, modifier: Modifier = Modifier, lime: Boolean = true) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (lime) SYRA_LIME else Color.Black.copy(alpha = 0.72f))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text.uppercase(),
+            style = TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 1.1.sp),
+            color = if (lime) SYRA_INK else SYRA_TEXT,
+            maxLines = 1,
+        )
     }
 }

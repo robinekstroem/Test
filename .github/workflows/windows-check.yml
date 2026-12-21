@@ -12,6 +12,7 @@ on:
       - 'windows/build.gradle.kts'
       - 'windows/settings.gradle.kts'
       - 'windows/gradle.properties'
+      - 'windows/verktyg/forhandsurval.txt'
       - '.github/workflows/windows-check.yml'
       - 'app/src/main/java/se/norrsken/tv/data/playlist/M3uParser.kt'
       - 'app/src/main/java/se/norrsken/tv/data/playlist/SourceDetection.kt'

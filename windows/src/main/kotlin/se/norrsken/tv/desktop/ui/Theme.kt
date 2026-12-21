@@ -100,6 +100,13 @@ data class Palette(
     val shine: Boolean = false,
     /** Egna bakgrundsbilder: temats himmel blir genomskinlig, så att bilderna syns. */
     val customBackdrop: Boolean = false,
+    /**
+     * Syra (Syra.kt): hela appens formspråk, inte bara färgerna. Limegul kant
+     * med ett ljus som springer runt det markerade, knappar som fylls med
+     * limegult där markeringen står, rubriker i Anton med versaler, och
+     * bakgrundsbilderna i svart och limegult.
+     */
+    val syra: Boolean = false,
 )
 
 /** Glödens färg i en viss styrka, eller genomskinlig om temat inte glöder. */
@@ -291,6 +298,7 @@ private val syra = Palette(
     glow = Color(0x59C8FF00),
     headingFont = menuDisplayFont,
     headingWeight = FontWeight.Normal,
+    syra = true,
 )
 
 fun paletteFor(theme: AppTheme): Palette = when (theme) {
@@ -316,6 +324,7 @@ private fun typographyFor(palette: Palette): Typography {
     } else {
         null
     }
+    if (palette.syra) return syraTypography(palette, neon)
     return Typography(
         displaySmall = TextStyle(fontFamily = palette.headingFont, fontWeight = palette.headingWeight, fontStyle = palette.headingStyle, fontSize = 28.sp, lineHeight = 34.sp, letterSpacing = (-0.4).sp, shadow = neon),
         headlineMedium = TextStyle(fontFamily = palette.headingFont, fontWeight = palette.headingWeight, fontStyle = palette.headingStyle, fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = (-0.2).sp, shadow = neon),
@@ -329,6 +338,32 @@ private fun typographyFor(palette: Palette): Typography {
         labelLarge = TextStyle(fontWeight = if (tvLayout) FontWeight.SemiBold else FontWeight.Medium, fontSize = 13.sp, lineHeight = 18.sp),
         labelMedium = TextStyle(fontWeight = if (tvLayout) FontWeight.SemiBold else FontWeight.Medium, fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.2.sp),
         labelSmall = TextStyle(fontWeight = if (tvLayout) FontWeight.SemiBold else FontWeight.Medium, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.4.sp),
+    )
+}
+
+/**
+ * Syra: rubrikerna i Anton, lite glesare än typsnittet är ritat, och stora
+ * titlar riktigt stora. Knappar, skyltar och små rubriker i smala, feta
+ * versaler (Roboto Condensed). Brödtexten som vanligt, för att den ska vara
+ * lätt att läsa.
+ */
+private fun syraTypography(palette: Palette, neon: Shadow?): Typography {
+    val display = TextStyle(fontFamily = palette.headingFont, fontWeight = palette.headingWeight, shadow = neon)
+    val label = TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Bold)
+    return Typography(
+        headlineLarge = display.copy(fontSize = if (tvLayout) 46.sp else 38.sp, lineHeight = if (tvLayout) 50.sp else 42.sp, letterSpacing = 0.4.sp),
+        displaySmall = display.copy(fontSize = 34.sp, lineHeight = 38.sp, letterSpacing = 0.4.sp),
+        headlineMedium = display.copy(fontSize = 27.sp, lineHeight = 31.sp, letterSpacing = 0.4.sp),
+        headlineSmall = display.copy(fontSize = 22.sp, lineHeight = 26.sp, letterSpacing = 0.4.sp),
+        titleLarge = display.copy(fontSize = 21.sp, lineHeight = 25.sp, letterSpacing = 0.5.sp),
+        titleMedium = TextStyle(fontWeight = if (tvLayout) FontWeight.SemiBold else FontWeight.Medium, fontSize = 15.sp, lineHeight = 20.sp),
+        titleSmall = TextStyle(fontWeight = if (tvLayout) FontWeight.SemiBold else FontWeight.Medium, fontSize = 14.sp, lineHeight = 19.sp),
+        bodyLarge = TextStyle(fontWeight = if (tvLayout) FontWeight.Medium else FontWeight.Normal, fontSize = 14.sp, lineHeight = 21.sp),
+        bodyMedium = TextStyle(fontWeight = if (tvLayout) FontWeight.Medium else FontWeight.Normal, fontSize = 13.sp, lineHeight = 19.sp),
+        bodySmall = TextStyle(fontWeight = if (tvLayout) FontWeight.Medium else FontWeight.Normal, fontSize = 12.sp, lineHeight = 17.sp),
+        labelLarge = label.copy(fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 1.1.sp),
+        labelMedium = label.copy(fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.0.sp),
+        labelSmall = label.copy(fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.9.sp),
     )
 }
 
@@ -376,10 +411,11 @@ fun TvTheme(theme: AppTheme = AppTheme.GRAPHITE, translucent: Boolean = false, c
 
 /** Kanten kring det markerade: skimrande i Kristall, annars i accentfärgen. */
 fun Modifier.focusRing(palette: Palette, width: Dp, shape: Shape, alpha: Float = 1f): Modifier =
-    if (palette.ring.size >= 2) {
-        border(width, Brush.linearGradient(palette.ring.map { it.copy(alpha = it.alpha * alpha) }), shape)
-    } else {
-        border(width, palette.focus.copy(alpha = palette.focus.alpha * alpha), shape)
+    when {
+        // Syra: en limegul kant, och ett ljus som springer ett varv runt den när markeringen kommer.
+        palette.syra -> syraEdge(width, shape, alpha)
+        palette.ring.size >= 2 -> border(width, Brush.linearGradient(palette.ring.map { it.copy(alpha = it.alpha * alpha) }), shape)
+        else -> border(width, palette.focus.copy(alpha = palette.focus.alpha * alpha), shape)
     }
 
 /**

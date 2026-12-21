@@ -670,6 +670,7 @@ private fun DetailBackdrop(candidates: List<String>, running: Boolean, modifier:
                 maxSide = BACKDROP_SIDE,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
+                colorFilter = syraBackdropFilter(),
             )
         }
         // Mörkt där texten står, också där den slutar till höger, och bilden fri längst ut.
@@ -716,6 +717,9 @@ private fun detailTitleStyle(): TextStyle =
 private fun Modifier.detailFrame(shape: androidx.compose.ui.graphics.Shape): Modifier =
     if (cinemaOn()) {
         border(1.dp, PREMIERE_GOLD.copy(alpha = 0.45f), shape)
+    } else if (syraOn()) {
+        // Syra: en tunn limegul linje, som kanterna runt kloten.
+        border(1.dp, SYRA_LIME.copy(alpha = 0.45f), shape)
     } else {
         border(1.dp, Color.White.copy(alpha = 0.10f), shape)
     }
@@ -1288,7 +1292,10 @@ internal fun PosterCard(
                     maxSide = 480,
                     placeholder = { PosterPlaceholder(title) },
                 )
-                if (badge != null) {
+                if (badge != null && palette.syra) {
+                    // Syra: "Ny" som en limegul skylt med svarta versaler, "4K" mörk.
+                    SyraBadge(badge, Modifier.align(Alignment.TopEnd).padding(7.dp), lime = badge.startsWith("Ny"))
+                } else if (badge != null) {
                     Box(
                         Modifier
                             .align(Alignment.TopEnd)
@@ -1418,13 +1425,14 @@ internal fun SpotlightBackdrop(url: String?, fallback: String?, running: Boolean
             },
     ) {
         if (url != null || fallback == null) {
-            LivingBackdrop(url = url, modifier = Modifier.fillMaxSize(), running = running)
+            LivingBackdrop(url = url, modifier = Modifier.fillMaxSize(), running = running, colorFilter = syraBackdropFilter())
         } else {
             RemoteImage(
                 url = fallback,
                 modifier = Modifier.fillMaxSize().graphicsLayer { alpha = 0.55f },
                 maxSide = 32,
                 contentScale = ContentScale.Crop,
+                colorFilter = syraBackdropFilter(),
             )
         }
     }
@@ -1754,6 +1762,9 @@ private fun TvLibraryBar(
                 TextStyle(fontFamily = premiereFont, fontWeight = FontWeight.Medium, fontSize = 16.sp, letterSpacing = 3.2.sp),
                 modifier = Modifier.weight(1f, fill = false),
             )
+        } else if (palette.syra) {
+            // Syra: ett limegult streck och rubriken i Anton, som raderna på startsidan.
+            SyraSectionTitle(title, Modifier.weight(1f, fill = false), size = 22f)
         } else {
             Text(
                 title.uppercase(),
@@ -1765,9 +1776,13 @@ private fun TvLibraryBar(
             )
         }
         Text(
-            position,
+            if (palette.syra) position.uppercase() else position,
             style = MaterialTheme.typography.labelLarge,
-            color = if (cinema) PREMIERE_STONE.copy(alpha = 0.8f) else palette.textTertiary,
+            color = when {
+                cinema -> PREMIERE_STONE.copy(alpha = 0.8f)
+                palette.syra -> SYRA_LIME
+                else -> palette.textTertiary
+            },
             maxLines = 1,
         )
         Spacer(Modifier.weight(1f))

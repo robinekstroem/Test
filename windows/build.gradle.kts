@@ -117,6 +117,12 @@ val renderPreviews by tasks.registering(JavaExec::class) {
     classpath = preview.runtimeClasspath
     mainClass.set("se.norrsken.tv.desktop.preview.PreviewsKt")
     args(layout.buildDirectory.dir("previews").get().asFile.absolutePath)
+    // verktyg/forhandsurval.txt: bara de bilder som står där (en per rad), så att en
+    // ändring kan provas utan att alla ritas. Tom eller saknas: alla bilder.
+    val urval = file("verktyg/forhandsurval.txt")
+    if (urval.exists()) {
+        args(urval.readLines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") })
+    }
     jvmArgs("-Djava.awt.headless=true", "-Dtv.version=$appVersion", "-Xmx3g")
 }
 

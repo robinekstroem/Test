@@ -336,6 +336,11 @@ fun PrimaryButton(
     icon: ImageVector? = null,
     enabled: Boolean = true,
 ) {
+    // Syra: ett piller som fylls med limegult där markeringen står.
+    if (syraOn()) {
+        SyraButton(text, onClick, modifier, icon, enabled, primary = true)
+        return
+    }
     val palette = LocalPalette.current
     val shape = RoundedCornerShape(22.dp)
     val interaction = remember { MutableInteractionSource() }
@@ -381,6 +386,10 @@ fun SecondaryButton(
     enabled: Boolean = true,
     color: Color = LocalPalette.current.textPrimary,
 ) {
+    if (syraOn()) {
+        SyraButton(text, onClick, modifier, icon, enabled)
+        return
+    }
     val palette = LocalPalette.current
     Pressable(
         onClick = onClick,
@@ -434,6 +443,10 @@ fun IconAction(
 
 @Composable
 fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    if (syraOn()) {
+        SyraButton(text, onClick, modifier, selected = selected, compact = true)
+        return
+    }
     val palette = LocalPalette.current
     val shape = RoundedCornerShape(16.dp)
     Pressable(
@@ -475,7 +488,7 @@ fun SearchField(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(Glyphs.Search, contentDescription = null, tint = palette.textTertiary, modifier = Modifier.size(18.dp))
+        Icon(Glyphs.Search, contentDescription = null, tint = if (palette.syra) SYRA_LIME else palette.textTertiary, modifier = Modifier.size(18.dp))
         Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (value.isEmpty()) {
                 Text(placeholder, color = palette.textTertiary, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
@@ -598,8 +611,14 @@ fun ScreenHeader(
         horizontalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = palette.textTertiary)
+            if (palette.syra) {
+                // Syra: rubriken i Anton med versaler, och hur många i limegult under.
+                Text(title.uppercase(), style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle.uppercase(), style = MaterialTheme.typography.labelMedium, color = SYRA_LIME)
+            } else {
+                Text(title, style = MaterialTheme.typography.headlineMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = palette.textTertiary)
+            }
         }
         SearchField(query, onQuery, placeholder, Modifier.width(300.dp))
     }

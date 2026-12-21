@@ -72,6 +72,8 @@ internal fun LivingBackdrop(
     modifier: Modifier = Modifier,
     running: Boolean = true,
     alignment: Alignment = Alignment.TopCenter,
+    /** Färgerna ändrade, som duotonen i Syra (syraBackdropFilter). */
+    colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
 ) {
     Crossfade(targetState = url, animationSpec = tween(BACKDROP_FADE_MS), modifier = modifier, label = "levande bakgrund") { current ->
         if (current != null) {
@@ -84,6 +86,7 @@ internal fun LivingBackdrop(
                     maxSide = BACKDROP_SIDE,
                     contentScale = ContentScale.Crop,
                     alignment = alignment,
+                    colorFilter = colorFilter,
                 )
             }
         }
@@ -164,6 +167,8 @@ internal fun TitleLogo(
     if (url != null && logo == null) {
         LaunchedEffect(url) { logo = Images.load(url, LOGO_SIDE) }
     }
+    // Syra: loggan i ett ljust limegult, och titeln i versaler när loggan saknas.
+    val syra = syraOn()
     Crossfade(
         targetState = logo,
         animationSpec = tween(if (initial != null) 0 else 360),
@@ -177,13 +182,14 @@ internal fun TitleLogo(
                 contentScale = ContentScale.Fit,
                 alignment = Alignment.CenterStart,
                 filterQuality = FilterQuality.High,
+                colorFilter = if (syra) SYRA_LOGO_TINT else null,
                 modifier = Modifier
                     .widthIn(max = maxWidth)
                     .heightIn(max = maxHeight)
                     .aspectRatio(image.width.toFloat() / image.height.coerceAtLeast(1)),
             )
         } else {
-            Text(title, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
+            Text(if (syra) title.uppercase() else title, style = style, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
         }
     }
 }

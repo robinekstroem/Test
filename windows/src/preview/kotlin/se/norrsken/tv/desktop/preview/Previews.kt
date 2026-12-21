@@ -1154,9 +1154,89 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             settleMs = 3_600L,
             content = app,
         ),
+        // Syra i resten av appen: filmernas sida med bakgrundsbilden i svart och limegult,
+        // filmsidan, en serie, Live TV, tablån, inställningarna och spelaren.
+        Scene(
+            "filmer-syra",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+            },
+            after = { TvNav.openCategories() },
+            each = { if (TvNav.drawer == TvDrawer.CATEGORIES) TvNav.leaveCategories?.invoke() },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "film-syra",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+                TvNav.drawer = TvDrawer.NONE
+                state.showMovie(movie)
+            },
+            settleMs = 3_500L,
+            content = app,
+        ),
+        Scene(
+            "serie-syra",
+            before = {
+                state.closeMovie()
+                screen(Screen.SERIES)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+                TvNav.drawer = TvDrawer.NONE
+                state.showSeries(data.content.series[0])
+            },
+            settleMs = 3_500L,
+            content = app,
+        ),
+        Scene(
+            "livetv-syra",
+            before = {
+                state.closeSeries()
+                screen(Screen.LIVE)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+                TvNav.drawer = TvDrawer.NONE
+            },
+            settleMs = 3_500L,
+            content = app,
+        ),
+        Scene(
+            "tabla-syra",
+            before = {
+                screen(Screen.GUIDE)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+                TvNav.drawer = TvDrawer.NONE
+            },
+            settleMs = 3_500L,
+            content = app,
+        ),
+        Scene(
+            "installningar-syra",
+            before = {
+                screen(Screen.SETTINGS)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+                TvNav.drawer = TvDrawer.NONE
+            },
+            settleMs = 3_000L,
+            content = app,
+        ),
+        Scene(
+            "spelare-syra",
+            before = {
+                state.selectMenuStyle(MenuStyle.SYRA)
+                state.previewPlayer(film)
+            },
+            each = { state.touchPlayer(force = true) },
+            settleMs = 2_600L,
+            content = player(filmStatus),
+        ),
         Scene(
             "installningar-meny-syra",
-            before = { state.selectMenuStyle(MenuStyle.SYRA) },
+            before = {
+                state.previewPlayer(null)
+                state.selectMenuStyle(MenuStyle.SYRA)
+            },
             settleMs = 1_200L,
             content = {
                 TvTheme(state.shownTheme) {

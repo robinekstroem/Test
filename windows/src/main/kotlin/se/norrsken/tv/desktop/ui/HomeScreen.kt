@@ -356,7 +356,7 @@ private fun HeroBackdrop(url: String?, height: Dp, running: Boolean) {
             },
     ) {
         // Titelns bild tonar in och rör sig sakta, som en trailer.
-        LivingBackdrop(url = url, modifier = Modifier.fillMaxSize(), running = running)
+        LivingBackdrop(url = url, modifier = Modifier.fillMaxSize(), running = running, colorFilter = syraBackdropFilter())
     }
 }
 
@@ -410,7 +410,9 @@ private fun HeroInfo(
                 .morphSpot(spot)
                 .shadow(16.dp, RoundedCornerShape(12.dp))
                 .clip(RoundedCornerShape(12.dp))
-                .background(palette.surfaceRaised),
+                .background(palette.surfaceRaised)
+                // Syra: en tunn limegul linje runt omslaget, som kanterna runt kloten.
+                .then(if (palette.syra) Modifier.border(1.dp, SYRA_LIME.copy(alpha = 0.45f), RoundedCornerShape(12.dp)) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             if (item is ChannelItem) {
@@ -466,7 +468,7 @@ private fun HeroInfo(
                 }
             } else {
                 Text(
-                    hero.title,
+                    if (palette.syra) hero.title.uppercase() else hero.title,
                     style = MaterialTheme.typography.headlineLarge,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -686,7 +688,11 @@ private fun HomeRowView(
     onOpen: (HomeItem) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        Text(row.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 40.dp))
+        if (syraOn()) {
+            SyraSectionTitle(row.title, Modifier.padding(start = 40.dp))
+        } else {
+            Text(row.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 40.dp))
+        }
         LazyRow(
             state = rowState,
             // Luft runt korten, så att det markerade har plats att växa utan att klippas.
