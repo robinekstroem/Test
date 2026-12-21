@@ -273,7 +273,7 @@ private fun SettingsPageRow(page: SettingsPage, selected: Boolean, modifier: Mod
 @Composable
 private fun SourcesPage(state: AppState) {
     val palette = LocalPalette.current
-    Section("Källor") {
+    Section("Dina spellistor") {
         if (state.sources.isEmpty()) {
             Text(
                 "Inga källor än. Lägg till en spellista nedan — en M3U-länk eller ett Xtream-konto från din leverantör.",
@@ -449,7 +449,7 @@ private fun PicturePage(state: AppState) {
 @Composable
 private fun GuidePage(state: AppState) {
     val palette = LocalPalette.current
-    Section("Tablån") {
+    Section("Hämtning") {
         if (state.sources.isEmpty()) {
             Text("Tablån hämtas från källorna när de är tillagda.", style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
         }
@@ -597,7 +597,11 @@ private fun SourceCard(state: AppState, source: Source) {
         }
 
         Text(
-            "Kanallistan och tablån hämtas av sig själva en gång per dygn. Uppdatera hämtar allt nu — kanaler, filmer, serier och tablå.",
+            when (val every = state.autoRefresh.hours) {
+                null -> "Kanallistan och tablån hämtas av sig själva en gång per dygn, filmerna och serierna när du trycker Uppdatera."
+                24 -> "Allt hämtas av sig självt en gång per dygn: kanaler, filmer, serier och tablå. Uppdatera hämtar allt nu."
+                else -> "Allt hämtas av sig självt var $every:e timme: kanaler, filmer, serier och tablå. Uppdatera hämtar allt nu."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = palette.textTertiary,
         )
