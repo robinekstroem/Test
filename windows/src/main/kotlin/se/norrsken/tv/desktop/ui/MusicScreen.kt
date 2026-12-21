@@ -46,7 +46,7 @@ fun MusicScreen(state: AppState) {
         Modifier.fillMaxSize().padding(start = if (tvLayout) 46.dp else 32.dp, end = 32.dp, top = if (tvLayout) 40.dp else 28.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        Text("Musik", style = if (tvLayout) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium)
+        Text(syraCase("Musik"), style = if (tvLayout) MaterialTheme.typography.displaySmall else MaterialTheme.typography.headlineMedium)
         Text(
             "Spela musik från Spotify medan du tittar runt i appen. Musiken fortsätter när du går tillbaka hit.",
             style = MaterialTheme.typography.bodyLarge,

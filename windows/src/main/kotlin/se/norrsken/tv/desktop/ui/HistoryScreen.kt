@@ -89,7 +89,7 @@ fun HistoryScreen(state: AppState) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Historik", style = MaterialTheme.typography.headlineMedium)
+                Text(syraCase("Historik"), style = MaterialTheme.typography.headlineMedium)
                 Text(
                     "Det du har tittat på, senast först. Filmer och avsnitt fortsätter där du slutade.",
                     style = MaterialTheme.typography.bodyMedium,

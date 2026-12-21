@@ -67,7 +67,7 @@ internal fun CategoryManager(state: AppState, kind: Char, onKind: (Char) -> Unit
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Kategorier", style = MaterialTheme.typography.displaySmall)
+                Text(syraCase("Kategorier"), style = MaterialTheme.typography.displaySmall)
                 Text(
                     "${shown.grouped()} av ${groups.size.grouped()} visas. Välj en kategori för att dölja eller visa den.",
                     style = MaterialTheme.typography.bodyLarge,

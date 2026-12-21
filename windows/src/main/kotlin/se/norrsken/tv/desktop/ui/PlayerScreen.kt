@@ -1491,7 +1491,7 @@ private fun MetaLine(facts: AppState.PlayingFacts?, quality: String?, fallback: 
             Text(
                 "★ " + String.format(java.util.Locale.ROOT, "%.1f", rating).replace('.', ','),
                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFFFFD25A),
+                color = starColor(Color(0xFFFFD25A)),
                 maxLines = 1,
             )
         }

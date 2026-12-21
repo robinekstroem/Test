@@ -413,8 +413,10 @@ internal fun syraOn(): Boolean = LocalPalette.current.syra
  * slåss med temat. Omslagen behåller sina färger.
  */
 private val SYRA_DUOTONE: ColorFilter = run {
-    val dark = floatArrayOf(0.012f, 0.016f, 0f)
-    val light = floatArrayOf(0.74f, 0.93f, 0.17f)
+    // Det ljusaste blir ett dovt limegult, inte fullt: bilden ska stämma, inte lysa
+    // ikapp med knapparna och markeringen.
+    val dark = floatArrayOf(0.010f, 0.013f, 0f)
+    val light = floatArrayOf(0.50f, 0.65f, 0.10f)
     val values = FloatArray(20)
     for (c in 0 until 3) {
         val span = light[c] - dark[c]
@@ -593,3 +595,13 @@ internal fun SyraBadge(text: String, modifier: Modifier = Modifier, lime: Boolea
         )
     }
 }
+
+/** Text i versaler i Syra, som den är annars: sidornas rubriker. */
+@Composable
+@ReadOnlyComposable
+internal fun syraCase(text: String): String = if (syraOn()) text.uppercase() else text
+
+/** Betygets stjärna: limegul i Syra, annars [gold]. */
+@Composable
+@ReadOnlyComposable
+internal fun starColor(gold: Color): Color = if (syraOn()) SYRA_LIME else gold

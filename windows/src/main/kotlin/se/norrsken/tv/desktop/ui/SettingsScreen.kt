@@ -105,7 +105,7 @@ fun SettingsScreen(state: AppState) {
         ) {
             Column(Modifier.widthIn(max = 820.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Inställningar", style = MaterialTheme.typography.displaySmall)
+                    Text(syraCase("Inställningar"), style = MaterialTheme.typography.displaySmall)
                     Text("Källor & uppspelning", style = MaterialTheme.typography.bodyLarge, color = palette.textTertiary)
                 }
 

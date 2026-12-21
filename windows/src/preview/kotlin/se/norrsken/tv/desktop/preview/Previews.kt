@@ -1164,7 +1164,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             after = { TvNav.openCategories() },
             each = { if (TvNav.drawer == TvDrawer.CATEGORIES) TvNav.leaveCategories?.invoke() },
-            settleMs = 4_000L,
+            settleMs = 5_500L,
             content = app,
         ),
         Scene(
@@ -1230,6 +1230,18 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             each = { state.touchPlayer(force = true) },
             settleMs = 2_600L,
             content = player(filmStatus),
+        ),
+        Scene(
+            "fotboll-syra",
+            before = {
+                state.previewPlayer(null)
+                screen(Screen.FOOTBALL)()
+                state.footballLeague = null
+                state.selectMenuStyle(MenuStyle.SYRA)
+                TvNav.drawer = TvDrawer.NONE
+            },
+            settleMs = 14_000L,
+            content = app,
         ),
         Scene(
             "installningar-meny-syra",

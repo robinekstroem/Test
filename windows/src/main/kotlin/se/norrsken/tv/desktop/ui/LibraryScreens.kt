@@ -742,7 +742,7 @@ private fun DetailFacts(parts: List<String>, rating: Double?) {
     if (score == null && parts.isEmpty()) return
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (score != null) {
-            Icon(Glyphs.Star, contentDescription = "Betyg", tint = STAR_GOLD, modifier = Modifier.size(20.dp))
+            Icon(Glyphs.Star, contentDescription = "Betyg", tint = starColor(STAR_GOLD), modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
             Text(
                 String.format(swedishLocale, "%.1f", score),
