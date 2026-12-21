@@ -382,6 +382,8 @@ fun TvTheme(theme: AppTheme = AppTheme.GRAPHITE, translucent: Boolean = false, c
         }
     }
     val typography = remember(palette) { typographyFor(palette) }
+    // Fotbollens Midnatt läser Syras färger utanför komponeringen (när den ritar).
+    androidx.compose.runtime.SideEffect { footballSyra = palette.syra }
     val colors = darkColorScheme(
         primary = palette.signal,
         onPrimary = palette.background,

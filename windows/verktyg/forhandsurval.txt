@@ -1,8 +1,5 @@
 # Förhandsbilderna att rita, en per rad. Tom: alla.
+fotboll-syra
 hem-syra
 filmer-syra
-film-syra
-serie-syra
-spelare-syra
-installningar-syra
-fotboll-syra
+livetv-syra

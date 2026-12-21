@@ -147,7 +147,12 @@ fun FootballScreen(state: AppState) {
     val look = state.footballLook
     CompositionLocalProvider(LocalFootballLook provides look) {
         Box(Modifier.fillMaxSize()) {
-            if (look == FootballLook.MIDNIGHT) StadiumBackdrop(state, Modifier.matchParentSize()) else PitchBackdrop(Modifier.matchParentSize())
+            // Syra: klotens scen bakom sidan syns, i stället för kvällen på stadion.
+            when {
+                look == FootballLook.MIDNIGHT && syraOn() -> Unit
+                look == FootballLook.MIDNIGHT -> StadiumBackdrop(state, Modifier.matchParentSize())
+                else -> PitchBackdrop(Modifier.matchParentSize())
+            }
             val selected = state.selectedMatch
             if (selected != null) {
                 MatchPage(state, selected)
@@ -3379,7 +3384,12 @@ private fun MidnightHeader(state: AppState) {
         verticalAlignment = Alignment.Bottom,
     ) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("FOTBOLL", style = thin(34.sp, spacing = 0.22f), color = MN_TEXT, maxLines = 1)
+            if (syraOn()) {
+                // Syra: rubriken i Anton, som resten av appen.
+                Text("FOTBOLL", style = TextStyle(fontFamily = menuDisplayFont, fontSize = 40.sp, lineHeight = 44.sp, letterSpacing = 0.6.sp), color = SYRA_TEXT, maxLines = 1)
+            } else {
+                Text("FOTBOLL", style = thin(34.sp, spacing = 0.22f), color = MN_TEXT, maxLines = 1)
+            }
             Text(
                 midnightHeaderLine(state, live.size).uppercase(),
                 style = caps(10.sp, FontWeight.Medium, 0.24f),
@@ -3536,12 +3546,18 @@ private fun MidnightTickerScore(match: FootballMatch) {
 /** Midnatt: rubriken över en del, i glesa versaler, med en hårlinje som tonar ut åt höger. */
 @Composable
 private fun MidnightSectionTitle(text: String, modifier: Modifier, live: Boolean, trailing: String?, tag: String?) {
+    val syra = syraOn()
     Row(modifier.fillMaxWidth().padding(top = 20.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         if (live) {
             LiveDot()
             Spacer(Modifier.width(12.dp))
         }
-        Text(text.uppercase(), style = caps(14.sp, FontWeight.Normal, 0.3f), color = MN_TEXT, maxLines = 1)
+        if (syra) {
+            // Syra: ett limegult streck och rubriken i Anton, som raderna på startsidan.
+            SyraSectionTitle(text, size = 21f)
+        } else {
+            Text(text.uppercase(), style = caps(14.sp, FontWeight.Normal, 0.3f), color = MN_TEXT, maxLines = 1)
+        }
         if (trailing != null) {
             Spacer(Modifier.width(16.dp))
             Text(trailing.uppercase(), style = caps(9.sp, FontWeight.SemiBold, 0.24f), color = MN_DIM, maxLines = 1)
@@ -3551,11 +3567,12 @@ private fun MidnightSectionTitle(text: String, modifier: Modifier, live: Boolean
             Text(tag.uppercase(), style = caps(9.sp, FontWeight.Bold, 0.24f), color = MN_WIN, maxLines = 1)
         }
         Spacer(Modifier.width(20.dp))
+        val hair = if (syra) SYRA_LIME.copy(alpha = 0.3f) else Color.White.copy(alpha = 0.22f)
         Box(
             Modifier
                 .weight(1f)
                 .height(1.dp)
-                .background(Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.22f), Color.White.copy(alpha = 0f)))),
+                .background(Brush.horizontalGradient(listOf(hair, hair.copy(alpha = 0f)))),
         )
     }
 }
@@ -4222,28 +4239,39 @@ private fun MidnightLeaderCard(state: AppState, league: League, rows: List<Table
     }
 }
 
-private val MN_TEXT = Color(0xFFF3F5FA)
-private val MN_MUTED = Color(0xFF8A93AA)
-private val MN_DIM = Color(0xFF6F7892)
-private val MN_SOFT = Color(0xFFB9C0D2)
-private val MN_LIGHT = Color(0xFFD7DCE8)
-private val MN_COUNT = Color(0xFFA9BCEB)
+/**
+ * Syra: Midnatt i Syras färger, olivsvart och limegult i stället för
+ * nattblått. Sätts av TvTheme (syraColors), så att också resultatraden i
+ * spelaren följer med. Läses när något ritas.
+ */
+internal var footballSyra by mutableStateOf(false)
+
+private val MN_TEXT get() = if (footballSyra) SYRA_TEXT else Color(0xFFF3F5FA)
+private val MN_MUTED get() = if (footballSyra) Color(0xFF8F9878) else Color(0xFF8A93AA)
+private val MN_DIM get() = if (footballSyra) Color(0xFF7A8264) else Color(0xFF6F7892)
+private val MN_SOFT get() = if (footballSyra) Color(0xFFC4CBAA) else Color(0xFFB9C0D2)
+private val MN_LIGHT get() = if (footballSyra) Color(0xFFDDE3C9) else Color(0xFFD7DCE8)
+private val MN_COUNT get() = if (footballSyra) SYRA_LIME else Color(0xFFA9BCEB)
 private val MN_WIN = Color(0xFF4CC38A)
 private val MN_LOSS = Color(0xFFF0646A)
 private val MN_DRAW = Color(0xFFE9D78F)
 /** Ramarna: korten, raderna och resultatraden. */
-private val MN_HAIR = Color.White.copy(alpha = 0.14f)
-private val MN_HAIR_ROW = Color.White.copy(alpha = 0.10f)
-/** Korten: mörkblått mot nästan svart, och en aning ljusare markerade. */
-private val MN_CARD = listOf(Color(0xF00C122E), Color(0xF5040712))
-private val MN_CARD_LIT = listOf(Color(0xF5141C46), Color(0xF7070B1E))
-/** Raderna: nästan svarta, och mörkblå när de är markerade. */
-private val MN_ROW = Color(0xDB060916)
-private val MN_ROW_ON = Color(0xF5101634)
+private val MN_HAIR get() = if (footballSyra) SYRA_LIME.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.14f)
+private val MN_HAIR_ROW get() = if (footballSyra) SYRA_LIME.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.10f)
+/** Korten: mörkblått mot nästan svart, och en aning ljusare markerade. Syra: olivsvart. */
+private val NAVY_CARD = listOf(Color(0xF00C122E), Color(0xF5040712))
+private val NAVY_CARD_LIT = listOf(Color(0xF5141C46), Color(0xF7070B1E))
+private val OLIVE_CARD = listOf(Color(0xF0121606), Color(0xF5040500))
+private val OLIVE_CARD_LIT = listOf(Color(0xF51C2408), Color(0xF7080A02))
+private val MN_CARD get() = if (footballSyra) OLIVE_CARD else NAVY_CARD
+private val MN_CARD_LIT get() = if (footballSyra) OLIVE_CARD_LIT else NAVY_CARD_LIT
+/** Raderna: nästan svarta, och mörkblå när de är markerade. Syra: olivsvarta. */
+private val MN_ROW get() = if (footballSyra) Color(0xDB070902) else Color(0xDB060916)
+private val MN_ROW_ON get() = if (footballSyra) Color(0xF5182006) else Color(0xF5101634)
 /** Rubrikens rutor: nästa avspark och resultatraden. */
-private val MN_PANEL = Color(0xFF05070F)
+private val MN_PANEL get() = if (footballSyra) Color(0xFF050600) else Color(0xFF05070F)
 /** Resultatraden över bilden: mörk nog att läsa över vad som helst. */
-private val BAR_BACK = Color(0xE6050812)
+private val BAR_BACK get() = if (footballSyra) Color(0xE6050600) else Color(0xE6050812)
 private val BAR_MAX = 1000.dp
 private const val MN_CARD_SCALE = 1.02f
 private const val MN_ROW_SCALE = 1.02f
