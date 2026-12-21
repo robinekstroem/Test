@@ -419,10 +419,6 @@ fun AppRoot(state: AppState) {
                 modifier = Modifier.fillMaxSize().graphicsLayer(),
             )
         }
-        // Syra: ljuset som glider efter markeringen, bakom sidorna (SyraFx.kt).
-        if (palette.syra && !saver.covering && (state.nowPlaying == null || state.miniPlayer)) {
-            SyraFocusLight(Modifier.fillMaxSize())
-        }
         Row(Modifier.fillMaxSize()) {
             if (!drawers) Sidebar(state, docked, tv = false)
             Box(

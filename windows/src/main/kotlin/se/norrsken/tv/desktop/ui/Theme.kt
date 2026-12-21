@@ -296,7 +296,7 @@ private val syra = Palette(
     secondary = Color(0xFFF2FFC2),
     alert = Color(0xFFFF6B4A),
     scrim = Color(0xEB000000),
-    glow = Color(0x59C8FF00),
+    // Ingen glöd: markeringen är en ren limegul kant.
     headingFont = menuDisplayFont,
     headingWeight = FontWeight.Normal,
     syra = true,

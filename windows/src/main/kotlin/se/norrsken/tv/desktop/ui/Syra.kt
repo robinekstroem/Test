@@ -83,9 +83,8 @@ import kotlin.math.sin
  *
  * Bakom sidorna ritar grafikkortet scenen (syra.agsl, LiveScene.SYRA). Menyn
  * ritar sina egna klot här, med Compose: samma bild, skarp i alla storlekar
- * och lätt att rita varje bildruta. Raden man står på ligger i ett limegult
- * piller med svart text, och när pillret kommer fram springer ett ljus ett
- * varv runt det.
+ * och lätt att rita varje bildruta. Raden man står på ligger i ett rent
+ * limegult piller med svart text, utan sken och utan ljus runt.
  */
 
 internal val SYRA_LIME = Color(0xFFC8FF00)
@@ -106,9 +105,6 @@ private const val SYRA_START_S = 13.4f
 private const val LAP_EVERY_S = 14f
 private const val LAP_RUN_S = 2.7f
 private const val LAP_STAGGER_S = 0.45f
-
-/** Ljuset runt pillret när det kommit fram (i klotens tid, se [SYRA_TEMPO]). */
-internal const val SYRA_TRACE_S = 0.85f
 
 /**
  * Syras tempo: allt som rör sig i temat (kloten, ljusen längs kanterna, varven
@@ -306,27 +302,15 @@ private fun DrawScope.drawOrbs(orbs: SyraOrbs, t: Float) {
 
 // --- Pillret ---------------------------------------------------------------------------------
 
-/** Skenet runt pillret: hur långt ut och hur starkt, i tre lager. */
-private val PILL_GLOW = listOf(16f to 0.035f, 9f to 0.06f, 4f to 0.11f)
-
 /**
  * Det limegula pillret bakom raden man står på: mitt på [centerY], [height]
- * högt, från [left] till [right], med ett grönt sken runt. [lit] under 1:
- * menyn har inte markeringen (tv), och pillret lyser svagare.
+ * högt, från [left] till [right]. Rent, utan sken runt. [lit] under 1: menyn
+ * har inte markeringen (tv), och pillret lyser svagare.
  */
 internal fun DrawScope.drawSyraPill(centerY: Float, height: Float, left: Float, right: Float, lit: Float) {
     val top = centerY - height / 2f
     val width = right - left
     val radius = height / 2f
-    for ((grow, alpha) in PILL_GLOW) {
-        val g = grow.dp.toPx()
-        drawRoundRect(
-            SYRA_LIME.copy(alpha = alpha * lit),
-            topLeft = Offset(left - g, top - g),
-            size = Size(width + 2f * g, height + 2f * g),
-            cornerRadius = CornerRadius(radius + g),
-        )
-    }
     drawRoundRect(
         Brush.verticalGradient(0f to SYRA_HOT, 0.5f to SYRA_LIME, 1f to Color(0xFFB4E600), startY = top, endY = top + height),
         topLeft = Offset(left, top),
@@ -334,44 +318,6 @@ internal fun DrawScope.drawSyraPill(centerY: Float, height: Float, left: Float, 
         cornerRadius = CornerRadius(radius),
         alpha = 0.45f + 0.55f * lit,
     )
-}
-
-/**
- * Ljuset som springer ett varv runt pillret när det kommit fram ([progress]
- * 0–1), en bit utanför kanten, med en svans efter sig.
- */
-internal fun DrawScope.drawSyraTrace(centerY: Float, height: Float, left: Float, right: Float, progress: Float) {
-    if (progress <= 0f || progress >= 1f) return
-    val gap = 5.dp.toPx()
-    val outline = Path().apply {
-        addRoundRect(
-            RoundRect(
-                left = left - gap,
-                top = centerY - height / 2f - gap,
-                right = right + gap,
-                bottom = centerY + height / 2f + gap,
-                cornerRadius = CornerRadius(height / 2f + gap),
-            ),
-        )
-    }
-    val measure = PathMeasure()
-    measure.setPath(outline, true)
-    val length = measure.length
-    if (length <= 0f) return
-    // Mjukt i början och slutet av varvet.
-    val eased = progress * progress * (3f - 2f * progress)
-    val head = eased * length
-    val fade = 1f - smooth(0.78f, 1f, progress)
-    val width = 1.6.dp.toPx()
-    val parts = listOf(0.30f to 0.12f, 0.16f to 0.35f, 0.06f to 1f)
-    for ((back, alpha) in parts) {
-        val from = max(0f, head - back * length)
-        if (head - from < 0.5f) continue
-        val piece = Path()
-        measure.getSegment(from, head, piece, true)
-        drawPath(piece, SYRA_LIME.copy(alpha = 0.25f * alpha * fade), style = Stroke(width * 4f, cap = StrokeCap.Round))
-        drawPath(piece, SYRA_PALE.copy(alpha = alpha * fade), style = Stroke(width, cap = StrokeCap.Round))
-    }
 }
 
 /** Det som ritas i pillret blir mörkt, som utstansat ur det limegula. */
@@ -416,53 +362,23 @@ internal fun syraOn(): Boolean = LocalPalette.current.syra
 /** Filmernas loggor i Syra: i ett ljust limegult, som all annan text. */
 internal val SYRA_LOGO_TINT: ColorFilter = ColorFilter.tint(SYRA_TEXT, BlendMode.SrcIn)
 
-/** Ljuset som springer runt kanten när markeringen kommer. */
-private const val EDGE_TRACE_MS = 1250
-
-/** Svansen bakom ljuset: hur långt bak (del av varvet) och hur starkt, i tre bitar. */
-private val TRACE_PARTS = listOf(0.30f to 0.14f, 0.15f to 0.4f, 0.05f to 1f)
-
 /**
- * Syra: kanten kring det markerade. En limegul linje i formens kant, och ett
- * ljus som springer ett varv runt den när markeringen kommer dit, så att
- * kanten ritas upp, som runt kloten. [alpha]: svagare kant (musen över).
+ * Syra: kanten kring det markerade. En tunn limegul linje i formens kant,
+ * stilla, utan sken. [alpha]: svagare kant (musen över).
  */
-internal fun Modifier.syraEdge(width: Dp, shape: Shape, alpha: Float = 1f): Modifier = composed {
-    val trace = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { trace.animateTo(1f, tween(EDGE_TRACE_MS, easing = LinearEasing)) }
-    // Följeljuset (SyraFx.kt) glider hit.
-    syraBeacon().drawWithCache {
-        val line = width.toPx()
-        // Innanför kanten, som en vanlig ram: linjen klipps inte bort.
-        val inner = Size((size.width - line).coerceAtLeast(1f), (size.height - line).coerceAtLeast(1f))
-        val path = Path().apply {
-            addOutline(shape.createOutline(inner, layoutDirection, this@drawWithCache))
-            translate(Offset(line / 2f, line / 2f))
-        }
-        val measure = PathMeasure().apply { setPath(path, true) }
-        val length = measure.length
-        val edge = SYRA_LIME.copy(alpha = alpha)
-        val stroke = Stroke(line)
-        onDrawWithContent {
-            drawContent()
-            drawPath(path, edge, style = stroke)
-            val progress = trace.value
-            if (progress < 1f && length > 0f) drawTraceAlong(measure, length, progress, line)
-        }
+internal fun Modifier.syraEdge(width: Dp, shape: Shape, alpha: Float = 1f): Modifier = drawWithCache {
+    val line = width.toPx()
+    // Innanför kanten, som en vanlig ram: linjen klipps inte bort.
+    val inner = Size((size.width - line).coerceAtLeast(1f), (size.height - line).coerceAtLeast(1f))
+    val path = Path().apply {
+        addOutline(shape.createOutline(inner, layoutDirection, this@drawWithCache))
+        translate(Offset(line / 2f, line / 2f))
     }
-}
-
-/** Ljuset längs [measure]: huvudet vid [progress] av varvet, med en svans, som tonar ut på slutet. */
-private fun DrawScope.drawTraceAlong(measure: PathMeasure, length: Float, progress: Float, width: Float) {
-    val eased = progress * progress * (3f - 2f * progress)
-    val head = eased * length
-    val fade = 1f - smooth(0.8f, 1f, progress)
-    for ((back, alpha) in TRACE_PARTS) {
-        val from = max(0f, head - back * length)
-        if (head - from < 0.5f) continue
-        val piece = Path()
-        measure.getSegment(from, head, piece, true)
-        drawPath(piece, SYRA_PALE.copy(alpha = alpha * fade), style = Stroke(width * 1.7f, cap = StrokeCap.Round))
+    val edge = SYRA_LIME.copy(alpha = alpha)
+    val stroke = Stroke(line)
+    onDrawWithContent {
+        drawContent()
+        drawPath(path, edge, style = stroke)
     }
 }
 
@@ -500,7 +416,6 @@ internal fun SyraButton(
     val color = androidx.compose.ui.graphics.lerp(rest, SYRA_INK, fill)
     Box(
         modifier
-            .glow(if (lit) SYRA_LIME.copy(alpha = 0.34f) else Color.Transparent, shape, 22.dp)
             .clip(shape)
             .drawBehind {
                 drawRect(SYRA_NIGHT.copy(alpha = 0.55f))

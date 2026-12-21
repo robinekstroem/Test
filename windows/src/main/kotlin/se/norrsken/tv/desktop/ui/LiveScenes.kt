@@ -369,9 +369,8 @@ internal object SceneClock {
  */
 internal fun sceneView(t: Float, out: FloatArray) {
     out[0] = SCENE_ZOOM
-    // Syra: scenen förskjuts en aning åt andra hållet när följeljuset står åt sidan (djup).
-    out[1] = SCENE_DRIFT_X * sin(TWO_PI * t / SCENE_DRIFT_X_S + 0.4f) + SyraLight.shiftX
-    out[2] = SCENE_LIFT + SCENE_DRIFT_Y * sin(TWO_PI * t / SCENE_DRIFT_Y_S + 1.3f) + SyraLight.shiftY
+    out[1] = SCENE_DRIFT_X * sin(TWO_PI * t / SCENE_DRIFT_X_S + 0.4f)
+    out[2] = SCENE_LIFT + SCENE_DRIFT_Y * sin(TWO_PI * t / SCENE_DRIFT_Y_S + 1.3f)
     out[3] = 0f
 }
 

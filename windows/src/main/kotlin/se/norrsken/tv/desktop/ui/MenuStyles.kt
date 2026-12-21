@@ -1974,9 +1974,6 @@ private fun SyraMenu(ctx: MenuContext) {
     val liveMatches = ctx.state.footballMatches.count { it.state == MatchState.LIVE }
     val pill = if (ctx.tv) SYRA_PILL_TV else SYRA_PILL_DESK
     val start = if (ctx.tv) 34.dp else 22.dp
-    // Ljuset runt pillret börjar när markeringen kommer till en ny rad.
-    var traceFrom by remember { mutableFloatStateOf(-100f) }
-    LaunchedEffect(ctx.active) { traceFrom = clock.value }
     // Kloten ritas om varje bildruta medan menyn syns; raderna ligger i ett eget lager ovanpå
     // och ritas bara om när pillret flyttar sig.
     Box(
@@ -2001,7 +1998,6 @@ private fun SyraMenu(ctx: MenuContext) {
                         val lit = if (ctx.hasFocus || !ctx.tv) 1f else 0.55f
                         val y = nav.markerY.value
                         drawSyraPill(y, height, left, right, lit)
-                        drawSyraTrace(y, height, left, right, (t - traceFrom) / SYRA_TRACE_S)
                     }
                 }
             },
