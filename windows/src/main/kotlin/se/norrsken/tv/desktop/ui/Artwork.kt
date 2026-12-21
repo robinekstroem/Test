@@ -42,9 +42,9 @@ fun Artwork(
     maxSide: Int = 480,
     contentScale: ContentScale = ContentScale.Crop,
     alignment: Alignment = Alignment.Center,
-    placeholder: @Composable () -> Unit = {},
     /** Färgerna ändrade, som bakgrundsbildernas duoton i Syra. */
     colorFilter: androidx.compose.ui.graphics.ColorFilter? = null,
+    placeholder: @Composable () -> Unit = {},
 ) {
     val urls = remember(candidates) {
         candidates.map { it.trim() }.filter { it.startsWith("http", ignoreCase = true) }.distinct()
