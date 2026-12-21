@@ -1130,7 +1130,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             after = { TvNav.openMenu() },
             each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
-            settleMs = 2_200L,
+            settleMs = 3_600L,
             content = app,
         ),
         Scene(
@@ -1151,7 +1151,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             after = { TvNav.openCategories() },
             each = { if (TvNav.drawer != TvDrawer.CATEGORIES) TvNav.openCategories() },
-            settleMs = 2_200L,
+            settleMs = 3_600L,
             content = app,
         ),
         Scene(
