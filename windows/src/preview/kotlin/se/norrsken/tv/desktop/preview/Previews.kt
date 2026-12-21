@@ -226,7 +226,8 @@ private class Scene(
             File(out, "$name.png").writeBytes(png)
             println("Ritade $name")
         } finally {
-            scene.close()
+            // Ett fel när scenen stängs ska inte dölja ett fel i ritningen, eller stoppa en färdig bild.
+            runCatching { scene.close() }.onFailure { println("Scenen $name gick inte att stänga: ${it.message}") }
         }
     }
 }
