@@ -303,7 +303,7 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
     }
     var moveStart = 0L
     var moved = 0
-    fun movesAfter(firstMs: Long, vararg moves: androidx.compose.ui.focus.FocusDirection): () -> Unit = {
+    fun movesAfter(firstMs: Long, moves: List<androidx.compose.ui.focus.FocusDirection>): () -> Unit = {
         if (moved == 0 && moveStart == 0L) moveStart = System.currentTimeMillis()
         if (moved < moves.size && System.currentTimeMillis() - moveStart > firstMs + moved * 320L) {
             focusManager?.moveFocus(moves[moved])
@@ -1175,9 +1175,11 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             each = movesAfter(
                 1_300L,
-                androidx.compose.ui.focus.FocusDirection.Down,
-                androidx.compose.ui.focus.FocusDirection.Right,
-                androidx.compose.ui.focus.FocusDirection.Right,
+                listOf(
+                    androidx.compose.ui.focus.FocusDirection.Down,
+                    androidx.compose.ui.focus.FocusDirection.Right,
+                    androidx.compose.ui.focus.FocusDirection.Right,
+                ),
             ),
             settleMs = 4_600L,
             content = appWithFocus,
