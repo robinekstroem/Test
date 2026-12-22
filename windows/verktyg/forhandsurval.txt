@@ -1,7 +1,1 @@
 # Förhandsbilderna att rita, en per rad. Tom: alla.
-meny-syra
-hem-syra
-filmer-kategorier-syra
-fotboll-syra
-scen-syra
-livetv-syra
