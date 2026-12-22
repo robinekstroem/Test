@@ -122,7 +122,7 @@ internal fun rememberSyraClock(): State<Float> = produceState(SYRA_START_S) {
  * (dp), hur fort det stiger (dp per sekund), hur starkt det är, och när och
  * hur fort det glimmar.
  */
-private class Mote(
+private class AuraMote(
     val x: Float,
     val y: Float,
     val radius: Float,
@@ -133,10 +133,10 @@ private class Mote(
 )
 
 /** Dammet i menyn och kategorierna: samma korn varje gång. */
-private val MOTES: List<Mote> = run {
+private val MOTES: List<AuraMote> = run {
     val random = java.util.Random(26L)
     List(34) {
-        Mote(
+        AuraMote(
             x = random.nextFloat(),
             y = random.nextFloat(),
             radius = 0.7f + 1.4f * random.nextFloat(),
