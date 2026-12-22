@@ -125,7 +125,7 @@ enum class MenuStyle(val label: String, val description: String, val fresh: Bool
     STARK("Stark", "Ett hologram i 3D med ringar som snurrar, som i Iron Mans hjälm.", true),
     NORRSKEN("Norrsken", "Norrsken och stjärnor som rör sig långsamt; valet lyser som ett norrskensband.", true),
     PREMIERE("Premiär", "Som en kväll på bio: mörk salong, röd sammet, elfenben och mässing.", true),
-    SYRA("Syra", "Mörkt och limegult, som Syra i Polarnatt: matta klot med lysande kanter. Hela appen följer med.", true),
+    SYRA("Syra", "Mörkt och limegult, som Syra i Polarnatt: en mörk aura med limegula sken och damm som svävar i ljuset. Hela appen följer med.", true),
 }
 
 /** En rad i de nya menyerna: samma delar, i samma ordning, som i Original. */
@@ -1959,13 +1959,11 @@ private val SYRA_PILL_TV = 46.dp
 private val SYRA_PILL_DESK = 34.dp
 
 /**
- * Syra, som temat i Polarnatt (Syra.kt): stora mörka, matta klot med tunna
- * limegula linjer längs kanterna, där ljuset vandrar och kanterna ritas upp
- * en stund efter att menyn kommit fram. Raderna i smala, feta versaler; den
- * man står på ligger i ett limegult piller med svart text, som glider dit och
- * studsar lite, och ett ljus springer ett varv runt pillret när det kommer
- * fram. Klockan stor i Anton, limegul. Hela appen följer med: färgerna
- * (Theme.kt) och klotens scen bakom sidorna (syra.agsl).
+ * Syra (Syra.kt): en mörk aura med ett limegult sken snett uppifrån och damm
+ * som svävar sakta i ljuset, som scenen bakom sidorna (syra.agsl). Raderna i
+ * smala, feta versaler; den man står på ligger i ett rent limegult piller med
+ * svart text, som glider lugnt dit. Klockan stor i Anton, limegul. Hela appen
+ * följer med: färgerna (Theme.kt) och auran bakom sidorna.
  */
 @Composable
 private fun SyraMenu(ctx: MenuContext) {
@@ -1974,13 +1972,12 @@ private fun SyraMenu(ctx: MenuContext) {
     val liveMatches = ctx.state.footballMatches.count { it.state == MatchState.LIVE }
     val pill = if (ctx.tv) SYRA_PILL_TV else SYRA_PILL_DESK
     val start = if (ctx.tv) 34.dp else 22.dp
-    // Kloten ritas om varje bildruta medan menyn syns; raderna ligger i ett eget lager ovanpå
-    // och ritas bara om när pillret flyttar sig.
+    // Auran ritas om varje bildruta medan menyn syns (dammet svävar); raderna ligger i ett eget
+    // lager ovanpå och ritas bara om när pillret flyttar sig.
     Box(
         Modifier
             .fillMaxSize()
             .drawWithCache {
-                val orbs = SyraOrbs(SYRA_MENU_ORBS, size, density)
                 val height = pill.toPx()
                 val left = start.toPx() - 16.dp.toPx()
                 val right = size.width - 22.dp.toPx()
@@ -1992,7 +1989,7 @@ private fun SyraMenu(ctx: MenuContext) {
                 )
                 onDrawBehind {
                     val t = clock.value
-                    drawSyraOrbs(orbs, t)
+                    drawSyraAura(t)
                     drawRect(shade)
                     if (nav.target >= 0 && !nav.centers[nav.target].isNaN()) {
                         val lit = if (ctx.hasFocus || !ctx.tv) 1f else 0.55f
@@ -2256,7 +2253,7 @@ internal fun DrawScope.menuMiniature(style: MenuStyle) {
             }
         }
         MenuStyle.SYRA -> {
-            drawSyraOrbs(SyraOrbs(SYRA_MENU_ORBS, size, density), 9f)
+            drawSyraAura(9f)
             for (k in 0 until 6) {
                 val y = h * 0.3f + k * h * 0.105f
                 val lit = k == 3

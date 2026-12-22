@@ -667,7 +667,7 @@ internal fun GroupColumn(
     // Premiär: scenen, stilla, och den valda kategorin i rött sken.
     val norrsken = LocalMenuStyle.current == MenuStyle.NORRSKEN
     val premiere = LocalMenuStyle.current == MenuStyle.PREMIERE
-    // Syra: kloten, stilla, och den valda kategorin i limegult (temats färger).
+    // Syra: auran, och den valda kategorin i limegult (temats färger).
     val syra = LocalMenuStyle.current == MenuStyle.SYRA
     Column(
         Modifier
@@ -1543,16 +1543,15 @@ private fun Modifier.premierePanel(shown: Boolean, phase: State<Float>): Modifie
     }
 
 /**
- * Syra: kategorierna på samma klot som menyn ([clock]: rörliga medan listan
- * syns, null: stilla), mörkare mot vänster där raderna står, och en tunn
- * limegul kant mot innehållet.
+ * Syra: kategorierna i samma aura som menyn ([clock]: dammet svävar medan
+ * listan syns, null: stilla), mörkare mot vänster där raderna står, och en
+ * tunn limegul kant mot innehållet.
  */
 private fun Modifier.syraPanel(shown: Boolean, clock: State<Float>?): Modifier =
     if (!shown) {
         this
     } else {
         drawWithCache {
-            val orbs = SyraOrbs(SYRA_MENU_ORBS, size, density)
             val shade = Brush.horizontalGradient(
                 0f to SYRA_NIGHT.copy(alpha = 0.62f),
                 0.7f to SYRA_NIGHT.copy(alpha = 0.25f),
@@ -1565,7 +1564,7 @@ private fun Modifier.syraPanel(shown: Boolean, clock: State<Float>?): Modifier =
                 1f to Color.Transparent,
             )
             onDrawBehind {
-                drawSyraOrbs(orbs, clock?.value ?: 9f)
+                drawSyraAura(clock?.value ?: 9f)
                 drawRect(shade)
                 val line = 1.dp.toPx()
                 drawRect(edge, topLeft = Offset(size.width - line, 0f), size = androidx.compose.ui.geometry.Size(line, size.height))

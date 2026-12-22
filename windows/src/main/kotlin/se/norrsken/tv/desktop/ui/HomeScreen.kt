@@ -496,7 +496,7 @@ private fun HeroInfo(
                 .shadow(16.dp, RoundedCornerShape(12.dp))
                 .clip(RoundedCornerShape(12.dp))
                 .background(palette.surfaceRaised)
-                // Syra: en tunn limegul linje runt omslaget, som kanterna runt kloten.
+                // Syra: en tunn limegul linje runt omslaget.
                 .then(if (palette.syra) Modifier.border(1.dp, SYRA_LIME.copy(alpha = 0.45f), RoundedCornerShape(12.dp)) else Modifier),
             contentAlignment = Alignment.Center,
         ) {

@@ -739,7 +739,7 @@ private fun Modifier.detailFrame(shape: androidx.compose.ui.graphics.Shape): Mod
     if (cinemaOn()) {
         border(1.dp, PREMIERE_GOLD.copy(alpha = 0.45f), shape)
     } else if (syraOn()) {
-        // Syra: en tunn limegul linje, som kanterna runt kloten.
+        // Syra: en tunn limegul linje.
         border(1.dp, SYRA_LIME.copy(alpha = 0.45f), shape)
     } else {
         border(1.dp, Color.White.copy(alpha = 0.10f), shape)

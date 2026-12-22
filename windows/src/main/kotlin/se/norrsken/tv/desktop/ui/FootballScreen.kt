@@ -147,7 +147,7 @@ fun FootballScreen(state: AppState) {
     val look = state.footballLook
     CompositionLocalProvider(LocalFootballLook provides look) {
         Box(Modifier.fillMaxSize()) {
-            // Syra: klotens scen bakom sidan syns, i stället för kvällen på stadion.
+            // Syra: auran bakom sidan syns (sken och damm, som stadion), i stället för kvällen på stadion.
             when {
                 look == FootballLook.MIDNIGHT && syraOn() -> Unit
                 look == FootballLook.MIDNIGHT -> StadiumBackdrop(state, Modifier.matchParentSize())

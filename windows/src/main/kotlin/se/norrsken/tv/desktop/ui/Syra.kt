@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -70,20 +71,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
 /*
- * Syra, ur Polarnatt (temat med samma namn på telefonen): minimalism i mörkt
- * och limegult. Stora mörka, matta klot som överlappar, och bara tunna
- * limegula linjer längs kanterna, starkast där ljuset faller bakifrån. Ljuset
- * vandrar sakta runt kanterna, och var fjortonde sekund springer ett ljus ett
- * varv runt varje klot, ett i taget, så att kanterna ritas upp.
+ * Syra, ur Polarnatt (temat med samma namn på telefonen): mörkt och limegult.
+ * En mörk aura, som fotbollens kväll: limegula sken som faller in snett
+ * uppifrån och andas sakta, och damm som stiger sakta i ljuset och glimmar.
+ * Inget annat rör sig.
  *
- * Bakom sidorna ritar grafikkortet scenen (syra.agsl, LiveScene.SYRA). Menyn
- * ritar sina egna klot här, med Compose: samma bild, skarp i alla storlekar
- * och lätt att rita varje bildruta. Raden man står på ligger i ett rent
+ * Bakom sidorna ritar grafikkortet auran (syra.agsl, LiveScene.SYRA). Menyn
+ * och kategorierna ritar sin egen här, med Compose: ett sken och ett trettiotal
+ * dammkorn, lätt att rita varje bildruta. Raden man står på ligger i ett rent
  * limegult piller med svart text, utan sken och utan ljus runt.
  */
 
@@ -95,20 +96,13 @@ internal val SYRA_MUTED = Color(0xFFA3AD86)
 internal val SYRA_INK = Color(0xFF0A0C00)
 internal val SYRA_NIGHT = Color(0xFF030400)
 private val SYRA_DEEP = Color(0xFF1C2600)
-private val BODY_LIT = Color(0xFF2B3024)
-private val BODY_DARK = Color(0xFF0A0B08)
 
-/** Klockan i menyn börjar här: kanterna ritas upp en kort stund efter att menyn kommit fram. */
+/** Klockan i menyn börjar här (sekunder), så att dammet redan svävar när menyn kommer fram. */
 private const val SYRA_START_S = 13.4f
 
-/** Varvet runt kloten: så ofta, och så länge ljuset springer runt ett klot. */
-private const val LAP_EVERY_S = 14f
-private const val LAP_RUN_S = 2.7f
-private const val LAP_STAGGER_S = 0.45f
-
 /**
- * Syras tempo: allt som rör sig i temat (kloten, ljusen längs kanterna, varven
- * och scenen bakom sidorna) går så här fort mot launcherns. Lite lugnare.
+ * Syras tempo: allt som rör sig i temat (dammet, skenet som andas och scenen
+ * bakom sidorna) går så här fort. Lugnt.
  */
 internal const val SYRA_TEMPO = 0.72f
 
@@ -121,182 +115,98 @@ internal fun rememberSyraClock(): State<Float> = produceState(SYRA_START_S) {
     }
 }
 
-/** Ett klot: mitt (x från mitten, y uppåt från mitten) och radie, i ytans höjder. */
-internal class SyraOrb(val x: Float, val y: Float, val r: Float)
-
-/** Menyns klot, utlagda för en smal och hög yta. Det bakersta först. */
-internal val SYRA_MENU_ORBS = listOf(
-    SyraOrb(0.20f, 0.36f, 0.27f),
-    SyraOrb(-0.21f, 0.07f, 0.31f),
-    SyraOrb(0.25f, -0.21f, 0.24f),
-    SyraOrb(-0.07f, -0.48f, 0.30f),
-)
-
-/** Ljusets riktning bakom klot nr [i] i radianer (moturs, y uppåt), som vandrar sakta runt. */
-private fun rimDir(i: Float, t: Float): Float = -0.75f + 0.25f * sin(i * 2.3f) + 0.4f * sin(t * 0.07f + i * 2.1f)
-
-private fun degrees(radians: Float): Float = (radians * 180.0 / PI).toFloat()
-
-private fun smooth(edge0: Float, edge1: Float, x: Float): Float {
-    val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
-    return t * t * (3f - 2f * t)
-}
+// --- Auran ----------------------------------------------------------------------------------
 
 /**
- * Kloten i en viss storlek, med penslarna framräknade en gång (i drawWithCache):
- * varje bildruta flyttas och vrids de bara.
+ * Ett dammkorn i auran: var det börjar (del av ytans bredd och höjd), radie
+ * (dp), hur fort det stiger (dp per sekund), hur starkt det är, och när och
+ * hur fort det glimmar.
  */
-internal class SyraOrbs(orbs: List<SyraOrb>, size: Size, private val px: Float) {
-    internal class Item(
-        val center: Offset,
-        val radius: Float,
-        val shade: Brush,
-        val body: Brush,
-        val rim: Brush,
-        val lead: Brush,
-        val trail: Brush,
-        val lap: Brush,
-    )
+private class Mote(
+    val x: Float,
+    val y: Float,
+    val radius: Float,
+    val speed: Float,
+    val bright: Float,
+    val phase: Float,
+    val rate: Float,
+)
 
-    val height = size.height
-    private val shadeWidth = 0.05f * size.height
-
-    val items: List<Item> = orbs.map { orb ->
-        val center = Offset(size.width / 2f + orb.x * size.height, (0.5f - orb.y) * size.height)
-        val radius = orb.r * size.height
-        Item(
-            center = center,
-            radius = radius,
-            // Det som ligger bakom skuggas av klotets kant.
-            shade = Brush.radialGradient(
-                0f to Color.Black.copy(alpha = 0.55f),
-                radius / (radius + shadeWidth) to Color.Black.copy(alpha = 0.55f),
-                1f to Color.Transparent,
-                center = center,
-                radius = radius + shadeWidth,
-            ),
-            // Matt och mörkt, ljusast snett uppifrån till vänster.
-            body = Brush.radialGradient(
-                0f to BODY_LIT,
-                0.55f to Color(0xFF15170F),
-                1f to BODY_DARK,
-                center = center + Offset(-0.48f * radius, -0.52f * radius),
-                radius = radius * 1.75f,
-            ),
-            rim = Brush.sweepGradient(*RIM_STOPS, center = center),
-            lead = Brush.sweepGradient(*COMET_LEAD, center = center),
-            trail = Brush.sweepGradient(*COMET_TRAIL, center = center),
-            lap = Brush.sweepGradient(*LAP_STOPS, center = center),
+/** Dammet i menyn och kategorierna: samma korn varje gång. */
+private val MOTES: List<Mote> = run {
+    val random = java.util.Random(26L)
+    List(34) {
+        Mote(
+            x = random.nextFloat(),
+            y = random.nextFloat(),
+            radius = 0.7f + 1.4f * random.nextFloat(),
+            speed = 4f + 8f * random.nextFloat(),
+            bright = 0.35f + 0.65f * random.nextFloat(),
+            phase = random.nextFloat() * 6.2832f,
+            rate = 0.3f + 0.5f * random.nextFloat(),
         )
     }
-
-    fun shadeRadius(item: Item): Float = item.radius + shadeWidth
-
-    /** Linjens bredd och skenen, i bildpunkter. */
-    val line = max(1f, 1.0f * px)
-    val glowIn = 5f * px * 0.5f
-    val glowOut = 6f * px * 0.5f
 }
 
-/** Kantlinjen runt ett klot: full styrka där ljuset faller bakifrån (vinkel 0), svagt runt resten. */
-private val RIM_STOPS: Array<Pair<Float, Color>> = Array(25) { k ->
-    val f = k / 24f
-    val a = 0.5f + 0.5f * cos(f * 2f * PI.toFloat())
-    val a3 = a * a * a
-    val strength = 0.04f + 0.96f * a3 * a3
-    f to lerp(SYRA_LIME, SYRA_PALE, 0.35f * strength).copy(alpha = strength)
-}
+/** Skenet i auran: vinkeln (grader, snett ner mot höger) och var det kommer in (del av bredden). */
+private const val AURA_ANGLE = 15f
+private const val AURA_FROM = 0.2f
 
-/** Ljuset som vandrar längs kanten: huvudet först (vinkel 0) och svansen efter. */
-private const val COMET_DEG = 70f
-private val COMET_LEAD: Array<Pair<Float, Color>> = arrayOf(
-    0f to SYRA_PALE,
-    0.02f to SYRA_LIME,
-    COMET_DEG / 360f * 0.45f to SYRA_LIME.copy(alpha = 0.35f),
-    COMET_DEG / 360f to SYRA_LIME.copy(alpha = 0f),
-    1f to SYRA_LIME.copy(alpha = 0f),
-)
-private val COMET_TRAIL: Array<Pair<Float, Color>> = arrayOf(
-    0f to SYRA_LIME.copy(alpha = 0f),
-    COMET_DEG / 360f * 0.55f to SYRA_LIME.copy(alpha = 0.35f),
-    COMET_DEG / 360f - 0.02f to SYRA_LIME,
-    COMET_DEG / 360f to SYRA_PALE,
-    1f to SYRA_LIME.copy(alpha = 0f),
-)
+private val SYRA_DUST = lerp(SYRA_PALE, SYRA_LIME, 0.35f)
 
-/** Varvet: ett starkt huvud med lång svans. */
-private const val LAP_TAIL_DEG = 140f
-private val LAP_STOPS: Array<Pair<Float, Color>> = arrayOf(
-    0f to Color.White,
-    0.015f to SYRA_PALE,
-    0.05f to SYRA_LIME,
-    LAP_TAIL_DEG / 360f * 0.5f to SYRA_LIME.copy(alpha = 0.32f),
-    LAP_TAIL_DEG / 360f to SYRA_LIME.copy(alpha = 0f),
-    1f to SYRA_LIME.copy(alpha = 0f),
-)
-
-/** Kloten, och de levande ljusen längs kanterna, vid tiden [t] (sekunder). Inget ritas utanför ytan. */
-internal fun DrawScope.drawSyraOrbs(orbs: SyraOrbs, t: Float) = clipRect { drawOrbs(orbs, t) }
-
-private fun DrawScope.drawOrbs(orbs: SyraOrbs, t: Float) {
+/**
+ * Syra: auran bakom menyn och kategorierna, som scenen bakom sidorna
+ * (syra.agsl). Nästan svart, med ett limegult sken som faller in snett
+ * uppifrån och andas sakta, och damm som stiger sakta i ljuset och glimmar.
+ * Utanför skenet syns dammet knappt. [t]: sekunder.
+ */
+internal fun DrawScope.drawSyraAura(t: Float) = clipRect {
+    val w = size.width
+    val h = size.height
     drawRect(SYRA_NIGHT)
-    // Ett svagt sken i djupet, nere till vänster.
+    // Ett svagt mörkgrönt dis högst upp, där ljuset kommer in.
     drawRect(
         Brush.radialGradient(
-            listOf(SYRA_DEEP.copy(alpha = 0.32f), Color.Transparent),
-            center = Offset(size.width * 0.15f, size.height * 1.02f),
-            radius = max(size.width, size.height) * 0.75f,
+            0f to SYRA_DEEP.copy(alpha = 0.7f),
+            1f to Color.Transparent,
+            center = Offset(w * 0.35f, -h * 0.05f),
+            radius = max(w, h) * 0.75f,
         ),
     )
-    val h = orbs.height
-    orbs.items.forEachIndexed { k, item ->
-        val i = k.toFloat()
-        val dx = sin(t * 0.11f + i * 1.7f) * 0.012f * h
-        val dy = -sin(t * 0.083f + i * 2.9f) * 0.012f * h
-        translate(dx, dy) {
-            drawCircle(item.shade, radius = orbs.shadeRadius(item), center = item.center)
-            // Klotet täcker det bakom, men inte helt: linjerna bakom lyser igenom svagt.
-            drawCircle(item.body, radius = item.radius, center = item.center, alpha = 0.9f)
-            val r = item.radius
-            val c = item.center
-            rotate(-degrees(rimDir(i, t)), pivot = c) {
-                // Innanför kanten där ljuset faller: ett mjukt sken, som ljus som sprids i glaset.
-                drawCircle(item.rim, radius = r - 0.012f * h, center = c, style = Stroke(0.024f * h), alpha = 0.07f)
-                drawCircle(item.rim, radius = r - orbs.glowIn, center = c, style = Stroke(orbs.glowIn * 2f), alpha = 0.24f)
-                drawCircle(item.rim, radius = r + orbs.glowOut, center = c, style = Stroke(orbs.glowOut * 2f), alpha = 0.09f)
-                drawCircle(item.rim, radius = r, center = c, style = Stroke(orbs.line))
-            }
-            // Ljus som vandrar längs kanten, åt olika håll på olika klot.
-            val speed = if (k == 1 || k == 3) -0.23f else 0.19f
-            val head = -degrees(t * speed + i * 1.9f)
-            val moving = Stroke(orbs.line * 1.4f, cap = StrokeCap.Round)
-            if (speed > 0f) {
-                // Moturs: svansen ligger medurs om huvudet.
-                rotate(head, pivot = c) {
-                    drawArc(item.lead, 0f, COMET_DEG, false, topLeft = c - Offset(r, r), size = Size(2f * r, 2f * r), style = moving, alpha = 0.85f)
-                }
-            } else {
-                rotate(head - COMET_DEG, pivot = c) {
-                    drawArc(item.trail, 0f, COMET_DEG, false, topLeft = c - Offset(r, r), size = Size(2f * r, 2f * r), style = moving, alpha = 0.85f)
-                }
-            }
-            // Var fjortonde sekund: ett ljus springer ett varv runt kanten, ett klot i taget.
-            val tt = (t % LAP_EVERY_S) - LAP_STAGGER_S * i
-            if (tt > 0f && tt < LAP_RUN_S * 1.45f) {
-                val g = tt / LAP_RUN_S
-                val start = -degrees(rimDir(i, t) + 1.2f)
-                val swept = min(g, 1f) * 360f
-                val lapHead = start - swept
-                val fade = 1f - smooth(1f, 1.45f, g)
-                val tail = min(swept, LAP_TAIL_DEG)
-                if (fade > 0.01f && tail > 0.5f) {
-                    rotate(lapHead, pivot = c) {
-                        drawArc(item.lap, 0f, tail, false, topLeft = c - Offset(r, r), size = Size(2f * r, 2f * r), style = Stroke(orbs.glowIn * 2.2f), alpha = 0.25f * fade)
-                        drawArc(item.lap, 0f, tail, false, topLeft = c - Offset(r, r), size = Size(2f * r, 2f * r), style = Stroke(orbs.line * 1.6f, cap = StrokeCap.Round), alpha = fade)
-                    }
-                }
-            }
-        }
+    val breathe = 0.82f + 0.18f * sin(t * 0.35f)
+    val from = Offset(w * AURA_FROM, -h * 0.06f)
+    val beam = w * 0.95f
+    withTransform({ rotate(-AURA_ANGLE, from) }) {
+        drawRect(
+            Brush.horizontalGradient(
+                0f to Color.Transparent,
+                0.5f to SYRA_LIME.copy(alpha = 0.085f * breathe),
+                1f to Color.Transparent,
+                startX = from.x - beam / 2f,
+                endX = from.x + beam / 2f,
+            ),
+            topLeft = Offset(from.x - beam / 2f, from.y),
+            size = Size(beam, h * 1.5f),
+        )
+    }
+    // Skenet tonar ut nedåt.
+    drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.45f to SYRA_NIGHT.copy(alpha = 0.3f), 1f to SYRA_NIGHT.copy(alpha = 0.85f)))
+    // Dammet: starkast i skenet, och glimmar sakta.
+    val angle = Math.toRadians(AURA_ANGLE.toDouble())
+    val down = Offset(sin(angle).toFloat(), cos(angle).toFloat())
+    val across = Offset(down.y, -down.x)
+    val unit = 1.dp.toPx()
+    for (mote in MOTES) {
+        val rise = mote.speed * unit * t
+        val y = (mote.y * h - rise).mod(h + 20f * unit) - 10f * unit
+        val x = mote.x * w + 4f * unit * sin(t * 0.2f + mote.phase)
+        val d = Offset(x - from.x, y - from.y)
+        val u = (d.x * across.x + d.y * across.y) / (beam * 0.32f)
+        val s = (d.x * down.x + d.y * down.y) / h
+        val lit = exp(-u * u) * (1f - s * 0.75f).coerceIn(0f, 1f)
+        val glint = 0.4f + 0.6f * (0.5f + 0.5f * sin(t * mote.rate + mote.phase))
+        val alpha = mote.bright * glint * (0.12f + 0.88f * lit) * 0.75f
+        drawCircle(SYRA_DUST.copy(alpha = alpha.coerceIn(0f, 1f)), radius = mote.radius * unit, center = Offset(x, y))
     }
 }
 

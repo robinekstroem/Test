@@ -77,7 +77,7 @@ enum class LiveScene(
     /** Syra: tv:ns egen version av launcherns syra.agsl, för en bred skärm (syra.agsl bredvid scener.py). */
     SYRA(
         "Syra",
-        "Stora mörka, matta klot med tunna limegula linjer längs kanterna. Ljuset vandrar sakta runt dem, och då och då ritas alla kanter upp.",
+        "En mörk aura: tre limegula sken snett uppifrån, och damm som stiger sakta i ljuset och glimmar.",
         0x020300, 0xC8FF00, 0xF2FF3D, 0xFBFFE0, 0x1C2600,
         7.5f,
         Color(0xFFF2FFC2),
@@ -462,7 +462,7 @@ private const val SCENE_SHADE_TOP = 0.42f
 private const val SCENE_SHADE_MID = 0.18f
 private const val SCENE_SHADE_BOTTOM = 0.28f
 
-/** Syra: mörkare överallt. */
-private const val SYRA_SHADE_TOP = 0.6f
-private const val SYRA_SHADE_MID = 0.4f
-private const val SYRA_SHADE_BOTTOM = 0.52f
+/** Syra: auran är redan mörk; en lätt slöja, så att skenen och dammet syns. */
+private const val SYRA_SHADE_TOP = 0.25f
+private const val SYRA_SHADE_MID = 0.1f
+private const val SYRA_SHADE_BOTTOM = 0.25f
