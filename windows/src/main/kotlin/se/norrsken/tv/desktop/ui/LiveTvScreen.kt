@@ -99,6 +99,16 @@ fun LiveTvScreen(state: AppState) {
             entry.enter { listState.layoutInfo.visibleItemsInfo.map { it.key } }
         }
     }
+    // Tv: tappas markeringen, eller när bilden krymper efter helskärm, hamnar den på kanalen
+    // man stod på (eller den som spelas) — inte på sökfältet eller i menyn.
+    TvFocusFallback {
+        if (channels.isEmpty()) {
+            false
+        } else {
+            enterList()
+            true
+        }
+    }
     // Kanalen rutan visar: den markerade på tv:n, den musen står på i Windows.
     // En kort paus först, så att rutan inte ritas om för varje rad man passerar.
     var activeKey by remember { mutableStateOf<String?>(null) }

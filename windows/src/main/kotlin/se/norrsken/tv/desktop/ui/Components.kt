@@ -107,6 +107,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawWithContent
@@ -484,12 +485,19 @@ fun SearchField(
 ) {
     val palette = LocalPalette.current
     val shape = RoundedCornerShape(20.dp)
+    // Tv: en tydlig kant när markeringen står i fältet, så att man ser var man är.
+    var focused by remember { mutableStateOf(false) }
+    val marked = focused && tvLayout
     Row(
         modifier
             .height(40.dp)
             .clip(shape)
             .background(palette.surfaceRaised)
-            .border(1.dp, palette.hairline, shape)
+            .border(
+                if (marked) 2.dp else 1.dp,
+                if (marked) (if (palette.syra) SYRA_LIME else palette.focus) else palette.hairline,
+                shape,
+            )
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -505,7 +513,11 @@ fun SearchField(
                 singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = palette.textPrimary),
                 cursorBrush = SolidColor(palette.focus),
-                modifier = Modifier.fillMaxWidth(),
+                keyboardOptions = KeyboardOptions(showKeyboardOnFocus = !tvLayout),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { focused = it.isFocused }
+                    .keyboardOnOk(),
             )
         }
         if (value.isNotEmpty()) {
@@ -554,16 +566,35 @@ fun LabeledField(
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().keyboardOnOk(),
         enabled = enabled,
         label = { Text(label) },
         placeholder = placeholder?.let { hint -> { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         singleLine = true,
         visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
-        keyboardOptions = if (password) KeyboardOptions(keyboardType = KeyboardType.Password) else KeyboardOptions.Default,
+        keyboardOptions = KeyboardOptions(
+            keyboardType = if (password) KeyboardType.Password else KeyboardType.Text,
+            showKeyboardOnFocus = !tvLayout,
+        ),
         colors = fieldColors(),
         textStyle = MaterialTheme.typography.bodyLarge,
     )
+}
+
+/**
+ * Tv: tangentbordet kommer först när man trycker OK i ett textfält, inte bara
+ * för att markeringen hamnar där, till exempel med pil upp högst upp i en
+ * lista med kanaler. Hör ihop med showKeyboardOnFocus = false i fältet.
+ */
+@Composable
+private fun Modifier.keyboardOnOk(): Modifier {
+    if (!tvLayout) return this
+    val keyboard = LocalSoftwareKeyboardController.current
+    return onPreviewKeyEvent { event ->
+        val ok = event.key == Key.DirectionCenter || event.key == Key.Enter || event.key == Key.NumPadEnter
+        if (ok && event.type == KeyEventType.KeyDown) keyboard?.show()
+        ok
+    }
 }
 
 @Composable
