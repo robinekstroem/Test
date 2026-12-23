@@ -69,6 +69,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import se.norrsken.tv.desktop.AppState
+import se.norrsken.tv.desktop.data.Bakgrund
 import se.norrsken.tv.desktop.data.FootballMatch
 import se.norrsken.tv.desktop.data.Genre
 import se.norrsken.tv.desktop.data.GenreIndex
@@ -196,7 +197,10 @@ fun HomeScreen(state: AppState) {
         }
         // Ett fel här ska synas på startsidan, inte stänga appen.
         try {
-            val built = withContext(Dispatchers.Default) { buildCatalog(library, tmdb, facts, versions, trending, newSince, hiddenGroups) }
+            // Första gången så fort det går; sedan i bakgrunden, så att menyerna går före.
+            val built = withContext(if (value == null) Dispatchers.Default else Bakgrund.jobb) {
+                buildCatalog(library, tmdb, facts, versions, trending, newSince, hiddenGroups)
+            }
             value = built
             lastCatalog = built
             lastCatalogInputs = inputs

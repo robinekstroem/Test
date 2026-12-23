@@ -476,6 +476,8 @@ private fun AboutPage(state: AppState) {
         TvFocusBox {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 InfoRow("Version", System.getProperty("tv.version") ?: "Utvecklingsversion")
+                // Hur fort den här starten gick: går att ta ett foto av och skicka.
+                state.startSummary?.let { InfoRow("Start", it) }
                 state.factsProgress?.let { (done, total) ->
                     InfoRow(
                         "Filmgenrer",

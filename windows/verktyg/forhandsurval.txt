@@ -1,1 +1,3 @@
 # Förhandsbilderna att rita, en per rad. Tom: alla.
+hem-syra
+sok-syra

@@ -2,8 +2,17 @@ package se.norrsken.tv.desktop.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -81,7 +90,16 @@ object TitleCleaner {
     private val bareYear = Regex("""[\s\-–|]+(?:19|20)\d{2}\s*$""")
     private val spaces = Regex("""\s{2,}""")
 
-    fun searchTitle(name: String): Pair<String, Int?> {
+    /**
+     * Rensade namn, ett per namn i biblioteket: samma namn rensas annars på
+     * flera ställen vid varje start (startsidan, versionerna, TMDB, genrerna),
+     * och rensningen är det tyngsta i dem.
+     */
+    private val cleaned = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Int?>>()
+
+    fun searchTitle(name: String): Pair<String, Int?> = cleaned[name] ?: clean(name).also { cleaned[name] = it }
+
+    private fun clean(name: String): Pair<String, Int?> {
         val withoutQuality = emptyBrackets.replace(language.replace(quality.replace(name, " "), " "), " ")
         val year = titleYear(withoutQuality.trim())
         var title = bracketed.replace(withoutQuality, " ")
@@ -805,15 +823,76 @@ class TmdbExtrasStore {
     }
 }
 
-/** Det som hämtats från TMDB, per rensad titel och år. Missar prövas igen efter en månad. */
+/**
+ * Det som hämtats från TMDB, per rensad titel och år. Missar prövas igen efter en månad.
+ *
+ * Sparas som en egen binär fil (tmdb.bin), som läses och skrivs i ett svep:
+ * med tiotusentals titlar tog JSON flera sekunder att läsa vid start på
+ * Shield, och att skriva den medan TMDB gicks igenom gjorde appen seg.
+ * Den gamla tmdb.json läses en gång om den binära inte finns, och tas bort
+ * när den binära sparats.
+ */
 class TmdbStore {
-    private val file: File get() = File(AppDirs.cache, "tmdb.json")
+    private val file: File get() = File(AppDirs.cache, "tmdb.bin")
+    private val oldFile: File get() = File(AppDirs.cache, "tmdb.json")
+
+    /** Senast lästes den gamla JSON-filen: spara om, binärt, när det passar. */
+    @Volatile
+    var fromOldFile = false
+        private set
 
     fun load(): Map<String, TmdbFacts> = runCatching {
-        val current = file
-        if (!current.isFile) return emptyMap()
-        val o = JSONObject(current.readText(Charsets.UTF_8))
         val stale = System.currentTimeMillis() - 30L * 24 * 60 * 60 * 1000
+        val current = file
+        if (current.isFile) readBinary(current, stale)?.let { return it }
+        loadOld(stale)
+    }.getOrDefault(emptyMap())
+
+    /** Inte hittad: söks om efter en månad, eller direkt när sökningen blivit bättre. */
+    private fun keep(facts: TmdbFacts, stale: Long): Boolean =
+        facts.found || (facts.checkedUtc >= stale && facts.matcher >= TmdbClient.NOT_FOUND_MATCHER)
+
+    private fun readBinary(source: File, stale: Long): Map<String, TmdbFacts>? = runCatching {
+        DataInputStream(BufferedInputStream(FileInputStream(source), 1 shl 16)).use { input ->
+            if (input.readInt() != MAGIC || input.readInt() != FORMAT) return@use null
+            val count = input.readInt()
+            if (count < 0 || count > MAX_ITEMS) return@use null
+            val result = HashMap<String, TmdbFacts>(count * 2)
+            repeat(count) {
+                val key = input.readStr() ?: ""
+                val id = input.readInt()
+                val checked = input.readLong()
+                val matcher = input.readInt()
+                val facts = if (id > 0) {
+                    TmdbFacts(
+                        id = id,
+                        genres = input.readStr() ?: "",
+                        rating = input.readDouble().takeUnless { it.isNaN() },
+                        votes = input.readInt(),
+                        popularity = input.readDouble(),
+                        overview = input.readStr(),
+                        poster = input.readStr(),
+                        backdrop = input.readStr(),
+                        year = input.readInt().takeIf { it != NONE },
+                        checkedUtc = checked,
+                        matcher = matcher,
+                        sure = input.readBoolean(),
+                    )
+                } else {
+                    TmdbFacts(id = id, checkedUtc = checked, matcher = matcher)
+                }
+                if (keep(facts, stale)) result[key] = facts
+            }
+            result
+        }
+    }.getOrNull()
+
+    /** Den gamla JSON-filen, från versioner före den binära. */
+    private fun loadOld(stale: Long): Map<String, TmdbFacts> {
+        val current = oldFile
+        if (!current.isFile) return emptyMap()
+        fromOldFile = true
+        val o = JSONObject(current.readText(Charsets.UTF_8))
         val result = HashMap<String, TmdbFacts>(o.length() * 2)
         for (key in o.keys()) {
             val e = o.optJSONObject(key) ?: continue
@@ -831,36 +910,75 @@ class TmdbStore {
                 matcher = e.optInt("m", 0),
                 sure = e.optInt("s", 0) == 1,
             )
-            // Inte hittad: söks om efter en månad, eller direkt när sökningen blivit bättre.
-            if (!facts.found && (facts.checkedUtc < stale || facts.matcher < TmdbClient.NOT_FOUND_MATCHER)) continue
-            result[key] = facts
+            if (keep(facts, stale)) result[key] = facts
         }
-        result
-    }.getOrDefault(emptyMap())
+        return result
+    }
 
     fun save(facts: Map<String, TmdbFacts>) {
         runCatching {
-            val o = JSONObject()
-            for ((key, f) in facts) {
-                val e = JSONObject().put("i", f.id).put("t", f.checkedUtc).put("m", f.matcher)
-                if (f.found) {
-                    // Genrerna är en vanlig text ("Drama, Komedi"). Förr stod JSONArray(...) här,
-                    // som försöker tolka texten som JSON och kastar: då sparades ingenting alls.
-                    e.put("g", f.genres).put("v", f.votes).put("p", f.popularity)
-                    f.rating?.let { e.put("r", it) }
-                    f.overview?.let { e.put("o", it) }
-                    f.poster?.let { e.put("ps", it) }
-                    f.backdrop?.let { e.put("b", it) }
-                    f.year?.let { e.put("y", it) }
-                    if (f.sure) e.put("s", 1)
+            val target = file
+            target.parentFile?.mkdirs()
+            val temp = File(target.parentFile, target.name + ".tmp")
+            DataOutputStream(BufferedOutputStream(FileOutputStream(temp), 1 shl 16)).use { out ->
+                out.writeInt(MAGIC)
+                out.writeInt(FORMAT)
+                out.writeInt(facts.size)
+                for ((key, f) in facts) {
+                    out.writeStr(key)
+                    out.writeInt(f.id)
+                    out.writeLong(f.checkedUtc)
+                    out.writeInt(f.matcher)
+                    if (f.id > 0) {
+                        out.writeStr(f.genres)
+                        out.writeDouble(f.rating ?: Double.NaN)
+                        out.writeInt(f.votes)
+                        out.writeDouble(f.popularity)
+                        out.writeStr(f.overview)
+                        out.writeStr(f.poster)
+                        out.writeStr(f.backdrop)
+                        out.writeInt(f.year ?: NONE)
+                        out.writeBoolean(f.sure)
+                    }
                 }
-                o.put(key, e)
             }
-            writeFileSafely(file, o.toString().toByteArray(Charsets.UTF_8))
+            try {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: AtomicMoveNotSupportedException) {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            // Den gamla behövs inte längre.
+            oldFile.delete()
+            fromOldFile = false
         }
+    }
+
+    private fun DataOutputStream.writeStr(value: String?) {
+        if (value == null) {
+            writeInt(-1)
+            return
+        }
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        writeInt(bytes.size)
+        write(bytes)
+    }
+
+    private fun DataInputStream.readStr(): String? {
+        val size = readInt()
+        if (size < 0) return null
+        if (size > 1 shl 20) throw IOException("Trasig fil")
+        val bytes = ByteArray(size)
+        readFully(bytes)
+        return String(bytes, Charsets.UTF_8)
     }
 
     companion object {
         fun keyOf(kind: String, title: String, year: Int?): String = "$kind|${TitleCleaner.normalize(title)}|${year ?: ""}"
+
+        private const val MAGIC = 0x4E544D31 // "NTM1"
+        // Höjs när formatet ändras: en fil i gammalt format läses inte (och TMDB söks om).
+        private const val FORMAT = 1
+        private const val NONE = Int.MIN_VALUE
+        private const val MAX_ITEMS = 5_000_000
     }
 }

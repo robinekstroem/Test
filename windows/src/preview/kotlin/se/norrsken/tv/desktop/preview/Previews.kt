@@ -132,6 +132,8 @@ fun main(args: Array<String>) {
         }
     }.getOrElse { println("Swing-tråden svarar inte: $it"); false }
     println("Swing-tråden: $mainWorks. Mappar: ${se.norrsken.tv.desktop.data.AppDirs.config} och ${se.norrsken.tv.desktop.data.AppDirs.cache}")
+    // Starten mätt och kontrollerad, med ett påhittat bibliotek i full storlek.
+    if (System.getenv("TV_KONTROLLER") != "nej") runChecks()
     val state = AppState()
     // Brasan: ingen hämtning av filmen här, bara bilden ur den.
     state.fireDownloadAllowed = false

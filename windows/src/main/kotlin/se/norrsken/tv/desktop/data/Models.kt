@@ -47,8 +47,14 @@ data class LiveChannel(
     val url: String?,
     val streamId: Int?,
 ) {
-    /** Namnet som sökningen jämför med ([SearchText.fold]). */
-    val searchKey: String = SearchText.fold(name)
+    /**
+     * Namnet som sökningen jämför med ([SearchText.fold]). Räknas fram första
+     * gången det behövs (oftast i bakgrunden efter starten), inte när
+     * biblioteket läses: då går starten fortare.
+     */
+    private var folded: String? = null
+    val searchKey: String
+        get() = folded ?: SearchText.fold(name).also { folded = it }
 }
 
 data class Movie(
@@ -62,20 +68,64 @@ data class Movie(
     val addedUtc: Long,
     val extension: String,
 ) {
-    /** Namnet som sökningen jämför med ([SearchText.fold]). */
-    val searchKey: String = SearchText.fold(name)
+    /**
+     * Namnet som sökningen jämför med ([SearchText.fold]). Räknas fram första
+     * gången det behövs (oftast i bakgrunden efter starten), inte när
+     * biblioteket läses: då går starten fortare.
+     */
+    private var folded: String? = null
+    val searchKey: String
+        get() = folded ?: SearchText.fold(name).also { folded = it }
 
-    /** Årtalet ur namnet, där leverantören satt ett: "Dune: Part Two (2024)". */
-    val year: Int? = titleYear(name)
+    private var yearCache: Int = YEAR_UNKNOWN
+
+    /** Årtalet ur namnet, där leverantören satt ett: "Dune: Part Two (2024)". Räknas första gången. */
+    val year: Int?
+        get() {
+            var y = yearCache
+            if (y == YEAR_UNKNOWN) {
+                y = titleYear(name) ?: YEAR_NONE
+                yearCache = y
+            }
+            return if (y == YEAR_NONE) null else y
+        }
 }
 
-private val trailingYear = Regex("""(?:^|[\s(\[\-–|])((?:19|20)\d{2})[)\]]?\s*$""")
+private const val YEAR_UNKNOWN = Int.MIN_VALUE
+private const val YEAR_NONE = Int.MIN_VALUE + 1
 
+/** Senaste året som räknas som ett årtal i ett namn: nästa år ("Blade Runner 2049" är ingen framtidsfilm). */
+private val latestYear = java.time.Year.now().value + 1
+
+/**
+ * Årtalet sist i namnet: "Dune (2024)", "Dune [2024]", "Dune - 2024", "Dune 2024".
+ * Fyra siffror som börjar med 19 eller 20, efter början, ett mellanslag eller
+ * något av ( [ - – |, och bara en hake och mellanslag efter. Utan reguljära
+ * uttryck: det körs för varje film.
+ */
 internal fun titleYear(name: String): Int? {
-    val year = trailingYear.find(name)?.groupValues?.get(1)?.toIntOrNull() ?: return null
-    // "Blade Runner 2049" är ingen framtidsfilm.
-    return year.takeIf { it <= java.time.Year.now().value + 1 }
+    var end = name.length
+    while (end > 0 && isRegexSpace(name[end - 1])) end--
+    if (end > 0 && (name[end - 1] == ')' || name[end - 1] == ']')) end--
+    val start = end - 4
+    if (start < 0) return null
+    val c0 = name[start]
+    val c1 = name[start + 1]
+    if (!((c0 == '1' && c1 == '9') || (c0 == '2' && c1 == '0'))) return null
+    val c2 = name[start + 2]
+    val c3 = name[start + 3]
+    if (c2 !in '0'..'9' || c3 !in '0'..'9') return null
+    if (start > 0) {
+        val before = name[start - 1]
+        if (!(isRegexSpace(before) || before == '(' || before == '[' || before == '-' || before == '–' || before == '|')) return null
+    }
+    val year = (c0 - '0') * 1000 + (c1 - '0') * 100 + (c2 - '0') * 10 + (c3 - '0')
+    return year.takeIf { it <= latestYear }
 }
+
+/** Som \s i ett reguljärt uttryck: mellanslag, tabb, radbrytningar. */
+private fun isRegexSpace(c: Char): Boolean =
+    c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\u000B' || c == '\u000C'
 
 data class Series(
     val key: String,
@@ -94,8 +144,14 @@ data class Series(
     /** När leverantören senast ändrade serien. 0: okänt. */
     val addedUtc: Long = 0L,
 ) {
-    /** Namnet som sökningen jämför med ([SearchText.fold]). */
-    val searchKey: String = SearchText.fold(name)
+    /**
+     * Namnet som sökningen jämför med ([SearchText.fold]). Räknas fram första
+     * gången det behövs (oftast i bakgrunden efter starten), inte när
+     * biblioteket läses: då går starten fortare.
+     */
+    private var folded: String? = null
+    val searchKey: String
+        get() = folded ?: SearchText.fold(name).also { folded = it }
 
     val year: String?
         get() = releaseDate?.take(4)?.takeIf { it.length == 4 && it.all { c -> c.isDigit() } }

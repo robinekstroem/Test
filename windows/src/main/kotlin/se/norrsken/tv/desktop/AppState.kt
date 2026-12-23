@@ -1,5 +1,6 @@
 package se.norrsken.tv.desktop
 
+import se.norrsken.tv.desktop.data.Bakgrund
 import se.norrsken.tv.desktop.data.SearchQuery
 import se.norrsken.tv.desktop.data.SearchText
 import se.norrsken.tv.desktop.data.VersionIndex
@@ -160,6 +161,10 @@ enum class SortOrder(val label: String) {
 private const val HOUR = 3_600_000L
 /** Så länge de tunga bakgrundsjobben som längst väntar på att startsidan ska bli klar. */
 private const val STARTUP_GRACE_MS = 12_000L
+/** Så länge efter att startsidan fått sina rader väntar TMDB, genrerna och hämtningarna. */
+private const val CALM_AFTER_HOME_MS = 6_000L
+/** Så länge ska fjärrkontrollen ha legat stilla innan allt hämtas på nytt av sig självt. */
+private const val FULL_REFRESH_IDLE_MS = 60_000L
 /**
  * Kanallistan och tablån hämtas av sig själva en gång per dygn — annars bara
  * med Uppdatera och Hämta tablån nu. Vid start räcker 20 timmar, så att den
@@ -739,6 +744,34 @@ class AppState {
     private var playerCreation: Deferred<VideoPlayer?>? = null
     private var lastLaunch: Pair<NowPlaying, suspend () -> String?>? = null
 
+    // --- Starten, i tal (Om appen) ----------------------------------------------------
+
+    /** När appen startade (det här objektet skapades). */
+    private val bornAt = System.currentTimeMillis()
+
+    /** Så lång tid det tog att läsa biblioteket från disken vid den här starten; -1: inte än. */
+    private var libraryReadMs = -1L
+
+    /** Så lång tid det tog att läsa det som hämtats från TMDB; -1: inte än. */
+    private var tmdbReadMs = -1L
+
+    /** Startsidan hade sina rader så här länge efter starten; -1: inte än. */
+    var homeReadyMs by mutableStateOf(-1L)
+        private set
+
+    /** Starten i ord, till Om appen. Null: inte klar än. */
+    val startSummary: String?
+        get() {
+            val home = homeReadyMs
+            if (home < 0) return null
+            fun s(ms: Long) = String.format(SWEDISH, "%.1f s", ms / 1000.0)
+            val parts = listOfNotNull(
+                libraryReadMs.takeIf { it >= 0 }?.let { "biblioteket lästes på ${s(it)}" },
+                tmdbReadMs.takeIf { it >= 0 }?.let { "TMDB på ${s(it)}" },
+            )
+            return "Startsidan var klar efter ${s(home)}" + if (parts.isEmpty()) "." else " (" + parts.joinToString(", ") + ")."
+        }
+
     init {
         scope.launch { loadFromDisk() }
         scope.launch { footballBackground() }
@@ -758,6 +791,7 @@ class AppState {
     }
 
     private suspend fun loadFromDisk() {
+        val readStart = System.currentTimeMillis()
         val loaded = withContext(Dispatchers.IO) {
             val savedSources = storage.loadSources()
             // Källornas bibliotek läses samtidigt: med flera källor går starten fortare.
@@ -768,6 +802,7 @@ class AppState {
             }
             Triple(savedSources, saved.first, saved.second)
         }
+        libraryReadMs = System.currentTimeMillis() - readStart
         sources = loaded.first
         loaded.second.forEach { (id, content) -> contents[id] = content }
         volume = loaded.third.volume
@@ -814,7 +849,10 @@ class AppState {
         // Det som syns först (Fortsätt titta, Min lista) läses först; resten läses
         // samtidigt och fylls i när det är klart.
         val factsLoad = scope.async(Dispatchers.IO) { factsStore.load() }
-        val tmdbLoad = scope.async(Dispatchers.IO) { tmdbStore.load() }
+        val tmdbLoad = scope.async(Dispatchers.IO) {
+            val start = System.currentTimeMillis()
+            tmdbStore.load().also { tmdbReadMs = System.currentTimeMillis() - start }
+        }
         val extrasLoad = scope.async(Dispatchers.IO) { extrasStore.load() }
         val marksLoad = scope.async(Dispatchers.IO) { marksStore.load() }
         val watchedLoad = scope.async(Dispatchers.IO) { watchedStore.load() }
@@ -824,6 +862,14 @@ class AppState {
         myList = withContext(Dispatchers.IO) { myListStore.load() }
         movieFacts = factsLoad.await()
         tmdbFacts = tmdbLoad.await()
+        // Lästes den gamla JSON-filen sparas allt om i den nya, snabbare, när starten är över.
+        if (tmdbStore.fromOldFile) {
+            scope.launch {
+                afterStartup()
+                val snapshot = tmdbFacts
+                withContext(Dispatchers.IO) { tmdbSaving.withLock { tmdbStore.save(snapshot) } }
+            }
+        }
         val extras = extrasLoad.await()
         tmdbLogos = extras.logos
         trending = extras.trending
@@ -841,7 +887,7 @@ class AppState {
         scope.launch {
             // Finns en sparad vägg visar starten den; då behöver inget räknas nu.
             if (withContext(Dispatchers.IO) { IntroReelStore.load().size } >= INTRO_REEL_MIN) return@launch
-            val reel = withContext(Dispatchers.Default) { runCatching { computeIntroReel() }.getOrDefault(emptyList()) }
+            val reel = withContext(Bakgrund.jobb) { runCatching { computeIntroReel() }.getOrDefault(emptyList()) }
             if (reel.isNotEmpty()) introReel = reel
         }
         seriesMarks = marksLoad.await()
@@ -863,8 +909,11 @@ class AppState {
         // gått ett dygn, när startsidan har fått sina rader: det tunga ska inte
         // göra starten seg.
         scope.launch {
-            afterStartup()
+            // Tablån från disken så fort startsidan är klar (Live TV vill ha den);
+            // hämtningarna först när starten lagt sig.
+            afterHomeReady()
             loadGuides()
+            afterStartup()
             refreshChannelsAndGuide()
         }
 
@@ -901,6 +950,20 @@ class AppState {
     }
 
     fun markHomeReady() {
+        if (!homeReady.isCompleted) {
+            homeReadyMs = System.currentTimeMillis() - bornAt
+            calmUntil = System.currentTimeMillis() + CALM_AFTER_HOME_MS
+            // Sökningens nycklar räknas i förväg, i lugn och ro: den första sökningen går direkt.
+            scope.launch {
+                afterStartup()
+                val lib = library
+                withContext(Bakgrund.jobb) {
+                    for (m in lib.movies) m.searchKey
+                    for (s in lib.series) s.searchKey
+                    for (c in lib.channels) c.searchKey
+                }
+            }
+        }
         homeReady.complete(Unit)
         homeShown = true
         // En stund senare, när filmserierna och det som trendar finns: filmväggen
@@ -909,7 +972,7 @@ class AppState {
             introReelSaving = true
             scope.launch {
                 delay(INTRO_REEL_SAVE_DELAY_MS)
-                val reel = withContext(Dispatchers.Default) { runCatching { computeIntroReel() }.getOrDefault(emptyList()) }
+                val reel = withContext(Bakgrund.jobb) { runCatching { computeIntroReel() }.getOrDefault(emptyList()) }
                 if (reel.size >= INTRO_REEL_MIN) withContext(Dispatchers.IO) { IntroReelStore.save(reel) }
             }
         }
@@ -992,10 +1055,24 @@ class AppState {
         return result
     }
 
-    /** Väntar tills startsidan är klar, eller som längst [STARTUP_GRACE_MS]: starten går först. */
+    /**
+     * Väntar tills startsidan är klar, eller som längst [STARTUP_GRACE_MS],
+     * och sedan en stund till ([CALM_AFTER_HOME_MS]): de första stegen i appen
+     * ska gå lätt, inte trängas med TMDB, genrerna och hämtningarna.
+     */
     private suspend fun afterStartup() {
+        afterHomeReady()
+        val rest = calmUntil - System.currentTimeMillis()
+        if (rest > 0) delay(rest)
+    }
+
+    /** Väntar tills startsidan är klar, eller som längst [STARTUP_GRACE_MS]. */
+    private suspend fun afterHomeReady() {
         withTimeoutOrNull(STARTUP_GRACE_MS) { homeReady.await() }
     }
+
+    /** Fram till dess väntar det tunga efter starten (se [afterStartup]). */
+    private var calmUntil = 0L
 
     private fun rebuildLibrary() {
         val merged = Library.merge(sources.mapNotNull { contents[it.id] })
@@ -1154,13 +1231,13 @@ class AppState {
             val lib = library
             val index = versions
             val choices = disneyChoices
-            disney = withContext(Dispatchers.Default) { DisneyIndex.build(lib, index, choices) }
-            collections = withContext(Dispatchers.Default) {
+            disney = withContext(Bakgrund.jobb) { DisneyIndex.build(lib, index, choices) }
+            collections = withContext(Bakgrund.jobb) {
                 CollectionIndex.build(lib, index, tmdbIdOf = { tmdbFor(it)?.id }, filmTmdbId = { collectionTmdbId(it) })
             }
             val films = christmasFilms
             val shows = christmasShows
-            jul = withContext(Dispatchers.Default) {
+            jul = withContext(Bakgrund.jobb) {
                 JulIndex.build(lib, index, films, shows, { tmdbFor(it)?.id }, { tmdbFor(it)?.id })
             }
             // Filmerna man saknar i samlingarna: omslagen hämtas, en gång per film.
@@ -1322,7 +1399,7 @@ class AppState {
                 val tmdb = tmdbFacts
                 val names = sources.associate { it.id to it.name }
                 val filter = LibraryFilter(hideForeign, hiddenGroups)
-                versions = withContext(Dispatchers.Default) { VersionIndex.build(lib, tmdb, names, filter) }
+                versions = withContext(Bakgrund.jobb) { VersionIndex.build(lib, tmdb, names, filter) }
                 if (versionsDirty) delay(VERSIONS_PAUSE_MS)
             }
             scheduleDisney()
@@ -1989,7 +2066,7 @@ class AppState {
         val known = tmdbFacts
         collectionCoversJob = scope.launch {
             afterStartup()
-            val wanted = withContext(Dispatchers.Default) {
+            val wanted = withContext(Bakgrund.jobb) {
                 val shown = index.present()
                 val list = ArrayList<FranchiseFilm>()
                 fun add(franchise: Franchise) {
@@ -3413,6 +3490,10 @@ class AppState {
     private fun refreshStaleSources(maxAgeMs: Long) {
         val hours = autoRefresh.hours ?: return
         if (watching) return
+        // Allt på nytt tar kraft en stund (hämta, läsa in, spara): bara när
+        // fjärrkontrollen legat stilla en minut, inte medan man precis startat
+        // appen och bläddrar. Annars nästa gång det kollas (var tionde minut).
+        if (System.currentTimeMillis() - lastInputAt < FULL_REFRESH_IDLE_MS) return
         val interval = hours * HOUR
         val age = if (maxAgeMs < DAILY_MS) interval * 5 / 6 else interval
         val now = System.currentTimeMillis()
@@ -3473,7 +3554,7 @@ class AppState {
                 // Under tiden kan hela listan ha hämtats: då gäller den.
                 if (importingId == source.id || channelsJob?.isActive == true) continue
                 val current = contents[source.id] ?: continue
-                val merged = withContext(Dispatchers.Default) { replaceGroups(source.id, current.channels, fresh.channels) } ?: continue
+                val merged = withContext(Bakgrund.jobb) { replaceGroups(source.id, current.channels, fresh.channels) } ?: continue
                 contents[source.id] = SourceContent(
                     channels = merged,
                     movies = current.movies,
@@ -4446,7 +4527,7 @@ class AppState {
         val guidesNow = HashMap(guides)
         guideBuild?.cancel()
         guideBuild = scope.launch {
-            guide = withContext(Dispatchers.Default) { GuideIndex.build(sourcesNow, contentsNow, guidesNow) }
+            guide = withContext(Bakgrund.jobb) { GuideIndex.build(sourcesNow, contentsNow, guidesNow) }
         }
     }
 
@@ -4810,7 +4891,7 @@ class AppState {
         val matched = tmdbFacts
         factsJob = scope.launch {
             afterStartup()
-            val wanted = withContext(Dispatchers.Default) {
+            val wanted = withContext(Bakgrund.jobb) {
                 movies
                     .filter { it.sourceId in xtreamSources }
                     .filter { movie ->
@@ -5006,7 +5087,7 @@ class AppState {
             afterStartup()
             // [retryCovers]: titlarna utan eget omslag, som TMDB inte gav något omslag förra gången.
             val withoutArt = HashSet<String>()
-            val wanted: List<Triple<String, String, Int?>> = withContext(Dispatchers.Default) {
+            val wanted: List<Triple<String, String, Int?>> = withContext(Bakgrund.jobb) {
                 // Titlar utan eget omslag först: för dem är TMDB enda chansen till en bild.
                 val movieTitles = movies
                     .sortedWith(compareBy<Movie> { if (hasOwnArt(it.poster)) 1 else 0 }.thenByDescending { it.rating ?: -1.0 })
@@ -5047,7 +5128,7 @@ class AppState {
             val known = tmdbFacts
             // Nya titlar först. Sedan de som hittades med en äldre sökning: de kontrolleras en gång
             // till, och ger den nya sökningen ingenting behålls det gamla svaret, så inget går förlorat.
-            val (missing, outdated) = withContext(Dispatchers.Default) {
+            val (missing, outdated) = withContext(Bakgrund.jobb) {
                 val keyed = wanted.map { it to TmdbStore.keyOf(it.first, it.second, it.third) }
                 val unseen = keyed.filter { (_, key) -> key !in known }.map { it.first }
                 val older = keyed.filter { (_, key) ->

@@ -10,36 +10,62 @@ import kotlin.math.min
  * mellanslag. "Amélie (2001) [SE]" blir "amelie 2001 se".
  */
 object SearchText {
+    /**
+     * Latinska bokstäver (under U+0250) utan accent, räknade en gång: "é" → "e",
+     * "Å" → "a", "ø" → "o", "æ" → "ae", "ß" → "ss". Tom: inget som söks på.
+     */
+    private val latin: Array<String> = Array(LATIN_END) { code -> slowFold(code.toChar().toString()) }
+
+    /** Övriga tecken (grekiska, kyrilliska …), räknade första gången de syns. */
+    private val others = java.util.concurrent.ConcurrentHashMap<Char, String>()
+
     fun fold(text: String): String {
         if (text.isEmpty()) return ""
-        val decomposed = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
-        val out = StringBuilder(decomposed.length)
+        val out = StringBuilder(text.length)
         var space = true
-        for (ch in decomposed) {
-            if (Character.getType(ch) == Character.NON_SPACING_MARK.toInt()) continue
-            val mapped = when (ch) {
-                'ø' -> "o"
-                'æ' -> "ae"
-                'œ' -> "oe"
-                'ß' -> "ss"
-                'đ' -> "d"
-                'ł' -> "l"
-                else -> null
+        for (ch in text) {
+            val code = ch.code
+            if (code < 128) {
+                // Det vanliga: engelska bokstäver och siffror, direkt.
+                when (ch) {
+                    in 'a'..'z', in '0'..'9' -> { out.append(ch); space = false }
+                    in 'A'..'Z' -> { out.append((code + 32).toChar()); space = false }
+                    else -> if (!space) { out.append(' '); space = true }
+                }
+                continue
             }
-            if (mapped != null) {
-                out.append(mapped)
-                space = false
-            } else if (ch.isLetterOrDigit()) {
-                out.append(ch)
-                space = false
-            } else if (!space) {
-                out.append(' ')
-                space = true
+            val mapped = if (code < LATIN_END) latin[code] else others.getOrPut(ch) { slowFold(ch.toString()) }
+            when {
+                mapped.isNotEmpty() -> { out.append(mapped); space = false }
+                // Ett tecken som bara lägger en accent på bokstaven före: inget mellanrum.
+                Character.getType(ch) == Character.NON_SPACING_MARK.toInt() -> Unit
+                !space -> { out.append(' '); space = true }
             }
         }
         val end = if (out.isNotEmpty() && out[out.length - 1] == ' ') out.length - 1 else out.length
         return out.substring(0, end)
     }
+
+    /** Samma sak den långsamma vägen, ett tecken i taget: till tabellerna ovan. */
+    private fun slowFold(text: String): String {
+        val decomposed = Normalizer.normalize(text.lowercase(), Normalizer.Form.NFD)
+        val out = StringBuilder(decomposed.length)
+        for (ch in decomposed) {
+            if (Character.getType(ch) == Character.NON_SPACING_MARK.toInt()) continue
+            when (ch) {
+                'ø' -> out.append('o')
+                'æ' -> out.append("ae")
+                'œ' -> out.append("oe")
+                'ß' -> out.append("ss")
+                'đ' -> out.append('d')
+                'ł' -> out.append('l')
+                else -> if (ch.isLetterOrDigit()) out.append(ch)
+            }
+        }
+        return out.toString()
+    }
+
+    private const val LATIN_END = 0x250
 }
 
 /**

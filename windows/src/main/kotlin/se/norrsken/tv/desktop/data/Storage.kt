@@ -2,6 +2,8 @@ package se.norrsken.tv.desktop.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -238,7 +240,9 @@ class Storage {
      */
     fun saveContent(sourceId: String, content: SourceContent): Boolean = runCatching {
         val raw = ByteArrayOutputStream(1 shl 20)
-        DataOutputStream(GZIPOutputStream(raw)).use { writeContent(it, content) }
+        // Med en buffert: annars går varje tal (fyra-åtta byte) en och en genom
+        // komprimeringen, och ett stort bibliotek tar flera gånger så lång tid.
+        DataOutputStream(BufferedOutputStream(GZIPOutputStream(raw, 1 shl 16), 1 shl 16)).use { writeContent(it, content) }
         val sealed = SecretBox.seal(raw.toByteArray()) ?: return false
         writeAtomically(cacheFile(sourceId), sealed)
         true
@@ -248,7 +252,9 @@ class Storage {
         val file = cacheFile(sourceId)
         if (!file.isFile) return null
         val raw = SecretBox.unseal(file.readBytes()) ?: return null
-        DataInputStream(GZIPInputStream(ByteArrayInputStream(raw))).use { readContent(it, sourceId) }
+        // Med en buffert: annars läses varje tal byte för byte ur uppackningen,
+        // vilket var det mesta av tiden det tog att läsa biblioteket vid start.
+        DataInputStream(BufferedInputStream(GZIPInputStream(ByteArrayInputStream(raw), 1 shl 16), 1 shl 16)).use { readContent(it, sourceId) }
     }.getOrNull()
 
     fun deleteContent(sourceId: String) {
