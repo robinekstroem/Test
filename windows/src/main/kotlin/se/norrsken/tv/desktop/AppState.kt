@@ -166,6 +166,9 @@ private const val STARTUP_GRACE_MS = 12_000L
  * som tittar varje kväll får dagens listor när appen startar och inte mitt i
  * kvällen. Står appen framme hela tiden gäller ett helt dygn.
  */
+/** Ingen sökning: allt. */
+private val NO_QUERY = SearchQuery("")
+
 /** Så många senaste sökningar sparas, och så många träffar visas av varje slag under Sök. */
 private const val RECENT_SEARCHES = 8
 private const val SEARCH_MAX = 40
@@ -1291,9 +1294,9 @@ class AppState {
         }
         return keys.mapNotNull { key ->
             val count = when (kind) {
-                LibraryFilter.LIVE -> personalChannels(key, "").size
-                LibraryFilter.SERIES -> personalSeries(key, "").size
-                else -> personalMovies(key, "").size
+                LibraryFilter.LIVE -> personalChannels(key, NO_QUERY).size
+                LibraryFilter.SERIES -> personalSeries(key, NO_QUERY).size
+                else -> personalMovies(key, NO_QUERY).size
             }
             if (count > 0) key to count else null
         }
