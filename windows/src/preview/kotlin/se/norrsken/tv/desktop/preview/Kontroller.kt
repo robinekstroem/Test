@@ -191,13 +191,41 @@ private fun benchLibrary() {
     }
     val loaded = DataInputStream(BufferedInputStream(GZIPInputStream(ByteArrayInputStream(bytes), 1 shl 16), 1 shl 16)).use { read.invoke(storage, it, "bench") as SourceContent }
     val library = timed("slå ihop (Library.merge)") { Library.merge(listOf(loaded)) }
+    // Var tiden går, med titelrensningen kall som vid en riktig start.
+    profile("första startsidan (utan TMDB och versioner), 3 gånger") { buildCatalog(library, emptyMap(), emptyMap(), VersionIndex.EMPTY) }
     timed("första startsidan (utan TMDB och versioner)") { buildCatalog(library, emptyMap(), emptyMap(), VersionIndex.EMPTY) }
     timed("titlarna rensade, första gången") { for (m in library.movies) TitleCleaner.searchTitle(m.name); for (s in library.series) TitleCleaner.searchTitle(s.name) }
     timed("titlarna rensade, igen (sparade)") { for (m in library.movies) TitleCleaner.searchTitle(m.name); for (s in library.series) TitleCleaner.searchTitle(s.name) }
+    profile("versionerna, första gången", rounds = 1) { VersionIndex.build(library, emptyMap(), mapOf("bench" to "Källa")) }
     val versions = timed("versionerna (VersionIndex.build)") { VersionIndex.build(library, emptyMap(), mapOf("bench" to "Källa")) }
     timed("versionerna igen") { VersionIndex.build(library, emptyMap(), mapOf("bench" to "Källa")) }
     timed("startsidan med versioner") { buildCatalog(library, emptyMap(), emptyMap(), versions) }
     timed("sökningens nycklar") { for (m in library.movies) m.searchKey; for (s in library.series) s.searchKey; for (c in library.channels) c.searchKey }
+}
+
+/** En enkel profil: var tråden står, tusen gånger i sekunden, i appens kod och överst. */
+private fun profile(label: String, rounds: Int = 3, block: () -> Unit) {
+    val own = HashMap<String, Int>()
+    val top = HashMap<String, Int>()
+    var samples = 0
+    val start = System.nanoTime()
+    val worker = Thread { repeat(rounds) { block() } }
+    worker.start()
+    while (worker.isAlive) {
+        val stack = worker.stackTrace
+        if (stack.isNotEmpty()) {
+            samples++
+            stack[0].let { top.merge("${it.className.substringAfterLast('.')}.${it.methodName}", 1, Int::plus) }
+            stack.firstOrNull { it.className.startsWith("se.norrsken") }?.let { f ->
+                own.merge("${f.className.substringAfterLast('.')}.${f.methodName}:${f.lineNumber}", 1, Int::plus)
+            }
+        }
+        Thread.sleep(1)
+    }
+    println("Profil: $label, ${(System.nanoTime() - start) / 1_000_000} ms, $samples prov")
+    if (samples == 0) return
+    own.entries.sortedByDescending { it.value }.take(14).forEach { println("   ${it.value * 100 / samples}%  ${it.key}") }
+    top.entries.sortedByDescending { it.value }.take(8).forEach { println("   överst ${it.value * 100 / samples}%  ${it.key}") }
 }
 
 // --- TMDB-filen: den nya binära, mot JSON som förut ---------------------------------
