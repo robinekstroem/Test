@@ -176,6 +176,8 @@ private fun RecentSearches(state: AppState, side: androidx.compose.ui.unit.Dp) {
                 state.recentSearches.forEach { recent ->
                     Chip(recent, selected = false, onClick = { state.searchQuery = recent })
                 }
+                // Lite avstånd: det här är ingen sökning.
+                Spacer(Modifier.width(18.dp))
                 Chip("Glöm sökningarna", selected = false, onClick = { state.forgetSearches() })
             }
         }

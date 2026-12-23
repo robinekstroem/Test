@@ -6,6 +6,7 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.unit.Density
 import com.sun.net.httpserver.HttpServer
+import kotlinx.coroutines.Dispatchers
 import org.jetbrains.skia.EncodedImageFormat
 import se.norrsken.tv.desktop.AppState
 import se.norrsken.tv.desktop.NowPlaying
@@ -208,28 +209,46 @@ private class Scene(
 ) {
     @OptIn(ExperimentalComposeUiApi::class)
     fun render() {
-        before()
-        val scene = ImageComposeScene(WIDTH, HEIGHT, TV_DENSITY, content = content)
+        // Allt i scenen går på Swing-tråden, där appens jobb också går: annars kan en
+        // effekt (t.ex. menyn som tar markeringen) köras samtidigt som bilden ritas,
+        // och då kastar Compose ("performMeasureAndLayout called during measure layout")
+        // och scenen blir halvfärdig: menyn kommer aldrig fram och omslagen laddas inte.
+        onUi { before() }
+        val scene = onUi { ImageComposeScene(WIDTH, HEIGHT, TV_DENSITY, coroutineContext = Dispatchers.Main, content = content) }
         try {
             val start = System.nanoTime()
-            scene.render(0L)
-            after()
+            onUi {
+                scene.render(0L)
+                after()
+            }
             val until = System.currentTimeMillis() + settleMs
             while (System.currentTimeMillis() < until) {
-                each()
-                scene.render(System.nanoTime() - start)
+                onUi {
+                    each()
+                    scene.render(System.nanoTime() - start)
+                }
+                // Swing-tråden är fri emellan: effekterna och appens jobb hinner köras.
                 Thread.sleep(40)
             }
-            each()
-            val image = scene.render(System.nanoTime() - start)
-            val png = image.encodeToData(EncodedImageFormat.PNG)?.bytes ?: error("Ingen PNG")
+            val png = onUi {
+                each()
+                val image = scene.render(System.nanoTime() - start)
+                image.encodeToData(EncodedImageFormat.PNG)?.bytes
+            } ?: error("Ingen PNG")
             File(out, "$name.png").writeBytes(png)
             println("Ritade $name")
         } finally {
             // Ett fel när scenen stängs ska inte dölja ett fel i ritningen, eller stoppa en färdig bild.
-            runCatching { scene.close() }.onFailure { println("Scenen $name gick inte att stänga: ${it.message}") }
+            runCatching { onUi { scene.close() } }.onFailure { println("Scenen $name gick inte att stänga: ${it.message}") }
         }
     }
+}
+
+/** Kör på Swing-tråden och väntar på svaret; ett fel kastas vidare här. */
+private fun <T> onUi(block: () -> T): T {
+    var result: Result<T>? = null
+    javax.swing.SwingUtilities.invokeAndWait { result = runCatching(block) }
+    return result!!.getOrThrow()
 }
 
 /**

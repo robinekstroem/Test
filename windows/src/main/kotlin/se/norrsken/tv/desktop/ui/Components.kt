@@ -1374,14 +1374,16 @@ private fun TvGroupRow(
                 Modifier
                     .fillMaxWidth()
                     .heightIn(min = TV_GROUP_ROW_MIN)
-                    .padding(start = if (entry.indent) 28.dp else 12.dp, end = 30.dp, top = 8.dp, bottom = 8.dp)
+                    .padding(start = (if (palette.syra) 20.dp else 12.dp) + (if (entry.indent) 16.dp else 0.dp), end = 30.dp, top = 8.dp, bottom = 8.dp)
                     .graphicsLayer { alpha = shown() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Syra: ingen fylld rad, så bilden och märkena står som vanligt, och texten blir limegul.
+                // Syra, stilrent: bara texten (limegul när man står på den), inga bilder eller ikoner.
                 val filled = active && !palette.syra
-                GroupCover(entry, label.name, coverStyle, accent, ink, filled)
-                Spacer(Modifier.width(14.dp))
+                if (!palette.syra) {
+                    GroupCover(entry, label.name, coverStyle, accent, ink, filled)
+                    Spacer(Modifier.width(14.dp))
+                }
                 Text(
                     label.name,
                     modifier = Modifier.weight(1f, fill = false),
