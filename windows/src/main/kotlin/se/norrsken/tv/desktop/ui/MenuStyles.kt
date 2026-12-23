@@ -1990,12 +1990,14 @@ private fun SyraMenu(ctx: MenuContext) {
                 val barHeight = row.toPx() * 0.5f
                 val barLeft = start.toPx() - 16.dp.toPx()
                 onDrawBehind {
+                    // Läses först: då ritas linjen om när den flyttar sig, också första gången
+                    // (raden den ska till är inte känd när menyn ritas första gången).
+                    val y = nav.markerY.value
                     drawRect(SYRA_NIGHT)
                     val line = 1.dp.toPx()
                     drawRect(edge, topLeft = Offset(size.width - line, 0f), size = Size(line, size.height))
                     if (nav.target >= 0 && !nav.centers[nav.target].isNaN()) {
                         val lit = if (ctx.hasFocus || !ctx.tv) 1f else 0.4f
-                        val y = nav.markerY.value
                         drawRoundRect(
                             SYRA_LIME.copy(alpha = lit),
                             topLeft = Offset(barLeft, y - barHeight / 2f),

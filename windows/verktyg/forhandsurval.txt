@@ -1,8 +1,5 @@
 # Förhandsbilderna att rita, en per rad. Tom: alla.
+meny-syra-hem
 meny-syra
-filmer-kategorier-syra
 sok-syra
 sok-tom-syra
-meny
-meny-premiar
-meny-stark

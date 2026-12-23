@@ -30,6 +30,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import se.norrsken.tv.desktop.AppState
 import se.norrsken.tv.desktop.OnAirHit
 import se.norrsken.tv.desktop.SearchResults
@@ -81,14 +83,27 @@ fun SearchScreen(state: AppState) {
     val field = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    // In i fältet. Tv: utan sökning kommer tangentbordet också (man valde ju Sök),
+    // en stund efter markeringen, när fältet tagit emot den.
+    val enterField: () -> Boolean = {
+        val entered = runCatching { field.requestFocus() }.isSuccess
+        if (entered && tvLayout && state.searchQuery.isBlank()) {
+            scope.launch {
+                repeat(2) { withFrameNanos { } }
+                keyboard?.show()
+            }
+        }
+        entered
+    }
     LaunchedEffect(Unit) {
         repeat(2) { withFrameNanos { } }
-        // Tv: menyn är framme (man bläddrar i den): markeringen stannar där.
+        // Tv: menyn är framme (man bläddrar i den): markeringen stannar där tills man går in.
         if (tvLayout && TvNav.drawer == TvDrawer.MENU) return@LaunchedEffect
-        runCatching { field.requestFocus() }
-        if (tvLayout && state.searchQuery.isBlank()) keyboard?.show()
+        enterField()
     }
-    TvFocusFallback { runCatching { field.requestFocus() }.isSuccess }
+    // Från menyn in till sidan (OK på Sök, eller pil höger).
+    TvFocusFallback { enterField() }
     // Valde man något i träffarna sparas sökningen bland de senaste.
     val chose: () -> Unit = { state.rememberSearch(settled) }
     val side = if (tvLayout) 46.dp else 28.dp

@@ -1176,6 +1176,21 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             settleMs = 3_600L,
             content = app,
         ),
+        // Syra-menyn med markeringen i: startsidan håller inte kvar den själv här.
+        Scene(
+            "meny-syra-hem",
+            before = {
+                screen(Screen.HOME)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+            },
+            after = {
+                TvNav.holdMenu = true
+                TvNav.openMenu()
+            },
+            each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
+            settleMs = 3_600L,
+            content = app,
+        ),
         Scene(
             "hem-syra",
             before = {
