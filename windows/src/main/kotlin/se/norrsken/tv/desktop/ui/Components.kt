@@ -587,7 +587,7 @@ fun LabeledField(
  * lista med kanaler. Hör ihop med showKeyboardOnFocus = false i fältet.
  */
 @Composable
-private fun Modifier.keyboardOnOk(): Modifier {
+internal fun Modifier.keyboardOnOk(): Modifier {
     if (!tvLayout) return this
     val keyboard = LocalSoftwareKeyboardController.current
     return onPreviewKeyEvent { event ->
@@ -902,7 +902,8 @@ private fun TvGroupPanel(
             open -> rememberPremierePhase()
             else -> still
         }
-        val syra: State<Float>? = if (syraStyle && open) rememberSyraClock() else null
+        // Syra: inget som rör sig i listan.
+        val syra: State<Float>? = null
         val width by animateDpAsState(
             targetValue = if (open) TV_GROUPS_OPEN else TV_GROUPS_CLOSED,
             animationSpec = tween(240, easing = FastOutSlowInEasing),
@@ -963,7 +964,7 @@ private fun TvGroupPanel(
         ) {
             val norrsken = if (norrskenStyle) rememberNorrskenPhase() else null
             val premiere = if (premiereStyle) rememberPremierePhase() else null
-            val syra = if (syraStyle) rememberSyraClock() else null
+            val syra: State<Float>? = null
             Row(Modifier.fillMaxHeight()) {
                 TvGroupList(
                     allLabel, groups, selected, onSelect, title, pinned, art,
@@ -1339,6 +1340,25 @@ private fun TvGroupRow(
                 .clip(RoundedCornerShape(16.dp))
                 .drawBehind {
                     val lit = fill.shown.value
+                    if (palette.syra) {
+                        // Syra, stilrent: en tunn limegul linje framför raden i stället för en fylld rad;
+                        // svagare vid kategorin man är i.
+                        val strength = maxOf(lit, if (selected) 0.35f else 0f) * shown()
+                        if (strength > 0.001f) {
+                            val bar = 3.dp.toPx()
+                            val height = size.height * 0.5f
+                            drawRoundRect(
+                                accent,
+                                topLeft = Offset(4.dp.toPx(), (size.height - height) / 2f),
+                                size = androidx.compose.ui.geometry.Size(bar, height),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(bar / 2f),
+                                alpha = strength,
+                            )
+                        }
+                        val over = hover.value
+                        if (over > 0.001f) drawRect(accent, alpha = 0.05f * over)
+                        return@drawBehind
+                    }
                     if (selected && lit < 1f) drawRect(accent, alpha = SELECTED_TINT * (1f - lit) * shown())
                     val over = hover.value
                     if (over > 0.001f) drawRect(accent, alpha = 0.12f * over)
@@ -1358,7 +1378,9 @@ private fun TvGroupRow(
                     .graphicsLayer { alpha = shown() },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                GroupCover(entry, label.name, coverStyle, accent, ink, active)
+                // Syra: ingen fylld rad, så bilden och märkena står som vanligt, och texten blir limegul.
+                val filled = active && !palette.syra
+                GroupCover(entry, label.name, coverStyle, accent, ink, filled)
                 Spacer(Modifier.width(14.dp))
                 Text(
                     label.name,
@@ -1366,6 +1388,7 @@ private fun TvGroupRow(
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = if (selected || active) FontWeight.Bold else FontWeight.Medium,
                     color = when {
+                        active && palette.syra -> SYRA_LIME
                         active -> ink
                         selected || hovered -> palette.textPrimary
                         else -> palette.textSecondary
@@ -1375,10 +1398,10 @@ private fun TvGroupRow(
                 )
                 label.marks.forEach { mark ->
                     Spacer(Modifier.width(6.dp))
-                    CategoryMark(mark, active, ink)
+                    CategoryMark(mark, filled, ink)
                 }
             }
-            if (selected && !active) {
+            if (selected && !active && !palette.syra) {
                 // Kategorin man är i.
                 Box(
                     Modifier
@@ -1574,29 +1597,23 @@ private fun Modifier.premierePanel(shown: Boolean, phase: State<Float>): Modifie
     }
 
 /**
- * Syra: kategorierna i samma aura som menyn ([clock]: dammet svävar medan
- * listan syns, null: stilla), mörkare mot vänster där raderna står, och en
- * tunn limegul kant mot innehållet.
+ * Syra: kategorierna stilrent, som menyn: svart, med en tunn limegul kant
+ * mot innehållet. Inget som rör sig. ([clock] används inte längre.)
  */
+@Suppress("UNUSED_PARAMETER")
 private fun Modifier.syraPanel(shown: Boolean, clock: State<Float>?): Modifier =
     if (!shown) {
         this
     } else {
         drawWithCache {
-            val shade = Brush.horizontalGradient(
-                0f to SYRA_NIGHT.copy(alpha = 0.62f),
-                0.7f to SYRA_NIGHT.copy(alpha = 0.25f),
-                1f to Color.Transparent,
-            )
             val edge = Brush.verticalGradient(
                 0f to Color.Transparent,
-                0.2f to SYRA_LIME.copy(alpha = 0.4f),
-                0.8f to SYRA_LIME.copy(alpha = 0.4f),
+                0.18f to SYRA_LIME.copy(alpha = 0.2f),
+                0.82f to SYRA_LIME.copy(alpha = 0.2f),
                 1f to Color.Transparent,
             )
             onDrawBehind {
-                drawSyraAura(clock?.value ?: 9f)
-                drawRect(shade)
+                drawRect(SYRA_NIGHT)
                 val line = 1.dp.toPx()
                 drawRect(edge, topLeft = Offset(size.width - line, 0f), size = androidx.compose.ui.geometry.Size(line, size.height))
             }

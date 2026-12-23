@@ -479,6 +479,7 @@ fun AppRoot(state: AppState) {
                             Screen.MUSIC -> MusicScreen(state)
                             // Blir aldrig vald (brasan tänds i stället), men om: startsidan.
                             Screen.FIRE -> HomeScreen(state)
+                            Screen.SEARCH -> SearchScreen(state)
                         }
                     }
                 }
@@ -711,43 +712,46 @@ private fun Sidebar(state: AppState, docked: Boolean, tv: Boolean) {
                 .padding(vertical = NAV_AIR),
             verticalArrangement = Arrangement.spacedBy(if (tv) 6.dp else 4.dp),
         ) {
-            NavItem(Glyphs.Home, "Hem", "Fortsätt titta & tips", null, state.screen == Screen.HOME, docked, tv = tv, accent = MenuAccents.home, trail = trail, aura = aura, index = 0, onFocused = onFocused, modifier = navModifier(Screen.HOME)) {
+            NavItem(Glyphs.Search, "Sök", "Filmer, serier och kanaler", null, state.screen == Screen.SEARCH, docked, tv = tv, accent = MenuAccents.settings, trail = trail, aura = aura, index = 0, onFocused = onFocused, modifier = navModifier(Screen.SEARCH)) {
+                go(Screen.SEARCH)
+            }
+            NavItem(Glyphs.Home, "Hem", "Fortsätt titta & tips", null, state.screen == Screen.HOME, docked, tv = tv, accent = MenuAccents.home, trail = trail, aura = aura, index = 1, onFocused = onFocused, modifier = navModifier(Screen.HOME)) {
                 go(Screen.HOME)
             }
-            NavItem(Glyphs.Live, "Live TV", "Direktsändning", null, state.screen == Screen.LIVE, docked, tv = tv, accent = MenuAccents.live, trail = trail, aura = aura, index = 1, onFocused = onFocused, modifier = navModifier(Screen.LIVE)) {
+            NavItem(Glyphs.Live, "Live TV", "Direktsändning", null, state.screen == Screen.LIVE, docked, tv = tv, accent = MenuAccents.live, trail = trail, aura = aura, index = 2, onFocused = onFocused, modifier = navModifier(Screen.LIVE)) {
                 go(Screen.LIVE)
             }
-            NavItem(Glyphs.Guide, "Tablå", "Vad som sänds", null, state.screen == Screen.GUIDE, docked, tv = tv, accent = MenuAccents.guide, trail = trail, aura = aura, index = 2, onFocused = onFocused, modifier = navModifier(Screen.GUIDE)) {
+            NavItem(Glyphs.Guide, "Tablå", "Vad som sänds", null, state.screen == Screen.GUIDE, docked, tv = tv, accent = MenuAccents.guide, trail = trail, aura = aura, index = 3, onFocused = onFocused, modifier = navModifier(Screen.GUIDE)) {
                 go(Screen.GUIDE)
             }
             // Antalet matcher som pågår just nu.
             val liveMatches = state.footballMatches.count { it.state == MatchState.LIVE }
-            NavItem(Glyphs.Football, "Fotboll", "Matcher & tabeller", liveMatches.takeIf { it > 0 }, state.screen == Screen.FOOTBALL, docked, tv = tv, accent = MenuAccents.football, live = true, trail = trail, aura = aura, index = 3, onFocused = onFocused, modifier = navModifier(Screen.FOOTBALL)) {
+            NavItem(Glyphs.Football, "Fotboll", "Matcher & tabeller", liveMatches.takeIf { it > 0 }, state.screen == Screen.FOOTBALL, docked, tv = tv, accent = MenuAccents.football, live = true, trail = trail, aura = aura, index = 4, onFocused = onFocused, modifier = navModifier(Screen.FOOTBALL)) {
                 go(Screen.FOOTBALL)
             }
             NavDivider(tv)
-            NavItem(Glyphs.Movies, "Filmer", "Filmbiblioteket", null, state.screen == Screen.MOVIES, docked, tv = tv, accent = MenuAccents.movies, trail = trail, aura = aura, index = 4, onFocused = onFocused, modifier = navModifier(Screen.MOVIES)) {
+            NavItem(Glyphs.Movies, "Filmer", "Filmbiblioteket", null, state.screen == Screen.MOVIES, docked, tv = tv, accent = MenuAccents.movies, trail = trail, aura = aura, index = 5, onFocused = onFocused, modifier = navModifier(Screen.MOVIES)) {
                 go(Screen.MOVIES)
             }
-            NavItem(Glyphs.Series, "Serier", "Säsonger & avsnitt", null, state.screen == Screen.SERIES, docked, tv = tv, accent = MenuAccents.series, trail = trail, aura = aura, index = 5, onFocused = onFocused, modifier = navModifier(Screen.SERIES)) {
+            NavItem(Glyphs.Series, "Serier", "Säsonger & avsnitt", null, state.screen == Screen.SERIES, docked, tv = tv, accent = MenuAccents.series, trail = trail, aura = aura, index = 6, onFocused = onFocused, modifier = navModifier(Screen.SERIES)) {
                 go(Screen.SERIES)
             }
-            NavItem(Glyphs.Genres, "Genrer", "Topplistor efter betyg", null, state.screen == Screen.GENRES, docked, tv = tv, accent = MenuAccents.genres, trail = trail, aura = aura, index = 6, onFocused = onFocused, modifier = navModifier(Screen.GENRES)) {
+            NavItem(Glyphs.Genres, "Genrer", "Topplistor efter betyg", null, state.screen == Screen.GENRES, docked, tv = tv, accent = MenuAccents.genres, trail = trail, aura = aura, index = 7, onFocused = onFocused, modifier = navModifier(Screen.GENRES)) {
                 go(Screen.GENRES)
             }
-            NavItem(Glyphs.History, "Historik", "Fortsätt där du slutade", null, state.screen == Screen.HISTORY, docked, tv = tv, accent = MenuAccents.history, trail = trail, aura = aura, index = 7, onFocused = onFocused, modifier = navModifier(Screen.HISTORY)) {
+            NavItem(Glyphs.History, "Historik", "Fortsätt där du slutade", null, state.screen == Screen.HISTORY, docked, tv = tv, accent = MenuAccents.history, trail = trail, aura = aura, index = 8, onFocused = onFocused, modifier = navModifier(Screen.HISTORY)) {
                 go(Screen.HISTORY)
             }
             // Veckans topp 10: den gula knappen, för sig under biblioteket.
-            TopTenNavItem(state.screen == Screen.TOP10, tv = tv, trail = trail, aura = aura, index = 8, onFocused = onFocused, modifier = navModifier(Screen.TOP10)) {
+            TopTenNavItem(state.screen == Screen.TOP10, tv = tv, trail = trail, aura = aura, index = 9, onFocused = onFocused, modifier = navModifier(Screen.TOP10)) {
                 go(Screen.TOP10)
             }
             // Musik: Spotify öppnas därifrån.
-            NavItem(Glyphs.Music, "Musik", "Spotify medan du tittar", null, state.screen == Screen.MUSIC, docked, tv = tv, accent = MenuAccents.music, trail = trail, aura = aura, index = 9, onFocused = onFocused, modifier = navModifier(Screen.MUSIC)) {
+            NavItem(Glyphs.Music, "Musik", "Spotify medan du tittar", null, state.screen == Screen.MUSIC, docked, tv = tv, accent = MenuAccents.music, trail = trail, aura = aura, index = 10, onFocused = onFocused, modifier = navModifier(Screen.MUSIC)) {
                 go(Screen.MUSIC)
             }
             // Brasan: tänds i helskärm direkt.
-            NavItem(Glyphs.Flame, "Brasa", "Tänd brasan", null, false, docked, tv = tv, accent = MenuAccents.fire, trail = trail, aura = aura, index = 10, onFocused = onFocused, modifier = navModifier(Screen.FIRE)) {
+            NavItem(Glyphs.Flame, "Brasa", "Tänd brasan", null, false, docked, tv = tv, accent = MenuAccents.fire, trail = trail, aura = aura, index = 11, onFocused = onFocused, modifier = navModifier(Screen.FIRE)) {
                 go(Screen.FIRE)
             }
         }
@@ -762,7 +766,7 @@ private fun Sidebar(state: AppState, docked: Boolean, tv: Boolean) {
             MenuPeek(state, peek, Modifier.fillMaxWidth().padding(bottom = 10.dp))
         }
 
-        NavItem(Glyphs.Settings, "Inställningar", "Källor & uppspelning", null, state.screen == Screen.SETTINGS, docked, tv = tv, accent = MenuAccents.settings, trail = trail, aura = aura, index = 11, onFocused = onFocused, modifier = navModifier(Screen.SETTINGS)) {
+        NavItem(Glyphs.Settings, "Inställningar", "Källor & uppspelning", null, state.screen == Screen.SETTINGS, docked, tv = tv, accent = MenuAccents.settings, trail = trail, aura = aura, index = 12, onFocused = onFocused, modifier = navModifier(Screen.SETTINGS)) {
             go(Screen.SETTINGS)
         }
     }

@@ -47,7 +47,8 @@ data class LiveChannel(
     val url: String?,
     val streamId: Int?,
 ) {
-    val searchKey: String = name.lowercase()
+    /** Namnet som sökningen jämför med ([SearchText.fold]). */
+    val searchKey: String = SearchText.fold(name)
 }
 
 data class Movie(
@@ -61,7 +62,8 @@ data class Movie(
     val addedUtc: Long,
     val extension: String,
 ) {
-    val searchKey: String = name.lowercase()
+    /** Namnet som sökningen jämför med ([SearchText.fold]). */
+    val searchKey: String = SearchText.fold(name)
 
     /** Årtalet ur namnet, där leverantören satt ett: "Dune: Part Two (2024)". */
     val year: Int? = titleYear(name)
@@ -92,7 +94,8 @@ data class Series(
     /** När leverantören senast ändrade serien. 0: okänt. */
     val addedUtc: Long = 0L,
 ) {
-    val searchKey: String = name.lowercase()
+    /** Namnet som sökningen jämför med ([SearchText.fold]). */
+    val searchKey: String = SearchText.fold(name)
 
     val year: String?
         get() = releaseDate?.take(4)?.takeIf { it.length == 4 && it.all { c -> c.isDigit() } }

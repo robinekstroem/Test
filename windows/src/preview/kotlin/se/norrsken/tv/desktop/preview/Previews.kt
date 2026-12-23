@@ -1265,6 +1265,57 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
         ),
         // Inställningarna i delar: listan till vänster och delen man står på till höger,
         // i originalmenyns utseende och i Syra (en pil ner: Utseende).
+        // Sök: allt på ett ställe. Filmer och serier ("ljus" hittar Nordljus och Stadsljus),
+        // kanaler och program ("sport"), och utan sökning de senaste sökningarna.
+        Scene(
+            "sok-syra",
+            before = {
+                state.closeMovie()
+                state.closeSeries()
+                screen(Screen.SEARCH)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+                TvNav.drawer = TvDrawer.NONE
+                state.searchQuery = "ljus"
+            },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "sok-sport-syra",
+            before = {
+                screen(Screen.SEARCH)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+                TvNav.drawer = TvDrawer.NONE
+                state.searchQuery = "sport"
+            },
+            settleMs = 4_000L,
+            content = app,
+        ),
+        Scene(
+            "sok-tom-syra",
+            before = {
+                screen(Screen.SEARCH)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+                TvNav.drawer = TvDrawer.NONE
+                state.searchQuery = ""
+                state.rememberSearch("Stormen")
+                state.rememberSearch("sport")
+                state.rememberSearch("Kustbevakarna")
+            },
+            settleMs = 3_000L,
+            content = app,
+        ),
+        Scene(
+            "sok",
+            before = {
+                screen(Screen.SEARCH)()
+                state.selectMenuStyle(MenuStyle.ORIGINAL)
+                TvNav.drawer = TvDrawer.NONE
+                state.searchQuery = "ljus"
+            },
+            settleMs = 4_000L,
+            content = app,
+        ),
         Scene(
             "installningar-delar",
             before = {

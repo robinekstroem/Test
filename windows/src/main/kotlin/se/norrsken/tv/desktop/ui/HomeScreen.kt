@@ -926,7 +926,7 @@ private fun WideCard(
 
 /** En kanal: loggan på en platta, och vad som sänds nu. */
 @Composable
-private fun ChannelCard(
+internal fun ChannelCard(
     channel: LiveChannel,
     now: Programme?,
     clock: Long,

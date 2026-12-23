@@ -1,5 +1,7 @@
 package se.norrsken.tv.desktop
 
+import se.norrsken.tv.desktop.data.SearchQuery
+import se.norrsken.tv.desktop.data.SearchText
 import se.norrsken.tv.desktop.data.VersionIndex
 import se.norrsken.tv.desktop.data.CollectionIndex
 import se.norrsken.tv.desktop.data.DisneyIndex
@@ -124,6 +126,7 @@ import se.norrsken.tv.desktop.data.IntroReelItem
 import se.norrsken.tv.desktop.data.IntroReelStore
 import se.norrsken.tv.desktop.data.LiveChannel
 import se.norrsken.tv.desktop.data.Movie
+import se.norrsken.tv.desktop.data.Programme
 import se.norrsken.tv.desktop.data.SecretBox
 import se.norrsken.tv.desktop.data.Series
 import se.norrsken.tv.desktop.data.Settings
@@ -143,7 +146,7 @@ import java.text.Collator
 import java.util.UUID
 import javax.net.ssl.SSLException
 
-enum class Screen { HOME, LIVE, GUIDE, FOOTBALL, MOVIES, SERIES, GENRES, HISTORY, SETTINGS, TOP10, MUSIC, FIRE }
+enum class Screen { HOME, LIVE, GUIDE, FOOTBALL, MOVIES, SERIES, GENRES, HISTORY, SETTINGS, TOP10, MUSIC, FIRE, SEARCH }
 
 enum class SortOrder(val label: String) {
     PROVIDER("Standard"),
@@ -163,6 +166,27 @@ private const val STARTUP_GRACE_MS = 12_000L
  * som tittar varje kväll får dagens listor när appen startar och inte mitt i
  * kvällen. Står appen framme hela tiden gäller ett helt dygn.
  */
+/** Så många senaste sökningar sparas, och så många träffar visas av varje slag under Sök. */
+private const val RECENT_SEARCHES = 8
+private const val SEARCH_MAX = 40
+
+/** Ett program som stämmer med sökningen, och kanalen det sänds på. */
+class OnAirHit(val channel: LiveChannel, val programme: Programme, val score: Int)
+
+/** Allt som hittades under Sök. */
+class SearchResults(
+    val movies: List<Movie>,
+    val series: List<Series>,
+    val channels: List<LiveChannel>,
+    val programmes: List<OnAirHit>,
+) {
+    val isEmpty: Boolean get() = movies.isEmpty() && series.isEmpty() && channels.isEmpty() && programmes.isEmpty()
+
+    companion object {
+        val EMPTY = SearchResults(emptyList(), emptyList(), emptyList(), emptyList())
+    }
+}
+
 private const val DAILY_AT_START_MS = 20 * HOUR
 private const val DAILY_MS = 24 * HOUR
 
@@ -541,6 +565,13 @@ class AppState {
     var autoRefresh by mutableStateOf(AutoRefresh.DAILY)
         private set
 
+    /** Sök (menyn): det man skrivit. Står kvar när man går till en film och tillbaka. */
+    var searchQuery by mutableStateOf("")
+
+    /** De senaste sökningarna, nyast först. */
+    var recentSearches by mutableStateOf<List<String>>(emptyList())
+        private set
+
     var selectedSeries by mutableStateOf<Series?>(null)
         private set
     var episodes by mutableStateOf<EpisodesState>(EpisodesState.Loading)
@@ -754,6 +785,7 @@ class AppState {
         subtitleSize = SubtitleSize.entries.firstOrNull { it.name == loaded.third.subtitleSize } ?: SubtitleSize.NORMAL
         VlcRuntime.subtitleScale = subtitleSize.vlcScale
         autoRefresh = AutoRefresh.entries.firstOrNull { it.name == loaded.third.autoRefresh } ?: AutoRefresh.DAILY
+        recentSearches = loaded.third.recentSearches.take(RECENT_SEARCHES)
         tmdbKey = SecretBox.unsealText(loaded.third.tmdbKey)
         tmdbConnected = tmdbKey != null
         backgrounds = loaded.third.backgrounds.filter { File(it).isFile }
@@ -986,20 +1018,21 @@ class AppState {
     fun contentFor(sourceId: String): SourceContent? = contents[sourceId]
 
     fun filteredChannels(): List<LiveChannel> {
-        val query = liveQuery.trim().lowercase()
+        val query = SearchQuery(liveQuery)
         val group = liveGroup
         if (PersonalKeys.isPersonal(group)) return personalChannels(group, query)
         val hidden = hiddenGroups
-        return library.channels.filter { channel ->
+        val shown = library.channels.filter { channel ->
             (group == null || channel.group == group) &&
-                (query.isEmpty() || query in channel.searchKey) &&
                 (group != null || hidden.isEmpty() || LibraryFilter.groupKey(LibraryFilter.LIVE, channel.group) !in hidden)
         }
+        // Sökningen: de bästa träffarna först.
+        return query.rank(query.filter(shown) { it.searchKey }, { it.name }, { it.searchKey })
     }
 
     /** Filmerna i vald kategori och sökning, en gång per film: versionerna väljs på filmens sida. */
     fun filteredMovies(): List<Movie> {
-        val query = movieQuery.trim().lowercase()
+        val query = SearchQuery(movieQuery)
         val group = movieGroup
         val index = versions
         if (DisneyShelf.isDisney(group)) return disneyMovies(DisneyShelf.of(group), query)
@@ -1007,32 +1040,34 @@ class AppState {
         if (group == JulKeys.FILMS) {
             // Julfilmerna: bäst betyg först, räknat som IMDb:s topplista, om man inte valt annat.
             val films = jul.films
-            val list = library.movies.filter { it.key in films && (query.isEmpty() || query in it.searchKey) }
+            val list = query.filter(library.movies.filter { it.key in films }) { it.searchKey }
             val sorted = if (movieSort == SortOrder.PROVIDER) {
                 list.sortedByDescending { films[it.key] ?: -1.0 }
             } else {
                 list.ordered(movieSort, { index.titleOf(it) }, { it.addedUtc }, { scoreOf(it) }, { index.yearOf(it) }, { tmdbFor(it)?.popularity })
             }
-            return index.collapseMovies(sorted, preferDefault = true)
+            return index.collapseMovies(query.rank(sorted, { index.titleOf(it) }, { it.searchKey }), preferDefault = true)
         }
-        return library.movies
-            .filter { (group == null || it.group == group) && (query.isEmpty() || query in it.searchKey) }
+        val pool = if (group == null) library.movies else library.movies.filter { it.group == group }
+        return query.filter(pool) { it.searchKey }
             .ordered(movieSort, { index.titleOf(it) }, { it.addedUtc }, { scoreOf(it) }, { index.yearOf(it) }, { tmdbFor(it)?.popularity })
-            .let { index.collapseMovies(it, preferDefault = group == null && query.isEmpty()) }
+            // Sökningen: de bästa träffarna först, lika bra i vald ordning.
+            .let { query.rank(it, { movie -> index.titleOf(movie) }, { movie -> movie.searchKey }) }
+            .let { index.collapseMovies(it, preferDefault = group == null && query.isEmpty) }
     }
 
     /**
      * Filmerna i en Disneysamling, eller i alla tre ([shelf] null), samlingarna
      * i ordning. Standard: klassikerna och Pixar i nummerordning, kortfilmerna efter år.
      */
-    private fun disneyMovies(shelf: DisneyShelf?, query: String): List<Movie> {
+    private fun disneyMovies(shelf: DisneyShelf?, query: SearchQuery): List<Movie> {
         val index = versions
         val shelves = disney
         val character = disneyCharacter
         val list = library.movies.filter { movie ->
             val found = shelves.shelfOf(movie) ?: return@filter false
             (shelf == null || found == shelf) &&
-                (query.isEmpty() || query in movie.searchKey) &&
+                query.matches(movie.searchKey) &&
                 (character == null || shelves.characterOf(movie) == character)
         }
         val sorted = if (movieSort == SortOrder.PROVIDER) {
@@ -1055,13 +1090,13 @@ class AppState {
     /** Kortfilmerna som ligger som serier, i Disneys samlingar. Efter år. */
     fun disneySeries(shelf: DisneyShelf?): List<Series> {
         if (shelf != null && shelf != DisneyShelf.SHORTS) return emptyList()
-        val query = movieQuery.trim().lowercase()
+        val query = SearchQuery(movieQuery)
         val index = versions
         val shelves = disney
         val character = disneyCharacter
         val list = library.series.filter { series ->
             shelves.shelfOf(series) != null &&
-                (query.isEmpty() || query in series.searchKey) &&
+                query.matches(series.searchKey) &&
                 (character == null || shelves.characterOf(series) == character)
         }.sortedWith(compareBy<Series>({ index.yearOf(it) ?: Int.MAX_VALUE }, { index.titleOf(it) }))
         return index.collapseSeries(list, preferDefault = true)
@@ -1148,25 +1183,26 @@ class AppState {
     }
 
     fun filteredSeries(): List<Series> {
-        val query = seriesQuery.trim().lowercase()
+        val query = SearchQuery(seriesQuery)
         val group = seriesGroup
         val index = versions
         if (PersonalKeys.isPersonal(group)) return personalSeries(group, query)
         if (group == JulKeys.CALENDARS) {
             // Julkalendrarna: den senaste först, om man inte valt annat.
             val calendars = jul.calendars
-            val list = library.series.filter { it.key in calendars && (query.isEmpty() || query in it.searchKey) }
+            val list = query.filter(library.series.filter { it.key in calendars }) { it.searchKey }
             val sorted = if (seriesSort == SortOrder.PROVIDER) {
                 list.sortedByDescending { calendars[it.key] ?: -1 }
             } else {
                 list.ordered(seriesSort, { index.titleOf(it) }, { it.addedUtc }, { scoreOf(it) }, { index.yearOf(it) }, { tmdbFor(it)?.popularity })
             }
-            return index.collapseSeries(sorted, preferDefault = true)
+            return index.collapseSeries(query.rank(sorted, { index.titleOf(it) }, { it.searchKey }), preferDefault = true)
         }
-        return library.series
-            .filter { (group == null || it.group == group) && (query.isEmpty() || query in it.searchKey) }
+        val pool = if (group == null) library.series else library.series.filter { it.group == group }
+        return query.filter(pool) { it.searchKey }
             .ordered(seriesSort, { index.titleOf(it) }, { it.addedUtc }, { scoreOf(it) }, { index.yearOf(it) }, { tmdbFor(it)?.popularity })
-            .let { index.collapseSeries(it, preferDefault = group == null && query.isEmpty()) }
+            .let { query.rank(it, { series -> index.titleOf(series) }, { series -> series.searchKey }) }
+            .let { index.collapseSeries(it, preferDefault = group == null && query.isEmpty) }
     }
 
     // --- Egna kategorier: Fortsätt titta, Min lista, Favoriter, Senast sedda -----------
@@ -1193,7 +1229,7 @@ class AppState {
     }
 
     /** Filmerna i en egen kategori: den man såg senast först, en gång per film. */
-    private fun personalMovies(group: String?, query: String): List<Movie> {
+    private fun personalMovies(group: String?, query: SearchQuery): List<Movie> {
         val index = personalIndex()
         val list = when (group) {
             PersonalKeys.RESUME -> history.asSequence()
@@ -1206,11 +1242,11 @@ class AppState {
             else -> emptyList()
         }
         val versionIndex = versions
-        return list.filter { query.isEmpty() || query in it.searchKey }.distinctBy { versionIndex.groupKeyOf(it) }
+        return query.filter(list) { it.searchKey }.distinctBy { versionIndex.groupKeyOf(it) }
     }
 
     /** Serierna i en egen kategori: den man såg senast först, en gång per serie. */
-    private fun personalSeries(group: String?, query: String): List<Series> {
+    private fun personalSeries(group: String?, query: SearchQuery): List<Series> {
         val index = personalIndex()
         val list = when (group) {
             PersonalKeys.RESUME -> history.asSequence()
@@ -1223,11 +1259,11 @@ class AppState {
             else -> emptyList()
         }
         val versionIndex = versions
-        return list.filter { query.isEmpty() || query in it.searchKey }.distinctBy { versionIndex.groupKeyOf(it) }
+        return query.filter(list) { it.searchKey }.distinctBy { versionIndex.groupKeyOf(it) }
     }
 
     /** Kanalerna i en egen kategori: favoriterna, eller de senast sedda. */
-    private fun personalChannels(group: String?, query: String): List<LiveChannel> {
+    private fun personalChannels(group: String?, query: SearchQuery): List<LiveChannel> {
         val index = personalIndex()
         val list = when (group) {
             PersonalKeys.FAVORITES -> myList.filter { it.kind == ListKind.CHANNEL }.mapNotNull { index.channelByKey[it.key] }
@@ -1239,7 +1275,7 @@ class AppState {
                 .toList()
             else -> emptyList()
         }
-        return list.filter { query.isEmpty() || query in it.searchKey }.distinctBy { it.key }
+        return query.filter(list) { it.searchKey }.distinctBy { it.key }
     }
 
     /**
@@ -3064,6 +3100,69 @@ class AppState {
         saveSettings()
     }
 
+    /** En sökning man valde något ur: överst bland de senaste, en gång. */
+    fun rememberSearch(text: String) {
+        val clean = text.trim()
+        if (clean.length < 2) return
+        val updated = (listOf(clean) + recentSearches.filterNot { it.equals(clean, ignoreCase = true) }).take(RECENT_SEARCHES)
+        if (updated == recentSearches) return
+        recentSearches = updated
+        saveSettings()
+    }
+
+    fun forgetSearches() {
+        if (recentSearches.isEmpty()) return
+        recentSearches = emptyList()
+        saveSettings()
+    }
+
+    /**
+     * Sök i allt: filmerna och serierna (en gång per titel, dolda kategorier och
+     * språk utan), kanalerna, och programmen som sänds nu och härnäst. De bästa
+     * träffarna först; lika bra: de populäraste. Tung: körs utanför huvudtråden.
+     */
+    fun searchAll(text: String): SearchResults {
+        val query = SearchQuery(text)
+        if (query.isEmpty) return SearchResults.EMPTY
+        val index = versions
+        val movies = query.filter(library.movies) { it.searchKey }
+            .sortedByDescending { tmdbFor(it)?.popularity ?: 0.0 }
+            .let { query.rank(it, { movie -> index.titleOf(movie) }, { movie -> movie.searchKey }) }
+            .let { index.collapseMovies(it, preferDefault = true) }
+            .take(SEARCH_MAX)
+        val series = query.filter(library.series) { it.searchKey }
+            .sortedByDescending { tmdbFor(it)?.popularity ?: 0.0 }
+            .let { query.rank(it, { item -> index.titleOf(item) }, { item -> item.searchKey }) }
+            .let { index.collapseSeries(it, preferDefault = true) }
+            .take(SEARCH_MAX)
+        val hidden = hiddenGroups
+        val visible = if (hidden.isEmpty()) {
+            library.channels
+        } else {
+            library.channels.filter { LibraryFilter.groupKey(LibraryFilter.LIVE, it.group) !in hidden }
+        }
+        val channels = query.rank(query.filter(visible) { it.searchKey }, { it.name }, { it.searchKey })
+            .distinctBy { it.searchKey }
+            .take(SEARCH_MAX)
+        // Programmen: det som sänds nu och härnäst på kanalerna. Samma program på flera
+        // kanaler (HD och vanlig) en gång.
+        val now = System.currentTimeMillis()
+        val schedule = guide
+        val programmes = ArrayList<OnAirHit>()
+        val folded = HashMap<String, Int>()
+        for (channel in visible) {
+            for (programme in listOfNotNull(schedule.current(channel, now), schedule.next(channel, now))) {
+                val score = folded.getOrPut(programme.title) { query.score(SearchText.fold(programme.title)) }
+                if (score >= 0) programmes += OnAirHit(channel, programme, score)
+            }
+        }
+        val shows = programmes
+            .sortedWith(compareByDescending<OnAirHit> { it.programme.isOn(now) }.thenBy { it.programme.start }.thenByDescending { it.score })
+            .distinctBy { "${SearchText.fold(it.programme.title)}|${it.programme.start}" }
+            .take(SEARCH_MAX)
+        return SearchResults(movies, series, channels, shows)
+    }
+
     /** Hur ofta allt hämtas på nytt av sig självt. Är något redan äldre än så hämtas det nu. */
     fun selectAutoRefresh(value: AutoRefresh) {
         autoRefresh = value
@@ -4376,6 +4475,7 @@ class AppState {
         liveScoreBar = liveScoreBar,
         subtitleSize = subtitleSize.name,
         autoRefresh = autoRefresh.name,
+        recentSearches = recentSearches,
     )
 
     private fun saveSettings() {

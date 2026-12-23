@@ -1,6 +1,7 @@
 package se.norrsken.tv.desktop.ui
 
 import se.norrsken.tv.desktop.data.MovieFactsStore
+import se.norrsken.tv.desktop.data.SearchQuery
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,7 +77,8 @@ fun GenreScreen(state: AppState) {
     }
     val showSeries = state.genreShowsSeries
     val genre = Genre.entries.firstOrNull { it.name == state.genre }
-    val query = state.genreQuery.trim().lowercase()
+    val queryText = state.genreQuery
+    val query = remember(queryText) { SearchQuery(queryText) }
     val sort = state.genreSort
 
     // Bara genrer som faktiskt har något, med antal: varje film en gång, hur många versioner den än har.
@@ -92,31 +94,34 @@ fun GenreScreen(state: AppState) {
             }
             .filter { it.second > 0 }
     }
-    val movies = remember(index, genre, query, sort, showSeries, versions) {
+    val movies = remember(index, genre, queryText, sort, showSeries, versions) {
         if (showSeries) {
             emptyList()
         } else {
             (if (genre == null) library.movies else index.movies[genre].orEmpty())
                 .asSequence()
-                .filter { query.isEmpty() || query in it.searchKey }
+                .filter { query.matches(it.searchKey) }
                 .distinctBy { it.sourceId to it.streamId }
                 .toList()
                 .ranked(sort, { state.scoreOf(it) }, { versions.yearOf(it) ?: facts[MovieFactsStore.keyOf(it.sourceId, it.streamId)]?.year ?: state.tmdbFor(it)?.year }, { it.addedUtc }, { state.tmdbFor(it)?.popularity })
+                // Sökningen: de bästa träffarna först.
+                .let { query.rank(it, { movie -> versions.titleOf(movie) }, { movie -> movie.searchKey }) }
                 // En gång per film. Utan sökning visas filmens bästa version.
-                .let { versions.collapseMovies(it, preferDefault = query.isEmpty()) }
+                .let { versions.collapseMovies(it, preferDefault = query.isEmpty) }
         }
     }
-    val series = remember(index, genre, query, sort, showSeries, versions) {
+    val series = remember(index, genre, queryText, sort, showSeries, versions) {
         if (!showSeries) {
             emptyList()
         } else {
             (if (genre == null) library.series else index.series[genre].orEmpty())
                 .asSequence()
-                .filter { query.isEmpty() || query in it.searchKey }
+                .filter { query.matches(it.searchKey) }
                 .distinctBy { it.sourceId to it.seriesId }
                 .toList()
                 .ranked(sort, { state.scoreOf(it) }, { versions.yearOf(it) ?: state.tmdbFor(it)?.year }, { it.addedUtc }, { state.tmdbFor(it)?.popularity })
-                .let { versions.collapseSeries(it, preferDefault = query.isEmpty()) }
+                .let { query.rank(it, { item -> versions.titleOf(item) }, { item -> item.searchKey }) }
+                .let { versions.collapseSeries(it, preferDefault = query.isEmpty) }
         }
     }
     val count = if (showSeries) series.size else movies.size
@@ -178,7 +183,7 @@ fun GenreScreen(state: AppState) {
             if (count == 0) {
                 EmptyState(
                     title = "Inget här",
-                    body = if (query.isNotEmpty()) "Inget i genren matchar sökningen." else "Leverantören har inga $what i den här genren.",
+                    body = if (!query.isEmpty) "Inget i genren matchar sökningen." else "Leverantören har inga $what i den här genren.",
                 )
             } else {
                 // Numreras bara när listan faktiskt är rangordnad efter betyg.

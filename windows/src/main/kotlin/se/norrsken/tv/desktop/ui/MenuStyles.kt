@@ -64,6 +64,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -125,13 +126,15 @@ enum class MenuStyle(val label: String, val description: String, val fresh: Bool
     STARK("Stark", "Ett hologram i 3D med ringar som snurrar, som i Iron Mans hjälm.", true),
     NORRSKEN("Norrsken", "Norrsken och stjärnor som rör sig långsamt; valet lyser som ett norrskensband.", true),
     PREMIERE("Premiär", "Som en kväll på bio: mörk salong, röd sammet, elfenben och mässing.", true),
-    SYRA("Syra", "Mörkt och limegult, som Syra i Polarnatt: en mörk aura med limegula sken och damm som svävar i ljuset. Hela appen följer med.", true),
+    SYRA("Syra", "Svart och limegult, stilrent: bara text i menyn, och en mörk aura med damm bakom sidorna. Hela appen följer med.", true),
 }
 
 /** En rad i de nya menyerna: samma delar, i samma ordning, som i Original. */
 internal class MenuRow(val screen: Screen, val label: String, val icon: ImageVector)
 
 internal val MENU_ROWS = listOf(
+    // Sök: allt på ett ställe (SearchScreen.kt), överst som i de stora strömningstjänsterna.
+    MenuRow(Screen.SEARCH, "Sök", Glyphs.Search),
     MenuRow(Screen.HOME, "Hem", Glyphs.Home),
     MenuRow(Screen.LIVE, "Live TV", Glyphs.Live),
     MenuRow(Screen.GUIDE, "Tablå", Glyphs.Guide),
@@ -146,15 +149,15 @@ internal val MENU_ROWS = listOf(
     MenuRow(Screen.SETTINGS, "Inställningar", Glyphs.Settings),
 )
 
-private const val FOOTBALL_ROW = 3
+private const val FOOTBALL_ROW = 4
 
 /** Veckans topp 10: den gula knappen (TopTen.kt), ritad likadant i alla menyer. */
-private const val TOP10_ROW = 8
+private const val TOP10_ROW = 9
 /** Musik: Spotify (MusicScreen.kt), under den gula knappen. */
-private const val MUSIC_ROW = 9
+private const val MUSIC_ROW = 10
 /** Brasan: tänds i helskärm direkt, ingen egen sida (Fireplace.kt). */
-private const val FIRE_ROW = 10
-private const val SETTINGS_ROW = 11
+private const val FIRE_ROW = 11
+private const val SETTINGS_ROW = 12
 
 private val MARVEL_RED = Color(0xFFE62429)
 private val MINIMAL_RED = Color(0xFFFF2A2F)
@@ -493,6 +496,8 @@ internal fun rememberMenuPeeks(state: AppState): List<PeekInfo?> {
     val resume = history.firstOrNull { it.resumable }
     val last = history.firstOrNull()
     return listOf(
+        // Sök: den senaste sökningen, om det finns någon.
+        PeekInfo("SÖK", "Filmer, serier, kanaler och program", state.recentSearches.firstOrNull()?.let { "Senast: $it" }, null, poster = false),
         resume?.let { PeekInfo("FORTSÄTT TITTA", it.title, it.subtitle, it.image, poster = true, progress = it.progress) },
         lastChannel?.let { PeekInfo("SENAST SEDD", it.name, onAir?.title, it.logo, poster = false, progress = onAir?.progress(state.clock)) },
         lastChannel?.let { PeekInfo("SÄNDS NU", onAir?.title ?: it.name, it.name, it.logo, poster = false, progress = onAir?.progress(state.clock)) },
@@ -1954,47 +1959,49 @@ private fun PremierePeek(peeks: List<PeekInfo?>, index: Int) {
 
 // --- Syra --------------------------------------------------------------------------------
 
-/** Pillret bakom raden man står på (Syra), lika högt som raden. */
-private val SYRA_PILL_TV = 46.dp
-private val SYRA_PILL_DESK = 34.dp
+/** Raderna i Syra: höjden, och linjen i kanten vid raden man står på. */
+private val SYRA_ROW_TV = 40.dp
+private val SYRA_ROW_DESK = 32.dp
 
 /**
- * Syra (Syra.kt): en mörk aura med ett limegult sken snett uppifrån och damm
- * som svävar sakta i ljuset, som scenen bakom sidorna (syra.agsl). Raderna i
- * smala, feta versaler; den man står på ligger i ett rent limegult piller med
- * svart text, som glider lugnt dit. Klockan stor i Anton, limegul. Hela appen
- * följer med: färgerna (Theme.kt) och auran bakom sidorna.
+ * Syra, stilrent: svart, och bara text. Raderna i smala versaler, dämpade;
+ * den man står på i limegult med en tunn limegul linje framför, som glider
+ * lugnt dit. Klockan överst, ljus och stilla. Inga sken, inget som rör sig i
+ * bakgrunden: menyn ska inte ta något av filmen och tv:n. Färgerna i hela
+ * appen följer med (Theme.kt), och auran bakom sidorna (syra.agsl).
  */
 @Composable
 private fun SyraMenu(ctx: MenuContext) {
     val nav = ctx.nav
-    val clock = rememberSyraClock()
     val liveMatches = ctx.state.footballMatches.count { it.state == MatchState.LIVE }
-    val pill = if (ctx.tv) SYRA_PILL_TV else SYRA_PILL_DESK
-    val start = if (ctx.tv) 34.dp else 22.dp
-    // Auran ritas om varje bildruta medan menyn syns (dammet svävar); raderna ligger i ett eget
-    // lager ovanpå och ritas bara om när pillret flyttar sig.
+    val row = if (ctx.tv) SYRA_ROW_TV else SYRA_ROW_DESK
+    val start = if (ctx.tv) 42.dp else 26.dp
     Box(
         Modifier
             .fillMaxSize()
             .drawWithCache {
-                val height = pill.toPx()
-                val left = start.toPx() - 16.dp.toPx()
-                val right = size.width - 22.dp.toPx()
-                // Mörkare där raderna står, så att texten syns mot kanterna.
-                val shade = Brush.horizontalGradient(
-                    0f to SYRA_NIGHT.copy(alpha = 0.55f),
-                    0.62f to SYRA_NIGHT.copy(alpha = 0.18f),
+                val edge = Brush.verticalGradient(
+                    0f to Color.Transparent,
+                    0.18f to SYRA_LIME.copy(alpha = 0.2f),
+                    0.82f to SYRA_LIME.copy(alpha = 0.2f),
                     1f to Color.Transparent,
                 )
+                val bar = 3.dp.toPx()
+                val barHeight = row.toPx() * 0.5f
+                val barLeft = start.toPx() - 16.dp.toPx()
                 onDrawBehind {
-                    val t = clock.value
-                    drawSyraAura(t)
-                    drawRect(shade)
+                    drawRect(SYRA_NIGHT)
+                    val line = 1.dp.toPx()
+                    drawRect(edge, topLeft = Offset(size.width - line, 0f), size = Size(line, size.height))
                     if (nav.target >= 0 && !nav.centers[nav.target].isNaN()) {
-                        val lit = if (ctx.hasFocus || !ctx.tv) 1f else 0.55f
+                        val lit = if (ctx.hasFocus || !ctx.tv) 1f else 0.4f
                         val y = nav.markerY.value
-                        drawSyraPill(y, height, left, right, lit)
+                        drawRoundRect(
+                            SYRA_LIME.copy(alpha = lit),
+                            topLeft = Offset(barLeft, y - barHeight / 2f),
+                            size = Size(bar, barHeight),
+                            cornerRadius = CornerRadius(bar / 2f),
+                        )
                     }
                 }
             },
@@ -2003,17 +2010,16 @@ private fun SyraMenu(ctx: MenuContext) {
             Modifier
                 .fillMaxSize()
                 .graphicsLayer()
-                .padding(start = start, end = 16.dp, top = if (ctx.tv) 26.dp else 20.dp, bottom = 20.dp),
+                .padding(start = start, end = 20.dp, top = if (ctx.tv) 30.dp else 22.dp, bottom = 22.dp),
         ) {
             StyledMiniPlayer(ctx)
             SyraHeader(ctx)
-            Spacer(Modifier.height(if (ctx.tv) 22.dp else 16.dp))
+            Spacer(Modifier.height(if (ctx.tv) 26.dp else 18.dp))
             for (i in 0..FOOTBALL_ROW) SyraRow(ctx, i, if (i == FOOTBALL_ROW && liveMatches > 0) liveMatches else null)
             Spacer(Modifier.height(if (ctx.tv) 12.dp else 8.dp))
             for (i in FOOTBALL_ROW + 1 until TOP10_ROW) SyraRow(ctx, i, null)
             Spacer(Modifier.height(if (ctx.tv) 12.dp else 8.dp))
-            // Veckans topp 10 som en rad bland de andra: den gula skylten slår sig med det limegula.
-            SyraRow(ctx, TOP10_ROW, null, label = "Veckans topp 10")
+            SyraRow(ctx, TOP10_ROW, null)
             SyraRow(ctx, MUSIC_ROW, null)
             SyraRow(ctx, FIRE_ROW, null)
             Spacer(Modifier.weight(1f))
@@ -2021,22 +2027,14 @@ private fun SyraMenu(ctx: MenuContext) {
                 ImportIndicator(ctx.state.importState)
                 Spacer(Modifier.height(8.dp))
             }
-            if (ctx.tv && ctx.hasFocus) {
-                val peeks = rememberMenuPeeks(ctx.state)
-                SyraPeek(peeks, ctx.active)
-                Spacer(Modifier.height(10.dp))
-            }
             SyraRow(ctx, SETTINGS_ROW, null)
         }
     }
 }
 
-/** Det limegula skenet kring klockan. */
-private val SYRA_GLOW = Shadow(SYRA_LIME.copy(alpha = 0.45f), blurRadius = 26f)
-
 /**
- * Toppen av menyn: klockan stor i Anton, limegul med ett sken, och dagen
- * under i glesa versaler. Datorn: appens namn i samma stil.
+ * Toppen av menyn: klockan i Anton, ljus och stilla, och dagen under i
+ * dämpade, glesa versaler. Datorn: appens namn i samma stil.
  */
 @Composable
 private fun SyraHeader(ctx: MenuContext) {
@@ -2044,29 +2042,29 @@ private fun SyraHeader(ctx: MenuContext) {
         val time = Instant.ofEpochMilli(ctx.state.clock).atZone(ZoneId.systemDefault())
         Text(
             time.format(STYLED_TIME),
-            style = TextStyle(fontFamily = menuDisplayFont, fontSize = 76.sp, lineHeight = 80.sp, letterSpacing = 0.5.sp, shadow = SYRA_GLOW),
-            color = SYRA_LIME,
+            style = TextStyle(fontFamily = menuDisplayFont, fontSize = 46.sp, lineHeight = 50.sp, letterSpacing = 0.5.sp),
+            color = SYRA_TEXT,
             maxLines = 1,
             softWrap = false,
         )
         Text(
             time.format(STYLED_DATE).uppercase(SWEDISH_UPPER),
-            style = TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 4.sp),
+            style = TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Medium, fontSize = 11.sp, letterSpacing = 3.sp),
             color = SYRA_MUTED,
             maxLines = 1,
             softWrap = false,
-            modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+            modifier = Modifier.padding(start = 1.dp, top = 2.dp),
         )
     } else {
         Text(
             "TV",
-            style = TextStyle(fontFamily = menuDisplayFont, fontSize = 40.sp, lineHeight = 44.sp, letterSpacing = 1.sp, shadow = SYRA_GLOW),
-            color = SYRA_LIME,
+            style = TextStyle(fontFamily = menuDisplayFont, fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = 1.sp),
+            color = SYRA_TEXT,
             maxLines = 1,
         )
         Text(
             "FÖR ${platformName.uppercase()}",
-            style = TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 3.sp),
+            style = TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Medium, fontSize = 10.sp, letterSpacing = 3.sp),
             color = SYRA_MUTED,
             maxLines = 1,
         )
@@ -2074,8 +2072,8 @@ private fun SyraHeader(ctx: MenuContext) {
 }
 
 /**
- * En rad: symbolen i limegult och namnet i smala, feta versaler. Där pillret
- * ligger blir raden svart (syraKnockout), också medan pillret glider förbi.
+ * En rad: bara namnet, i smala versaler. Raden man står på i limegult och
+ * fetare; den man är i (när menyn inte har markeringen) ljus; resten dämpade.
  */
 @Composable
 private fun SyraRow(ctx: MenuContext, index: Int, liveCount: Int?, label: String? = null) {
@@ -2083,40 +2081,42 @@ private fun SyraRow(ctx: MenuContext, index: Int, liveCount: Int?, label: String
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val isActive = ctx.active == index
-    val tone by animateFloatAsState(if (isActive) 1f else if (hovered) 0.6f else 0f, tween(180), label = "syra-rad")
+    val lit = isActive && (ctx.hasFocus || !ctx.tv)
+    val tone by animateFloatAsState(
+        when {
+            lit -> 1f
+            isActive -> 0.7f
+            hovered -> 0.45f
+            else -> 0f
+        },
+        tween(220),
+        label = "syra-rad",
+    )
     Row(
         Modifier
             .fillMaxWidth()
-            .height(if (ctx.tv) SYRA_PILL_TV else SYRA_PILL_DESK)
+            .height(if (ctx.tv) SYRA_ROW_TV else SYRA_ROW_DESK)
             .onGloballyPositioned { ctx.nav.placed(index, it.positionInRoot().y + it.size.height / 2f - ctx.nav.top) }
-            .syraKnockout(ctx.nav, index, if (ctx.tv) SYRA_PILL_TV else SYRA_PILL_DESK)
             .hoverable(interaction)
             .then(ctx.row(index, interaction))
             .pointerHoverIcon(PointerIcon.Hand),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            row.icon,
-            contentDescription = null,
-            tint = lerp(SYRA_LIME.copy(alpha = 0.55f), SYRA_LIME, tone),
-            modifier = Modifier.size(if (ctx.tv) 20.dp else 16.dp),
-        )
-        Spacer(Modifier.width(if (ctx.tv) 16.dp else 12.dp))
         Text(
             (label ?: row.label).uppercase(SWEDISH_UPPER),
             style = TextStyle(
                 fontFamily = menuCondensedFont,
-                fontWeight = FontWeight.Bold,
-                fontSize = if (ctx.tv) 19.sp else 14.sp,
-                letterSpacing = 1.4.sp,
+                fontWeight = if (lit) FontWeight.Bold else FontWeight.Medium,
+                fontSize = if (ctx.tv) 18.sp else 13.sp,
+                letterSpacing = 2.2.sp,
             ),
-            color = lerp(SYRA_TEXT.copy(alpha = 0.6f), SYRA_TEXT, tone),
+            color = lerp(SYRA_TEXT.copy(alpha = 0.44f), if (lit) SYRA_LIME else SYRA_TEXT, tone),
             maxLines = 1,
             softWrap = false,
         )
         if (liveCount != null) {
             Spacer(Modifier.width(14.dp))
-            Box(Modifier.size(7.dp).clip(CircleShape).background(SYRA_LIME))
+            Box(Modifier.size(6.dp).clip(CircleShape).background(SYRA_LIME))
             Spacer(Modifier.width(7.dp))
             Text(
                 "$liveCount LIVE",
@@ -2124,64 +2124,6 @@ private fun SyraRow(ctx: MenuContext, index: Int, liveCount: Int?, label: String
                 color = SYRA_LIME,
                 maxLines = 1,
             )
-        }
-    }
-}
-
-@Composable
-private fun SyraPeek(peeks: List<PeekInfo?>, index: Int) {
-    AnimatedContent(
-        targetState = index,
-        transitionSpec = { (fadeIn(tween(240)) + slideInHorizontally(tween(260)) { it / 14 }) togetherWith fadeOut(tween(120)) },
-        label = "syra-glimt",
-    ) { at ->
-        val info = peeks.getOrNull(at)
-        if (info == null || at == SETTINGS_ROW) {
-            Spacer(Modifier.height(0.dp))
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (info.image != null) {
-                    Box(
-                        Modifier
-                            .size(width = if (info.poster) 40.dp else 64.dp, height = if (info.poster) 60.dp else 36.dp)
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
-                            .background(SYRA_LIME.copy(alpha = 0.06f)),
-                    ) {
-                        RemoteImage(
-                            url = info.image,
-                            modifier = Modifier.fillMaxSize(),
-                            maxSide = 200,
-                            contentScale = if (info.poster) ContentScale.Crop else ContentScale.Fit,
-                        )
-                    }
-                    Spacer(Modifier.width(14.dp))
-                }
-                Column {
-                    Text(
-                        info.kicker.uppercase(SWEDISH_UPPER),
-                        style = TextStyle(fontFamily = menuCondensedFont, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 2.6.sp),
-                        color = SYRA_LIME,
-                        maxLines = 1,
-                    )
-                    Text(
-                        info.title,
-                        style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold),
-                        color = SYRA_TEXT,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 3.dp),
-                    )
-                    info.line?.takeIf { it.isNotBlank() }?.let {
-                        Text(
-                            it,
-                            style = TextStyle(fontSize = 11.sp),
-                            color = SYRA_MUTED,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
         }
     }
 }
@@ -2253,13 +2195,14 @@ internal fun DrawScope.menuMiniature(style: MenuStyle) {
             }
         }
         MenuStyle.SYRA -> {
-            drawSyraAura(9f)
+            drawRect(SYRA_NIGHT)
+            drawRect(SYRA_TEXT, topLeft = Offset(w * 0.12f, h * 0.13f), size = Size(w * 0.2f, h * 0.06f))
             for (k in 0 until 6) {
                 val y = h * 0.3f + k * h * 0.105f
                 val lit = k == 3
-                if (lit) drawSyraPill(y + h * 0.017f, h * 0.1f, w * 0.06f, w * 0.7f, 1f)
+                if (lit) drawRect(SYRA_LIME, topLeft = Offset(w * 0.07f, y - h * 0.01f), size = Size(w * 0.012f, h * 0.055f))
                 drawRect(
-                    if (lit) SYRA_INK else SYRA_TEXT.copy(alpha = 0.55f),
+                    if (lit) SYRA_LIME else SYRA_TEXT.copy(alpha = 0.45f),
                     topLeft = Offset(w * 0.12f, y),
                     size = Size(w * 0.28f, h * 0.035f),
                 )

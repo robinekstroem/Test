@@ -63,6 +63,8 @@ data class Settings(
     val subtitleSize: String? = null,
     /** Hur ofta allt hämtas på nytt av sig självt: namnet på en AutoRefresh. Null: en gång per dygn. */
     val autoRefresh: String? = null,
+    /** De senaste sökningarna under Sök, nyast först. */
+    val recentSearches: List<String> = emptyList(),
 )
 
 /** Brasan (se Fireplace.kt). Bakgrunden väljs bland omslagsväggarna (WallStyle.FIRE). */
@@ -177,6 +179,9 @@ class Storage {
             liveScoreBar = o.optBoolean("liveScoreBar", true),
             subtitleSize = o.optString("subtitleSize", "").ifEmpty { null },
             autoRefresh = o.optString("autoRefresh", "").ifEmpty { null },
+            recentSearches = o.optJSONArray("recentSearches")?.let { array ->
+                List(array.length()) { array.optString(it) }.filter { it.isNotBlank() }
+            }.orEmpty(),
         )
     }.getOrDefault(Settings())
 
@@ -217,6 +222,7 @@ class Storage {
                 .put("liveScoreBar", settings.liveScoreBar)
                 .put("subtitleSize", settings.subtitleSize)
                 .put("autoRefresh", settings.autoRefresh)
+                .put("recentSearches", JSONArray(settings.recentSearches))
             writeAtomically(settingsFile, o.toString(2).toByteArray(Charsets.UTF_8))
         }
     }

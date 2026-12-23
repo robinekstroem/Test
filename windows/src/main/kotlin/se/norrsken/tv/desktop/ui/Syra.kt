@@ -77,15 +77,11 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /*
- * Syra, ur Polarnatt (temat med samma namn på telefonen): mörkt och limegult.
- * En mörk aura, som fotbollens kväll: limegula sken som faller in snett
- * uppifrån och andas sakta, och damm som stiger sakta i ljuset och glimmar.
- * Inget annat rör sig.
- *
- * Bakom sidorna ritar grafikkortet auran (syra.agsl, LiveScene.SYRA). Menyn
- * och kategorierna ritar sin egen här, med Compose: ett sken och ett trettiotal
- * dammkorn, lätt att rita varje bildruta. Raden man står på ligger i ett rent
- * limegult piller med svart text, utan sken och utan ljus runt.
+ * Syra, ur Polarnatt (temat med samma namn på telefonen): svart och limegult,
+ * stilrent. Bakom sidorna en mörk aura, som fotbollens kväll: limegula sken
+ * som faller in snett uppifrån och andas sakta, och damm som stiger sakta i
+ * ljuset (syra.agsl, LiveScene.SYRA). Menyn och kategorierna är bara svarta,
+ * med text: raden man står på i limegult med en tunn limegul linje framför.
  */
 
 internal val SYRA_LIME = Color(0xFFC8FF00)
@@ -97,170 +93,11 @@ internal val SYRA_INK = Color(0xFF0A0C00)
 internal val SYRA_NIGHT = Color(0xFF030400)
 private val SYRA_DEEP = Color(0xFF1C2600)
 
-/** Klockan i menyn börjar här (sekunder), så att dammet redan svävar när menyn kommer fram. */
-private const val SYRA_START_S = 13.4f
-
 /**
  * Syras tempo: allt som rör sig i temat (dammet, skenet som andas och scenen
  * bakom sidorna) går så här fort. Lugnt.
  */
 internal const val SYRA_TEMPO = 0.72f
-
-/** Sekunder sedan menyn kom fram (plus [SYRA_START_S]), en gång per bildruta. */
-@Composable
-internal fun rememberSyraClock(): State<Float> = produceState(SYRA_START_S) {
-    val start = withFrameNanos { it }
-    while (true) {
-        withFrameNanos { now -> value = SYRA_START_S + (now - start) / 1e9f * SYRA_TEMPO }
-    }
-}
-
-// --- Auran ----------------------------------------------------------------------------------
-
-/**
- * Ett dammkorn i auran: var det börjar (del av ytans bredd och höjd), radie
- * (dp), hur fort det stiger (dp per sekund), hur starkt det är, och när och
- * hur fort det glimmar.
- */
-private class AuraMote(
-    val x: Float,
-    val y: Float,
-    val radius: Float,
-    val speed: Float,
-    val bright: Float,
-    val phase: Float,
-    val rate: Float,
-)
-
-/** Dammet i menyn och kategorierna: samma korn varje gång. */
-private val MOTES: List<AuraMote> = run {
-    val random = java.util.Random(26L)
-    List(34) {
-        AuraMote(
-            x = random.nextFloat(),
-            y = random.nextFloat(),
-            radius = 0.7f + 1.4f * random.nextFloat(),
-            speed = 4f + 8f * random.nextFloat(),
-            bright = 0.35f + 0.65f * random.nextFloat(),
-            phase = random.nextFloat() * 6.2832f,
-            rate = 0.3f + 0.5f * random.nextFloat(),
-        )
-    }
-}
-
-/** Skenet i auran: vinkeln (grader, snett ner mot höger) och var det kommer in (del av bredden). */
-private const val AURA_ANGLE = 15f
-private const val AURA_FROM = 0.2f
-
-private val SYRA_DUST = lerp(SYRA_PALE, SYRA_LIME, 0.35f)
-
-/**
- * Syra: auran bakom menyn och kategorierna, som scenen bakom sidorna
- * (syra.agsl). Nästan svart, med ett limegult sken som faller in snett
- * uppifrån och andas sakta, och damm som stiger sakta i ljuset och glimmar.
- * Utanför skenet syns dammet knappt. [t]: sekunder.
- */
-internal fun DrawScope.drawSyraAura(t: Float) = clipRect {
-    val w = size.width
-    val h = size.height
-    drawRect(SYRA_NIGHT)
-    // Ett svagt mörkgrönt dis högst upp, där ljuset kommer in.
-    drawRect(
-        Brush.radialGradient(
-            0f to SYRA_DEEP.copy(alpha = 0.7f),
-            1f to Color.Transparent,
-            center = Offset(w * 0.35f, -h * 0.05f),
-            radius = max(w, h) * 0.75f,
-        ),
-    )
-    val breathe = 0.82f + 0.18f * sin(t * 0.35f)
-    val from = Offset(w * AURA_FROM, -h * 0.06f)
-    val beam = w * 0.95f
-    withTransform({ rotate(-AURA_ANGLE, from) }) {
-        drawRect(
-            Brush.horizontalGradient(
-                0f to Color.Transparent,
-                0.5f to SYRA_LIME.copy(alpha = 0.085f * breathe),
-                1f to Color.Transparent,
-                startX = from.x - beam / 2f,
-                endX = from.x + beam / 2f,
-            ),
-            topLeft = Offset(from.x - beam / 2f, from.y),
-            size = Size(beam, h * 1.5f),
-        )
-    }
-    // Skenet tonar ut nedåt.
-    drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.45f to SYRA_NIGHT.copy(alpha = 0.3f), 1f to SYRA_NIGHT.copy(alpha = 0.85f)))
-    // Dammet: starkast i skenet, och glimmar sakta.
-    val angle = Math.toRadians(AURA_ANGLE.toDouble())
-    val down = Offset(sin(angle).toFloat(), cos(angle).toFloat())
-    val across = Offset(down.y, -down.x)
-    val unit = 1.dp.toPx()
-    for (mote in MOTES) {
-        val rise = mote.speed * unit * t
-        val y = (mote.y * h - rise).mod(h + 20f * unit) - 10f * unit
-        val x = mote.x * w + 4f * unit * sin(t * 0.2f + mote.phase)
-        val d = Offset(x - from.x, y - from.y)
-        val u = (d.x * across.x + d.y * across.y) / (beam * 0.32f)
-        val s = (d.x * down.x + d.y * down.y) / h
-        val lit = exp(-u * u) * (1f - s * 0.75f).coerceIn(0f, 1f)
-        val glint = 0.4f + 0.6f * (0.5f + 0.5f * sin(t * mote.rate + mote.phase))
-        val alpha = mote.bright * glint * (0.12f + 0.88f * lit) * 0.75f
-        drawCircle(SYRA_DUST.copy(alpha = alpha.coerceIn(0f, 1f)), radius = mote.radius * unit, center = Offset(x, y))
-    }
-}
-
-// --- Pillret ---------------------------------------------------------------------------------
-
-/**
- * Det limegula pillret bakom raden man står på: mitt på [centerY], [height]
- * högt, från [left] till [right]. Rent, utan sken runt. [lit] under 1: menyn
- * har inte markeringen (tv), och pillret lyser svagare.
- */
-internal fun DrawScope.drawSyraPill(centerY: Float, height: Float, left: Float, right: Float, lit: Float) {
-    val top = centerY - height / 2f
-    val width = right - left
-    val radius = height / 2f
-    drawRoundRect(
-        Brush.verticalGradient(0f to SYRA_HOT, 0.5f to SYRA_LIME, 1f to Color(0xFFB4E600), startY = top, endY = top + height),
-        topLeft = Offset(left, top),
-        size = Size(width, height),
-        cornerRadius = CornerRadius(radius),
-        alpha = 0.45f + 0.55f * lit,
-    )
-}
-
-/** Det som ritas i pillret blir mörkt, som utstansat ur det limegula. */
-private val KNOCKOUT = Paint().apply { colorFilter = ColorFilter.tint(SYRA_INK, BlendMode.SrcIn) }
-
-/**
- * En rad i menyn med pillret: där pillret ligger över raden ritas den mörk,
- * annars som vanligt. Följer pillret när det glider, punkt för punkt, så att
- * texten aldrig försvinner mot det limegula.
- */
-internal fun Modifier.syraKnockout(nav: StyledNav, index: Int, pillHeight: Dp): Modifier = drawWithContent {
-    val center = nav.centers[index]
-    if (nav.target < 0 || center.isNaN()) {
-        drawContent()
-        return@drawWithContent
-    }
-    val pill = pillHeight.toPx()
-    val rowTop = center - size.height / 2f
-    val top = nav.markerY.value - pill / 2f - rowTop
-    val bottom = top + pill
-    if (bottom <= 0f || top >= size.height) {
-        drawContent()
-        return@drawWithContent
-    }
-    val wide = size.width * 2f + 200f
-    if (top > 0f) clipRect(left = -wide, top = -wide, right = wide, bottom = top) { this@drawWithContent.drawContent() }
-    if (bottom < size.height) clipRect(left = -wide, top = bottom, right = wide, bottom = wide) { this@drawWithContent.drawContent() }
-    drawIntoCanvas { canvas ->
-        canvas.saveLayer(Rect(-wide, max(top, -wide), wide, min(bottom, wide)), KNOCKOUT)
-        drawContent()
-        canvas.restore()
-    }
-}
 
 // --- Formspråket i hela appen ------------------------------------------------------------------
 
