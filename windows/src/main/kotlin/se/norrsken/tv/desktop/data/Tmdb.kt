@@ -99,6 +99,11 @@ object TitleCleaner {
 
     fun searchTitle(name: String): Pair<String, Int?> = cleaned[name] ?: clean(name).also { cleaned[name] = it }
 
+    /** Ett namn som rensades förra gången ([NameCache]): behöver inte rensas om. */
+    internal fun remember(name: String, value: Pair<String, Int?>) {
+        cleaned.putIfAbsent(name, value)
+    }
+
     private fun clean(name: String): Pair<String, Int?> {
         val withoutQuality = emptyBrackets.replace(language.replace(quality.replace(name, " "), " "), " ")
         val year = titleYear(withoutQuality.trim())

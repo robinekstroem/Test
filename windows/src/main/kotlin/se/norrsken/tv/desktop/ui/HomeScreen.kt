@@ -1164,6 +1164,16 @@ internal fun buildCatalog(
         val items = list.asSequence().distinctBy { seriesIdentity(it) }.take(ROW).map { SeriesItem(versions.versionsOf(it).first()) }.toList()
         if (items.size >= 6) into += HomeRow(title, items)
     }
+    // Samma rader, de bästa efter [key] (högst först): bara de som behövs sorteras fram,
+    // inte alla tiotusentals. Det var det mesta av tiden startsidan tog att ordna.
+    fun movieRowBy(title: String, list: List<Movie>, into: MutableList<HomeRow>, key: (Movie) -> Double) {
+        val items = bestDistinct(list, ROW, key) { identity(it) }.map { MovieItem(versions.versionsOf(it).first()) }
+        if (items.size >= 6) into += HomeRow(title, items)
+    }
+    fun seriesRowBy(title: String, list: List<Series>, into: MutableList<HomeRow>, key: (Series) -> Double) {
+        val items = bestDistinct(list, ROW, key) { seriesIdentity(it) }.map { SeriesItem(versions.versionsOf(it).first()) }
+        if (items.size >= 6) into += HomeRow(title, items)
+    }
 
     // Trendar just nu: TMDB:s lista för i dag, med det som finns i biblioteket.
     if (trending.isNotEmpty()) {
@@ -1211,22 +1221,22 @@ internal fun buildCatalog(
         if (items.size >= 4) leading += HomeRow("Nytt sedan sist", items)
     }
 
-    val popular = movies.mapNotNull { m -> movieTmdb(m)?.popularity?.takeIf { it > 0.0 }?.let { m to it } }
-        .sortedByDescending { it.second }.map { it.first }
-    movieRow("Populärt just nu", popular, leading)
-    movieRow("Nyligen tillagda filmer", movies.sortedByDescending { it.addedUtc }, leading)
+    val popularity = HashMap<String, Double>()
+    for (m in movies) movieTmdb(m)?.popularity?.takeIf { it > 0.0 }?.let { popularity[m.key] = it }
+    movieRowBy("Populärt just nu", movies.filter { popularity.containsKey(it.key) }, leading) { popularity.getValue(it.key) }
+    movieRowBy("Nyligen tillagda filmer", movies, leading) { it.addedUtc.toDouble() }
 
-    val popularSeries = series.mapNotNull { s -> seriesTmdb(s)?.popularity?.takeIf { it > 0.0 }?.let { s to it } }
-        .sortedByDescending { it.second }.map { it.first }
-    seriesRow("Populära serier", popularSeries, trailing)
-    seriesRow("Nya serier", series.sortedByDescending { it.addedUtc }, trailing)
-    movieRow("Högst betyg", movies.filter { score.containsKey(it.key) }.sortedByDescending { score[it.key] }, trailing)
+    val seriesPopularity = HashMap<String, Double>()
+    for (s in series) seriesTmdb(s)?.popularity?.takeIf { it > 0.0 }?.let { seriesPopularity[s.key] = it }
+    seriesRowBy("Populära serier", series.filter { seriesPopularity.containsKey(it.key) }, trailing) { seriesPopularity.getValue(it.key) }
+    seriesRowBy("Nya serier", series, trailing) { it.addedUtc.toDouble() }
+    movieRowBy("Högst betyg", movies.filter { score.containsKey(it.key) }, trailing) { score.getValue(it.key) }
 
     val index = GenreIndex.build(library, facts, { movieTmdb(it)?.genres }, { seriesTmdb(it)?.genres })
     val genresOfMovie = HashMap<String, MutableList<Genre>>()
     index.movies.forEach { (genre, list) -> list.forEach { genresOfMovie.getOrPut(it.key) { ArrayList(3) } += genre } }
     val bestByGenre = index.movies.mapValues { (_, list) ->
-        list.filterNot { versions.isHidden(it) }.sortedByDescending { score[it.key] ?: 0.0 }.asSequence().distinctBy { identity(it) }.take(60).toList()
+        bestDistinct(list.filterNot { versions.isHidden(it) }, 60, { score[it.key] ?: 0.0 }) { identity(it) }
     }
     for (genre in homeGenres) movieRow(genre.label, bestByGenre[genre] ?: emptyList(), trailing)
     // Julfilmerna i november och december.
@@ -1253,6 +1263,91 @@ private const val PROVIDER_VOTES = 30
 
 /** Topp tio, som på streamingtjänsterna. */
 private const val TRENDING_ROW = 10
+
+/**
+ * De [want] första olika (efter [identity]) när [items] ordnas efter [key],
+ * högst först och i listans ordning vid lika — precis som att sortera allt
+ * (stabilt) och ta de första, men bara de bästa några hundra sorteras. Räcker
+ * de inte (många versioner av samma film) tas fler.
+ */
+private fun <T> bestDistinct(items: List<T>, want: Int, key: (T) -> Double, identity: (T) -> String): List<T> {
+    if (items.isEmpty() || want <= 0) return emptyList()
+    val keys = DoubleArray(items.size) { key(items[it]) }
+    var count = want * 8
+    while (true) {
+        val order = topIndices(keys, count)
+        val seen = HashSet<String>(want * 2)
+        val out = ArrayList<T>(want)
+        for (index in order) {
+            val item = items[index]
+            if (seen.add(identity(item))) {
+                out += item
+                if (out.size == want) return out
+            }
+        }
+        if (order.size >= items.size) return out
+        count *= 4
+    }
+}
+
+/** Index för de [count] största i [keys], störst först och lägst index först vid lika. */
+private fun topIndices(keys: DoubleArray, count: Int): IntArray {
+    val n = keys.size
+    // a går före b: större, eller lika och tidigare i listan.
+    fun before(a: Int, b: Int): Boolean = keys[a] > keys[b] || (keys[a] == keys[b] && a < b)
+    val size = minOf(count, n)
+    // En hög med de bästa hittills, den sämsta av dem överst, så att den kan bytas ut.
+    val heap = IntArray(size)
+    var filled = 0
+    fun siftUp(start: Int) {
+        var i = start
+        while (i > 0) {
+            val parent = (i - 1) / 2
+            if (before(heap[parent], heap[i])) {
+                val t = heap[parent]; heap[parent] = heap[i]; heap[i] = t
+                i = parent
+            } else {
+                break
+            }
+        }
+    }
+    fun siftDown(length: Int) {
+        var i = 0
+        while (true) {
+            val left = 2 * i + 1
+            if (left >= length) break
+            val right = left + 1
+            // Den sämre av barnen (den som inte går före).
+            var worse = left
+            if (right < length && before(heap[left], heap[right])) worse = right
+            if (before(heap[worse], heap[i])) break
+            val t = heap[worse]; heap[worse] = heap[i]; heap[i] = t
+            i = worse
+        }
+    }
+    for (i in 0 until n) {
+        if (filled < size) {
+            heap[filled] = i
+            siftUp(filled)
+            filled++
+        } else if (size > 0 && before(i, heap[0])) {
+            heap[0] = i
+            siftDown(size)
+        }
+    }
+    // De bästa, i ordning: ta ut den sämsta i taget och lägg den sist.
+    val result = IntArray(size)
+    var length = size
+    while (length > 0) {
+        result[length - 1] = heap[0]
+        length--
+        if (length > 0) {
+            heap[0] = heap[length]
+            siftDown(length)
+        }
+    }
+    return result
+}
 
 /** En trendande titel i biblioteket efter titel och år, när TMDB-id:t inte är känt ännu. */
 private fun <T> trendingMatch(byKey: Map<String, T>, kind: String, title: TrendingTitle): T? =

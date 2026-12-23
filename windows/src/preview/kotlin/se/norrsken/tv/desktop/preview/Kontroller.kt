@@ -5,6 +5,7 @@ import se.norrsken.tv.desktop.data.AppDirs
 import se.norrsken.tv.desktop.data.LiveChannel
 import se.norrsken.tv.desktop.data.Library
 import se.norrsken.tv.desktop.data.Movie
+import se.norrsken.tv.desktop.data.NameCache
 import se.norrsken.tv.desktop.data.SearchText
 import se.norrsken.tv.desktop.data.Series
 import se.norrsken.tv.desktop.data.SourceContent
@@ -14,6 +15,8 @@ import se.norrsken.tv.desktop.data.TmdbFacts
 import se.norrsken.tv.desktop.data.TmdbStore
 import se.norrsken.tv.desktop.data.VersionIndex
 import se.norrsken.tv.desktop.data.titleYear
+import se.norrsken.tv.desktop.ui.MovieItem
+import se.norrsken.tv.desktop.ui.SeriesItem
 import se.norrsken.tv.desktop.ui.buildCatalog
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
@@ -193,12 +196,24 @@ private fun benchLibrary() {
     val library = timed("slå ihop (Library.merge)") { Library.merge(listOf(loaded)) }
     // Var tiden går, med titelrensningen kall som vid en riktig start.
     profile("första startsidan (utan TMDB och versioner), 3 gånger") { buildCatalog(library, emptyMap(), emptyMap(), VersionIndex.EMPTY) }
-    timed("första startsidan (utan TMDB och versioner)") { buildCatalog(library, emptyMap(), emptyMap(), VersionIndex.EMPTY) }
+    val first = timed("första startsidan (utan TMDB och versioner)") { buildCatalog(library, emptyMap(), emptyMap(), VersionIndex.EMPTY) }
+    // Raderna som förut, när allt sorterades: samma filmer i samma ordning?
+    val rows = first.leading + first.trailing
+    val recent = rows.firstOrNull { it.title == "Nyligen tillagda filmer" }?.items?.map { (it as MovieItem).movie.key }
+    val recentBefore = library.movies.sortedByDescending { it.addedUtc }.asSequence().distinctBy { VersionIndex.EMPTY.identityOf(it) }.take(30).map { it.key }.toList()
+    val newSeries = rows.firstOrNull { it.title == "Nya serier" }?.items?.map { (it as SeriesItem).series.key }
+    val newSeriesBefore = library.series.sortedByDescending { it.addedUtc }.asSequence().distinctBy { VersionIndex.EMPTY.identityOf(it) }.take(30).map { it.key }.toList()
+    println("  raderna: ${rows.size}; Nyligen tillagda som förut: ${recent == recentBefore}; Nya serier som förut: ${newSeries == newSeriesBefore}")
     timed("titlarna rensade, första gången") { for (m in library.movies) TitleCleaner.searchTitle(m.name); for (s in library.series) TitleCleaner.searchTitle(s.name) }
     timed("titlarna rensade, igen (sparade)") { for (m in library.movies) TitleCleaner.searchTitle(m.name); for (s in library.series) TitleCleaner.searchTitle(s.name) }
     profile("versionerna, första gången", rounds = 1) { VersionIndex.build(library, emptyMap(), mapOf("bench" to "Källa")) }
     val versions = timed("versionerna (VersionIndex.build)") { VersionIndex.build(library, emptyMap(), mapOf("bench" to "Källa")) }
-    timed("versionerna igen") { VersionIndex.build(library, emptyMap(), mapOf("bench" to "Källa")) }
+    timed("versionerna igen (som vid nästa start, med namnen från disken)") { VersionIndex.build(library, emptyMap(), mapOf("bench" to "Källa")) }
+    val parsedList = VersionIndex.parsedFor(library)
+    timed("namnen till disken (NameCache.save)") { NameCache.save(parsedList) }
+    val back = timed("namnen från disken (NameCache.load)") { NameCache.load() }
+    println("  ${parsedList.size} namn sparade, ${back.size} lästa, samma: ${parsedList.map { it.title + it.tags.label + it.year } == back.map { it.title + it.tags.label + it.year }}, filen ${File(AppDirs.cache, "namn.bin").length() / 1024} kB")
+    File(AppDirs.cache, "namn.bin").delete()
     timed("startsidan med versioner") { buildCatalog(library, emptyMap(), emptyMap(), versions) }
     timed("sökningens nycklar") { for (m in library.movies) m.searchKey; for (s in library.series) s.searchKey; for (c in library.channels) c.searchKey }
 }

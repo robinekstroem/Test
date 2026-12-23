@@ -1,5 +1,16 @@
 package se.norrsken.tv.desktop.data
 
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -150,6 +161,29 @@ class VersionIndex private constructor(
         /** Rensad titel och taggar per namn: samma namn kommer igen vid varje ombyggnad. */
         private val parsed = ConcurrentHashMap<String, Parsed>()
 
+        /** Namn som rensats sedan det senast sparades ([NameCache]): då är det dags att spara. */
+        private val freshNames = java.util.concurrent.atomic.AtomicInteger()
+
+        /** Det som rensades förra gången, från disken ([NameCache]): det behöver inte göras om. */
+        internal fun preload(items: List<Parsed>) {
+            for (p in items) {
+                parsed.putIfAbsent(p.name, p)
+                TitleCleaner.remember(p.name, p.title to p.cleanerYear)
+            }
+        }
+
+        /** Nya namn sedan det senast sparades; räknaren nollas. */
+        internal fun takeFreshCount(): Int = freshNames.getAndSet(0)
+
+        /** Det rensade för namnen i [library], i bibliotekets ordning, till disken. */
+        internal fun parsedFor(library: Library): List<Parsed> {
+            val out = ArrayList<Parsed>(library.movies.size + library.series.size)
+            val seen = HashSet<String>(out.size * 2)
+            for (m in library.movies) if (seen.add(m.name)) parsed[m.name]?.let { out += it }
+            for (s in library.series) if (seen.add(s.name)) parsed[s.name]?.let { out += it }
+            return out
+        }
+
         /**
          * Bygger indexet. Tungt för stora bibliotek: anropas i bakgrunden.
          * [sourceNames]: källornas namn, för att skilja likadana versioner från
@@ -236,6 +270,7 @@ class VersionIndex private constructor(
         private val quickTitles = ConcurrentHashMap<String, String>()
 
         private fun parse(name: String): Parsed = parsed.getOrPut(name) {
+            freshNames.incrementAndGet()
             val (title, cleanerYear) = TitleCleaner.searchTitle(name)
             val normalized = TitleCleaner.normalize(title)
             Parsed(
@@ -328,7 +363,7 @@ class VersionIndex private constructor(
         }
     }
 
-    private class Parsed(
+    internal class Parsed(
         val name: String,
         val title: String,
         val normalized: String,
@@ -763,4 +798,100 @@ internal object VersionTags {
         val label = (languageParts + otherParts + listOfNotNull(quality, hdr)).joinToString(" · ")
         return Tags(label, score, is4k, friendly, foreign)
     }
+}
+
+/**
+ * Det rensade i namnen (titeln utan taggar, årtalet, versionens taggar) från
+ * förra körningen, på disken (namn.bin): att rensa tiotusentals namn med
+ * reguljära uttryck var det tyngsta vid varje start på Shield. Gäller bara
+ * samma version av appen: en ny version kan rensa annorlunda, och då görs
+ * det om en gång och sparas på nytt.
+ */
+internal object NameCache {
+    private val file: File get() = File(AppDirs.cache, "namn.bin")
+
+    private fun version(): String = System.getProperty("tv.version").orEmpty()
+
+    fun load(): List<VersionIndex.Parsed> = runCatching {
+        val source = file
+        if (!source.isFile) return emptyList()
+        DataInputStream(BufferedInputStream(FileInputStream(source), 1 shl 16)).use { input ->
+            if (input.readInt() != MAGIC || input.readInt() != FORMAT) return@use emptyList()
+            if (input.readStr() != version()) return@use emptyList()
+            val count = input.readInt()
+            if (count < 0 || count > MAX_ITEMS) return@use emptyList()
+            List(count) {
+                val name = input.readStr().orEmpty()
+                val title = input.readStr().orEmpty()
+                val normalized = input.readStr().orEmpty()
+                val cleanerYear = input.readInt().takeIf { it != NONE }
+                val year = input.readInt().takeIf { it != NONE }
+                val part = input.readBoolean()
+                val tags = VersionTags.Tags(
+                    label = input.readStr().orEmpty(),
+                    score = input.readInt(),
+                    is4k = input.readBoolean(),
+                    friendly = input.readBoolean(),
+                    foreign = input.readBoolean(),
+                )
+                VersionIndex.Parsed(name, title, normalized, cleanerYear, year, tags, part)
+            }
+        }
+    }.getOrDefault(emptyList())
+
+    fun save(items: List<VersionIndex.Parsed>) {
+        runCatching {
+            val target = file
+            target.parentFile?.mkdirs()
+            val temp = File(target.parentFile, target.name + ".tmp")
+            DataOutputStream(BufferedOutputStream(FileOutputStream(temp), 1 shl 16)).use { out ->
+                out.writeInt(MAGIC)
+                out.writeInt(FORMAT)
+                out.writeStr(version())
+                out.writeInt(items.size)
+                for (p in items) {
+                    out.writeStr(p.name)
+                    out.writeStr(p.title)
+                    out.writeStr(p.normalized)
+                    out.writeInt(p.cleanerYear ?: NONE)
+                    out.writeInt(p.year ?: NONE)
+                    out.writeBoolean(p.part)
+                    out.writeStr(p.tags.label)
+                    out.writeInt(p.tags.score)
+                    out.writeBoolean(p.tags.is4k)
+                    out.writeBoolean(p.tags.friendly)
+                    out.writeBoolean(p.tags.foreign)
+                }
+            }
+            try {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            } catch (e: AtomicMoveNotSupportedException) {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+        }
+    }
+
+    private fun DataOutputStream.writeStr(value: String?) {
+        if (value == null) {
+            writeInt(-1)
+            return
+        }
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        writeInt(bytes.size)
+        write(bytes)
+    }
+
+    private fun DataInputStream.readStr(): String? {
+        val size = readInt()
+        if (size < 0) return null
+        if (size > 1 shl 20) throw IOException("Trasig fil")
+        val bytes = ByteArray(size)
+        readFully(bytes)
+        return String(bytes, Charsets.UTF_8)
+    }
+
+    private const val MAGIC = 0x4E544E31 // "NTN1"
+    private const val FORMAT = 1
+    private const val NONE = Int.MIN_VALUE
+    private const val MAX_ITEMS = 5_000_000
 }

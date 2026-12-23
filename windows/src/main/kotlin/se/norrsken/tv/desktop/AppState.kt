@@ -1,6 +1,7 @@
 package se.norrsken.tv.desktop
 
 import se.norrsken.tv.desktop.data.Bakgrund
+import se.norrsken.tv.desktop.data.NameCache
 import se.norrsken.tv.desktop.data.SearchQuery
 import se.norrsken.tv.desktop.data.SearchText
 import se.norrsken.tv.desktop.data.VersionIndex
@@ -161,6 +162,8 @@ enum class SortOrder(val label: String) {
 private const val HOUR = 3_600_000L
 /** Så länge de tunga bakgrundsjobben som längst väntar på att startsidan ska bli klar. */
 private const val STARTUP_GRACE_MS = 12_000L
+/** Så länge väntar versionerna som längst på det rensade i namnen från förra körningen. */
+private const val NAMES_WAIT_MS = 6_000L
 /** Så länge efter att startsidan fått sina rader väntar TMDB, genrerna och hämtningarna. */
 private const val CALM_AFTER_HOME_MS = 6_000L
 /** Så länge ska fjärrkontrollen ha legat stilla innan allt hämtas på nytt av sig självt. */
@@ -772,7 +775,17 @@ class AppState {
             return "Startsidan var klar efter ${s(home)}" + if (parts.isEmpty()) "." else " (" + parts.joinToString(", ") + ")."
         }
 
+    /** Det rensade i namnen från förra körningen är inläst (se [NameCache]); versionerna väntar på det. */
+    private val namesReady = CompletableDeferred<Unit>()
+
     init {
+        // Samtidigt med biblioteket: det rensade i namnen från förra gången, så att
+        // versionerna (och startsidans titlar) inte behöver rensa om allt.
+        scope.launch {
+            val names = withContext(Dispatchers.IO) { NameCache.load() }
+            withContext(Bakgrund.jobb) { VersionIndex.preload(names) }
+            namesReady.complete(Unit)
+        }
         scope.launch { loadFromDisk() }
         scope.launch { footballBackground() }
         scope.launch {
@@ -1393,6 +1406,7 @@ class AppState {
         }
         versionsJob = scope.launch {
             if (!urgent) delay(VERSIONS_PAUSE_MS)
+            withTimeoutOrNull(NAMES_WAIT_MS) { namesReady.await() }
             while (versionsDirty) {
                 versionsDirty = false
                 val lib = library
@@ -1400,9 +1414,23 @@ class AppState {
                 val names = sources.associate { it.id to it.name }
                 val filter = LibraryFilter(hideForeign, hiddenGroups)
                 versions = withContext(Bakgrund.jobb) { VersionIndex.build(lib, tmdb, names, filter) }
+                // Nya namn rensades: sparas till nästa start, i lugn och ro.
+                if (VersionIndex.takeFreshCount() > 0) saveNames(lib)
                 if (versionsDirty) delay(VERSIONS_PAUSE_MS)
             }
             scheduleDisney()
+        }
+    }
+
+    private var namesSave: Job? = null
+
+    /** Det rensade i namnen till disken, till nästa start ([NameCache]). */
+    private fun saveNames(lib: Library) {
+        if (lib.movies.isEmpty() && lib.series.isEmpty()) return
+        namesSave?.cancel()
+        namesSave = scope.launch {
+            afterStartup()
+            withContext(Bakgrund.jobb) { NameCache.save(VersionIndex.parsedFor(lib)) }
         }
     }
 
