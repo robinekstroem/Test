@@ -1306,6 +1306,34 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             settleMs = 3_500L,
             content = app,
         ),
+        // En påbörjad film: Fortsätt, och Från början bredvid.
+        Scene(
+            "film-fortsatt-syra",
+            before = {
+                screen(Screen.MOVIES)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+                TvNav.drawer = TvDrawer.NONE
+                state.previewWatched(
+                    emptySet(),
+                    listOf(
+                        WatchEntry(
+                            kind = WatchKind.MOVIE,
+                            sourceId = movie.sourceId,
+                            itemId = movie.streamId.toString(),
+                            title = movie.name,
+                            subtitle = movie.group,
+                            image = movie.poster,
+                            watchedAtUtc = System.currentTimeMillis(),
+                            positionMs = 47 * 60_000L,
+                            durationMs = 128 * 60_000L,
+                        ),
+                    ),
+                )
+                state.showMovie(movie)
+            },
+            settleMs = 3_500L,
+            content = app,
+        ),
         Scene(
             "serie-syra",
             before = {

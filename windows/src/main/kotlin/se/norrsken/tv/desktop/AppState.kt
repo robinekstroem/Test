@@ -3803,9 +3803,10 @@ class AppState {
         }
     }
 
-    fun playMovie(movie: Movie) {
+    /** [fromStart]: från början, också om filmen är påbörjad (Från början på filmens sida). */
+    fun playMovie(movie: Movie, fromStart: Boolean = false) {
         val earlier = history.firstOrNull { it.kind == WatchKind.MOVIE && it.sourceId == movie.sourceId && it.itemId == movie.streamId.toString() }
-        val start = if (earlier?.resumable == true) earlier.positionMs else 0L
+        val start = if (!fromStart && earlier?.resumable == true) earlier.positionMs else 0L
         val entry = WatchEntry(
             kind = WatchKind.MOVIE,
             sourceId = movie.sourceId,
@@ -3826,7 +3827,7 @@ class AppState {
             startMs = start,
             name = movie.name,
         )
-        launchPlayback(item) {
+        launchPlayback(item, restart = fromStart) {
             val account = credentials(movie.sourceId) ?: return@launchPlayback null
             xtream.movieUrl(account.second, movie.streamId, movie.extension)
         }
@@ -3926,6 +3927,8 @@ class AppState {
         docked: Boolean = false,
         /** Samma sak en gång till (Försök igen): startas om, i stället för att bara förstoras. */
         again: Boolean = false,
+        /** Från början: startas om även om samma sak spelas i hörnet. */
+        restart: Boolean = false,
         /** Väntar så här länge innan strömmen öppnas: en kanal som provas igen. */
         delayMs: Long = 0L,
         resolve: suspend () -> String?,
@@ -3934,7 +3937,7 @@ class AppState {
         // bilden växer upp i stället för att börja om.
         val current = nowPlaying
         val identity = item.entry?.identity
-        if (!again && !preview && current != null && miniPlayer && identity != null && current.entry?.identity == identity && playerError == null) {
+        if (!again && !restart && !preview && current != null && miniPlayer && identity != null && current.entry?.identity == identity && playerError == null) {
             expandPlayer()
             return
         }
@@ -4489,7 +4492,8 @@ class AppState {
     // --- Historik ---------------------------------------------------------------
 
     /** Spela något ur historiken igen. Filmer och avsnitt fortsätter där man slutade. */
-    fun playFromHistory(entry: WatchEntry) {
+    /** [fromStart]: filmen eller avsnittet från början, också om det är påbörjat. */
+    fun playFromHistory(entry: WatchEntry, fromStart: Boolean = false) {
         historyMessage = null
         when (entry.kind) {
             WatchKind.LIVE -> {
@@ -4508,20 +4512,24 @@ class AppState {
                     historyMessage = "${entry.title} finns inte längre i källan."
                     return
                 }
-                playMovie(movie)
+                playMovie(movie, fromStart)
             }
             WatchKind.EPISODE -> {
-                val start = if (entry.resumable) entry.positionMs else 0L
+                val start = if (!fromStart && entry.resumable) entry.positionMs else 0L
                 val series = library.series.firstOrNull { it.sourceId == entry.sourceId && it.seriesId == entry.seriesId }
                 val item = NowPlaying(
                     title = entry.title,
                     subtitle = entry.subtitle,
                     live = false,
-                    entry = entry.copy(watchedAtUtc = System.currentTimeMillis(), upNext = false),
+                    entry = entry.copy(
+                        watchedAtUtc = System.currentTimeMillis(),
+                        upNext = false,
+                        positionMs = if (fromStart) 0L else entry.positionMs,
+                    ),
                     startMs = start,
                     name = series?.name,
                 )
-                launchPlayback(item) {
+                launchPlayback(item, restart = fromStart) {
                     val account = credentials(entry.sourceId) ?: return@launchPlayback null
                     xtream.episodeUrl(account.second, entry.itemId, entry.extension ?: "mp4")
                 }

@@ -457,6 +457,8 @@ private class Hero(
     /** Null: ingen Min lista-knapp. */
     val saved: Boolean?,
     val toggle: () -> Unit,
+    /** Påbörjad film eller avsnitt: Från början bredvid Fortsätt. */
+    val restart: (() -> Unit)? = null,
     val channel: Boolean = false,
     /** För loggan: "movie" eller "tv", och titelns TMDB-id. */
     val logoKind: String? = null,
@@ -581,6 +583,9 @@ private fun HeroInfo(
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 PrimaryButton(hero.playLabel, onClick = hero.play, modifier = Modifier.focusRequester(firstFocus), icon = Glyphs.Play)
+                hero.restart?.let { restart ->
+                    SecondaryButton("Från början", onClick = restart, icon = Glyphs.Restart)
+                }
                 hero.more?.let { more ->
                     SecondaryButton("Mer info", onClick = {
                         onOpen(item.key)
@@ -622,6 +627,7 @@ private fun heroOf(state: AppState, catalog: HomeCatalog, item: HomeItem): Hero 
                 overview = null,
                 playLabel = "Fortsätt",
                 play = { state.playFromHistory(entry) },
+                restart = if (entry.resumable) ({ state.playFromHistory(entry, fromStart = true) }) else null,
                 more = null,
                 saved = null,
                 toggle = {},
@@ -667,6 +673,7 @@ private fun movieHero(state: AppState, shown: Movie, resume: WatchEntry?): Hero 
         overview = tmdb?.overview?.ifBlank { null },
         playLabel = if (earlier != null) timeLeft(earlier)?.let { "Fortsätt  ·  $it" } ?: "Fortsätt" else "Spela",
         play = { state.playMovie(movie) },
+        restart = if (earlier != null) ({ state.playMovie(movie, fromStart = true) }) else null,
         more = { state.showMovie(movie) },
         saved = state.inMyList(movie),
         toggle = { state.toggleMyList(movie) },
@@ -703,6 +710,7 @@ private fun seriesHero(state: AppState, series: Series, resume: WatchEntry?): He
             else -> "Fortsätt $episode"
         },
         play = { if (latest != null) state.playFromHistory(latest) else state.showSeries(series) },
+        restart = if (latest != null && !latest.upNext && latest.resumable) ({ state.playFromHistory(latest, fromStart = true) }) else null,
         more = { state.showSeries(series) },
         saved = state.inMyList(series),
         toggle = { state.toggleMyList(series) },

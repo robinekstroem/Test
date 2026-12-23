@@ -1087,7 +1087,8 @@ private fun TvGroupList(
     Column(
         modifier
             .onGloballyPositioned { aura.top = it.positionInWindow().y }
-            .then(if (midnight || norrsken != null || premiere != null) Modifier else Modifier.drawBehind { with(aura) { drawAura() } })
+            // Syra: skenet bakom den markerade kategorin hälften så starkt.
+            .then(if (midnight || norrsken != null || premiere != null) Modifier else Modifier.drawBehind { with(aura) { drawAura(if (syraList || palette.syra) 0.5f else 1f) } })
             .onFocusChanged {
                 if (it.hasFocus != focused) {
                     // In i listan: till den valda kategorin, inte raden man råkade komma in vid.
@@ -2138,8 +2139,9 @@ internal class MenuAura(private val scope: CoroutineScope) {
         scope.launch { level.animateTo(0f, tween(AURA_FADE_MS)) }
     }
 
-    fun DrawScope.drawAura() {
-        val strength = level.value
+    /** [scale]: hur starkt skenet är (Syra: hälften). */
+    fun DrawScope.drawAura(scale: Float = 1f) {
+        val strength = level.value * scale
         if (strength <= 0.01f) return
         val color = tint.value
         drawRect(

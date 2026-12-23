@@ -546,6 +546,10 @@ internal fun MovieDetail(state: AppState, movie: Movie) {
                             icon = Glyphs.Play,
                             modifier = Modifier.focusRequester(playFocus),
                         )
+                        // Påbörjad: eller hela filmen från början.
+                        if (resumable) {
+                            SecondaryButton("Från början", onClick = { state.playMovie(movie, fromStart = true) }, icon = Glyphs.Restart)
+                        }
                         trailerUrl(info?.trailer)?.let { url ->
                             SecondaryButton("Trailer", onClick = { openInBrowser(url) }, icon = Glyphs.Movies)
                         }
@@ -1067,6 +1071,10 @@ internal fun SeriesDetail(state: AppState, series: Series) {
                                     icon = Glyphs.Play,
                                     modifier = Modifier.focusRequester(primaryFocus),
                                 )
+                                // Påbörjat avsnitt: eller samma avsnitt från början.
+                                if (!resume.upNext) {
+                                    SecondaryButton("Från början", onClick = { state.playFromHistory(resume, fromStart = true) }, icon = Glyphs.Restart)
+                                }
                             }
                             trailerUrl(series.trailer)?.let { url ->
                                 SecondaryButton("Trailer", onClick = { openInBrowser(url) }, icon = Glyphs.Movies)
