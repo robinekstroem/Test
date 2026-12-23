@@ -1,1 +1,9 @@
 # Förhandsbilderna att rita, en per rad. Tom: alla.
+telefon-meny-syra
+telefon-meny-syra-nere
+telefon-meny-stark-nere
+meny-syra-hem
+meny-stark
+meny-premiar
+meny-norrsken
+meny-minimal

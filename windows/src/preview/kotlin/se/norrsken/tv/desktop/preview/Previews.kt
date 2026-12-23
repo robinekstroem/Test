@@ -112,6 +112,9 @@ private const val WIDTH = 1920
 private const val HEIGHT = 1080
 private val TV_DENSITY = Density(density = 1.2f, fontScale = 1.25f)
 
+/** En telefon på tvären (2 340 × 1 080) med Shield-appen: lika bred som tv:n, men lägre. */
+private const val PHONE_HEIGHT = WIDTH * 1080 / 2340
+
 private lateinit var out: File
 
 fun main(args: Array<String>) {
@@ -205,6 +208,8 @@ private class Scene(
     val each: () -> Unit = {},
     /** Hur länge det får ta sig: bilder, animationer, nätet. */
     val settleMs: Long = 2_600L,
+    /** Bildens höjd: tv:ns, eller lägre som en telefon på tvären. */
+    val height: Int = HEIGHT,
     val content: @Composable () -> Unit,
 ) {
     @OptIn(ExperimentalComposeUiApi::class)
@@ -214,7 +219,7 @@ private class Scene(
         // och då kastar Compose ("performMeasureAndLayout called during measure layout")
         // och scenen blir halvfärdig: menyn kommer aldrig fram och omslagen laddas inte.
         onUi { before() }
-        val scene = onUi { ImageComposeScene(WIDTH, HEIGHT, TV_DENSITY, coroutineContext = Dispatchers.Main, content = content) }
+        val scene = onUi { ImageComposeScene(WIDTH, height, TV_DENSITY, coroutineContext = Dispatchers.Main, content = content) }
         try {
             val start = System.nanoTime()
             onUi {
@@ -1189,6 +1194,53 @@ private fun scenes(state: AppState, data: PreviewData): List<Scene> {
             },
             each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
             settleMs = 3_600L,
+            content = app,
+        ),
+        // Shield-appen på en telefon: menyn är högre än skärmen och rullar. Överst,
+        // och nere vid Inställningar (markeringen där drar ner menyn).
+        Scene(
+            "telefon-meny-syra",
+            before = {
+                screen(Screen.HOME)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+            },
+            after = {
+                TvNav.holdMenu = true
+                TvNav.openMenu()
+            },
+            each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
+            settleMs = 3_600L,
+            height = PHONE_HEIGHT,
+            content = app,
+        ),
+        Scene(
+            "telefon-meny-syra-nere",
+            before = {
+                screen(Screen.SETTINGS)()
+                state.selectMenuStyle(MenuStyle.SYRA)
+            },
+            after = {
+                TvNav.holdMenu = true
+                TvNav.openMenu()
+            },
+            each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
+            settleMs = 3_600L,
+            height = PHONE_HEIGHT,
+            content = app,
+        ),
+        Scene(
+            "telefon-meny-stark-nere",
+            before = {
+                screen(Screen.SETTINGS)()
+                state.selectMenuStyle(MenuStyle.STARK)
+            },
+            after = {
+                TvNav.holdMenu = true
+                TvNav.openMenu()
+            },
+            each = { if (TvNav.drawer != TvDrawer.MENU) TvNav.openMenu() },
+            settleMs = 3_600L,
+            height = PHONE_HEIGHT,
             content = app,
         ),
         Scene(

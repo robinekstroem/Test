@@ -23,6 +23,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
@@ -177,6 +179,16 @@ private val SWEDISH_UPPER: Locale = Locale.forLanguageTag("sv-SE")
  * strecket och ringarna som glider. Båda studsar lite när de stannar.
  */
 @Stable
+/**
+ * Menyns rader rullar när de inte får plats (Shield-appen på en telefon, som är
+ * lägre än tv:n): med fingret, eller med pilarna, som tar raden de står på in i
+ * bild. Får allt plats ser menyn ut precis som förut: fältet är minst lika högt
+ * som menyn, så det som står längst ner (Inställningar) står kvar nere i botten.
+ * Sätts efter fillMaxSize och före padding.
+ */
+@Composable
+private fun Modifier.menuScroll(): Modifier = verticalScroll(rememberScrollState())
+
 internal class StyledNav(private val scope: CoroutineScope) {
     /** Raden som har markeringen, eller -1. */
     var focused by mutableIntStateOf(-1)
@@ -217,9 +229,14 @@ internal class StyledNav(private val scope: CoroutineScope) {
 
     /** Raden [index] har sin mitt på [center]: markören hoppar dit om den står där och inte är på väg. */
     fun placed(index: Int, center: Float) {
+        val before = centers[index]
         centers[index] = center
-        if (index == target && !markerY.isRunning && abs(markerY.value - center) > 0.5f) {
+        if (index != target || abs(markerY.value - center) <= 0.5f) return
+        if (!markerY.isRunning) {
             scope.launch { markerY.snapTo(center) }
+        } else if (!before.isNaN() && abs(before - center) > 0.5f) {
+            // Menyn rullade medan markören gled: den glider till där raden står nu.
+            scope.launch { markerY.animateTo(center, if (calm) spring(dampingRatio = 0.82f, stiffness = 260f) else spring(dampingRatio = 0.55f, stiffness = 650f)) }
         }
     }
 
@@ -600,6 +617,7 @@ private fun MinimalMenu(ctx: MenuContext) {
                 drawContent()
                 minimalMarker(nav, x = (if (ctx.tv) 30.dp else 20.dp).toPx() - 13.dp.toPx())
             }
+            .menuScroll()
             .padding(start = if (ctx.tv) 30.dp else 20.dp, end = 16.dp, top = if (ctx.tv) 30.dp else 20.dp, bottom = 20.dp),
     ) {
         StyledMiniPlayer(ctx)
@@ -1135,6 +1153,7 @@ private fun StarkMenu(ctx: MenuContext) {
                     cameraDistance = 10f * density
                     transformOrigin = TransformOrigin(0f, 0.5f)
                 }
+                .menuScroll()
                 .padding(start = if (ctx.tv) 26.dp else 14.dp, end = 18.dp, top = if (ctx.tv) 28.dp else 18.dp, bottom = 20.dp),
         ) {
             StyledMiniPlayer(ctx)
@@ -1573,6 +1592,7 @@ private fun NorrskenMenu(ctx: MenuContext) {
         Modifier
             .fillMaxSize()
             .graphicsLayer()
+            .menuScroll()
             .padding(start = if (ctx.tv) 34.dp else 22.dp, end = 16.dp, top = if (ctx.tv) 30.dp else 20.dp, bottom = 20.dp),
     ) {
         StyledMiniPlayer(ctx)
@@ -1785,6 +1805,7 @@ private fun PremiereMenu(ctx: MenuContext) {
             Modifier
                 .fillMaxSize()
                 .graphicsLayer()
+                .menuScroll()
                 .padding(start = if (ctx.tv) 34.dp else 22.dp, end = 16.dp, top = if (ctx.tv) 26.dp else 20.dp, bottom = 20.dp),
         ) {
             StyledMiniPlayer(ctx)
@@ -2012,6 +2033,7 @@ private fun SyraMenu(ctx: MenuContext) {
             Modifier
                 .fillMaxSize()
                 .graphicsLayer()
+                .menuScroll()
                 .padding(start = start, end = 20.dp, top = if (ctx.tv) 30.dp else 22.dp, bottom = 22.dp),
         ) {
             StyledMiniPlayer(ctx)

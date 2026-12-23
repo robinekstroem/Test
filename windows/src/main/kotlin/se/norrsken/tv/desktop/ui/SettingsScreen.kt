@@ -153,6 +153,8 @@ fun SettingsScreen(state: AppState) {
                 .width(if (tvLayout) 340.dp else 280.dp)
                 .fillMaxHeight()
                 .onFocusChanged { focus.inList = it.hasFocus }
+                // Rullar om den inte får plats (telefonen); annars som förut.
+                .verticalScroll(rememberScrollState())
                 .padding(start = if (tvLayout) 30.dp else 20.dp, end = 12.dp, top = 28.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
